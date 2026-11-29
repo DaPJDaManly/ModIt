@@ -1,0 +1,60 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ModIt.Desktop.ViewModels"
+             xmlns:v="using:ModIt.Desktop.Views"
+             x:Class="ModIt.Desktop.Views.GamesView"
+             x:DataType="vm:GamesViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PagePadding}" Spacing="22">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="title" Text="My Games" />
+          <TextBlock Classes="muted" Text="Each game gets its own management environment." />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="primary" VerticalAlignment="Center" Command="{Binding AddFolderGameCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <PathIcon Data="{StaticResource IconPlus}" />
+            <TextBlock Text="Add custom folder" />
+          </StackPanel>
+        </Button>
+      </Grid>
+
+      <Border Classes="callout">
+        <TextBlock TextWrapping="Wrap"
+                   Text="Automatic detection and game-specific support (load orders, correct install locations, launching) come with game plugins in Milestone 3. A custom folder copies archive contents 1:1 into the folder you choose, so don't point it at an installed game yet." />
+      </Border>
+
+      <TextBlock Classes="muted" Text="No games yet." IsVisible="{Binding !HasGames}" />
+
+      <ItemsControl ItemsSource="{Binding Games}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:GameSummary">
+            <Button Classes="subtle" Margin="0,0,18,18" Padding="0" Width="250"
+                    Command="{Binding $parent[UserControl].((vm:GamesViewModel)DataContext).OpenGameCommand}" CommandParameter="{Binding}"
+                    AutomationProperties.Name="{Binding Name}">
+              <Border Classes="card" Padding="0" ClipToBounds="True">
+                <StackPanel>
+                  <Border Height="150" Background="{Binding Name, Converter={x:Static v:NameToBrushConverter.Instance}}">
+                    <TextBlock Text="{Binding Initial}" FontSize="64" FontWeight="Bold" Opacity="0.85" Foreground="White"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Border>
+                  <StackPanel Margin="14,12,14,14" Spacing="4">
+                    <TextBlock Classes="heading" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="caption" Text="{Binding Path}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Path}" />
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,6,0,0">
+                      <Border Classes="pill"><TextBlock Classes="caption" Text="{Binding ProfileCount, StringFormat='{}{0} profile(s)'}" /></Border>
+                      <Border Classes="pill"><TextBlock Classes="caption" Text="{Binding ModCount, StringFormat='{}{0} mod(s)'}" /></Border>
+                    </StackPanel>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

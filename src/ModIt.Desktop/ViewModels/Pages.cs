@@ -1,0 +1,276 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using ModIt.Core;
+using ModIt.Desktop.Services;
+using ModIt.Installation;
+
+namespace ModIt.Desktop.ViewModels;
+
+public abstract partial class PageViewModel(AppServices services) : ObservableObject
+{
+    protected AppServices Services { get; } = services;
+
+    public abstract string Title { get; }
+
+    /// <summary>Called whenever the page becomes visible.</summary>
+    public virtual Task LoadAsync() => Task.CompletedTask;
+}
+
+// ====================================================================== Home
+
+public sealed record GameSummary(string GameId, string Name, string Path, string DeployedProfile, int ModCount, int ProfileCount)
+{
+    public string Initial => Name.Length > 0 ? Name[..1].ToUpperInvariant() : "?";
+}
+
+public sealed partial class HomeViewModel(AppServices services) : PageViewModel(services)
+{
+    public override string Title => "Home";
+
+    public ObservableCollection<GameSummary> Games { get; } = [];
+
+    [ObservableProperty]
+    public partial int InterruptedCount { get; set; }
+
+    [ObservableProperty]
+    public partial bool HasGames { get; set; }
+
+    public bool HasInterrupted => InterruptedCount > 0;
+
+    partial void OnInterruptedCountChanged(int value) => OnPropertyChanged(nameof(HasInterrupted));
+
+    public override async Task LoadAsync()
+    {
+        var (games, interrupted) = await Task.Run(() => (GameQueries.Summaries(Services.Core), Services.Core.FindInterrupted().Count));
+        Games.Clear();
+        foreach (var g in games)
+        {
+            Games.Add(g);
+        }
+
+        HasGames = Games.Count > 0;
+        InterruptedCount = interrupted;
+    }
+
+    [RelayCommand]
+    private void OpenGame(GameSummary game) => Services.Navigator.OpenGame(game.GameId);
+
+    [RelayCommand]
+    private void GoToGames() => Services.Navigator.GoToGames();
+}
+
+internal static class GameQueries
+{
+    public static List<GameSummary> Summaries(ModItApp core)
+    {
+        var result = new List<GameSummary>();
+        foreach (var g in core.Library.ListGames())
+        {
+            foreach (var inst in core.Library.ListInstallations(g.Id))
+            {
+                var deployment = core.Library.FindDeployment(inst.Id);
+                var deployed = deployment?.ProfileId is long pid ? core.Library.GetProfile(pid).Name : "Nothing deployed";
+                result.Add(new GameSummary(g.GameId, g.DisplayName, inst.RootPath, deployed,
+                    core.Library.ListMods(g.Id).Count, core.Library.ListProfiles(inst.Id).Count));
+            }
+        }
+
+        return result;
+    }
+}
+
+// ====================================================================== My Games
+
+public sealed partial class GamesViewModel(AppServices services) : PageViewModel(services)
+{
+    public const string FolderGamePluginId = "user.folder";
+
+    public override string Title => "My Games";
+
+    public ObservableCollection<GameSummary> Games { get; } = [];
+
+    [ObservableProperty]
+    public partial bool HasGames { get; set; }
+
+    public override async Task LoadAsync()
+    {
+        var games = await Task.Run(() => GameQueries.Summaries(Services.Core));
+        Games.Clear();
+        foreach (var g in games)
+        {
+            Games.Add(g);
+        }
+
+        HasGames = Games.Count > 0;
+    }
+
+    [RelayCommand]
+    private void OpenGame(GameSummary game) => Services.Navigator.OpenGame(game.GameId);
+
+    /// <summary>
+    /// Adds a folder as a "custom folder" game: archive contents are copied 1:1 into it. Real game support
+    /// (detection, load orders, correct install locations) comes from game plugins in Milestone 3.
+    /// </summary>
+    [RelayCommand]
+    private async Task AddFolderGame()
+    {
+        var folder = await Services.Dialogs.PickFolderAsync("Choose the folder mods should be installed into");
+        if (folder is null)
+        {
+            return;
+        }
+
+        var name = await Services.Dialogs.PromptAsync("Name this game", "Display name", Path.GetFileName(folder.TrimEnd('\\', '/')));
+        if (name is null)
+        {
+            return;
+        }
+
+        var outcome = await Services.Jobs.Run($"Add {name}", (core, _, _) =>
+        {
+            var id = UniqueGameId(core, name);
+            core.RegisterGame(id, name, FolderGamePluginId, new GameDefinition
+            {
+                Roots = new() { ["game"] = "" },
+                DefaultInstallPlan = InstallPlan.Everything("game"),
+            });
+            core.AddInstallation(id, folder);
+            return id;
+        });
+
+        if (outcome.Succeeded)
+        {
+            Services.Notifications.Show(NotificationLevel.Success, "Game added", $"{name} is ready. Install mods from archives on your computer.");
+            await LoadAsync();
+        }
+    }
+
+    internal static string UniqueGameId(ModItApp core, string name)
+    {
+        var slug = Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
+        if (slug.Length == 0)
+        {
+            slug = "game";
+        }
+
+        slug = slug.Length > 40 ? slug[..40] : slug;
+        var id = slug;
+        for (var i = 2; core.Library.FindGame(id) is not null; i++)
+        {
+            id = $"{slug}-{i}";
+        }
+
+        return id;
+    }
+}
+
+// ====================================================================== Downloads
+
+public sealed partial class DownloadsViewModel(AppServices services) : PageViewModel(services)
+{
+    public override string Title => "Downloads";
+
+    public ObservableCollection<GameSummary> Games { get; } = [];
+
+    public JobsViewModel Jobs => Services.Jobs;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(InstallFromFileCommand))]
+    public partial GameSummary? TargetGame { get; set; }
+
+    public override async Task LoadAsync()
+    {
+        var games = await Task.Run(() => GameQueries.Summaries(Services.Core));
+        var previous = TargetGame?.GameId;
+        Games.Clear();
+        foreach (var g in games)
+        {
+            Games.Add(g);
+        }
+
+        TargetGame = Games.FirstOrDefault(g => g.GameId == previous) ?? Games.FirstOrDefault();
+    }
+
+    private bool CanInstall => TargetGame is not null;
+
+    [RelayCommand(CanExecute = nameof(CanInstall))]
+    private async Task InstallFromFile()
+    {
+        if (TargetGame is not { } game)
+        {
+            return;
+        }
+
+        var file = await Services.Dialogs.PickArchiveAsync($"Choose a mod archive for {game.Name}");
+        if (file is not null)
+        {
+            await ModActions.InstallArchive(Services, game.GameId, file);
+        }
+    }
+}
+
+internal static class ModActions
+{
+    public static async Task<InstallResult?> InstallArchive(AppServices services, string gameId, string file)
+    {
+        var name = Path.GetFileNameWithoutExtension(file);
+        var outcome = await services.Jobs.Run($"Install {name}", (core, _, ct) => core.InstallMod(gameId, file, cancellationToken: ct));
+        if (!outcome.Succeeded || outcome.Value is null)
+        {
+            return null;
+        }
+
+        var r = outcome.Value;
+        var unmapped = r.UnmappedFiles.Count > 0 ? $" {r.UnmappedFiles.Count} file(s) were skipped by the install plan." : "";
+        services.Notifications.Show(NotificationLevel.Success, r.ReusedExistingStaging ? "Already installed" : "Mod installed",
+            $"{r.Mod.Name} ({r.Staging.FileCount:N0} files).{unmapped}");
+        return r;
+    }
+}
+
+// ====================================================================== Settings
+
+public sealed partial class SettingsViewModel : PageViewModel
+{
+    public SettingsViewModel(AppServices services) : base(services)
+    {
+        SelectedTheme = services.Theme.Current;
+    }
+
+    public override string Title => "Settings";
+
+    public string DataDirectory => Services.Core.Paths.Home;
+
+    public string Version => ModItApp.AppVersion;
+
+    public IReadOnlyList<ThemeChoice> Themes { get; } = Enum.GetValues<ThemeChoice>();
+
+    [ObservableProperty]
+    public partial ThemeChoice SelectedTheme { get; set; }
+
+    partial void OnSelectedThemeChanged(ThemeChoice value) => Services.Theme.Apply(value);
+
+    [RelayCommand]
+    private void OpenDataDirectory()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{DataDirectory}\"") { UseShellExecute = false });
+        }
+    }
+}
+
+// ====================================================================== Not-yet-implemented areas
+
+/// <summary>Honest placeholder for navigation areas whose milestone hasn't arrived.</summary>
+public sealed class PlaceholderViewModel(AppServices services, string title, string description, string milestone) : PageViewModel(services)
+{
+    public override string Title { get; } = title;
+
+    public string Description { get; } = description;
+
+    public string Milestone { get; } = milestone;
+}

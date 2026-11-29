@@ -1,0 +1,189 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ModIt.Desktop.ViewModels"
+        xmlns:svc="using:ModIt.Desktop.Services"
+        xmlns:v="using:ModIt.Desktop.Views"
+        x:Class="ModIt.Desktop.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="ModIt"
+        Width="1320" Height="840" MinWidth="980" MinHeight="620"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource SurfaceBaseBrush}">
+
+  <Grid>
+    <Grid ColumnDefinitions="232,*">
+
+      <!-- Navigation rail -->
+      <Border Grid.Column="0" Background="{DynamicResource SurfaceRailBrush}"
+              BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,1,0">
+        <DockPanel Margin="14,18,14,14">
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="8,0,0,22">
+            <Border Width="30" Height="30" CornerRadius="8" Background="{DynamicResource AccentStrongBrush}">
+              <PathIcon Data="{StaticResource IconLayers}" Foreground="{DynamicResource OnAccentBrush}" />
+            </Border>
+            <TextBlock Text="ModIt" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" />
+          </StackPanel>
+
+          <StackPanel DockPanel.Dock="Bottom" Spacing="2" Margin="8,0">
+            <TextBlock Classes="caption" Text="Milestone 2 preview" />
+            <TextBlock Classes="caption" Text="Local only · no account needed" />
+          </StackPanel>
+
+          <ListBox Classes="nav" ItemsSource="{Binding NavItems}" SelectedItem="{Binding SelectedNav}"
+                   AutomationProperties.Name="Main navigation">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:NavItem">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <PathIcon Data="{Binding IconKey, Converter={x:Static v:IconKeyConverter.Instance}}" />
+                  <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+
+      <!-- Main area -->
+      <Grid Grid.Column="1" RowDefinitions="52,*">
+        <Border Grid.Row="0" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="24,0">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Classes="muted" VerticalAlignment="Center"
+                       Text="{Binding CurrentPage.Title, FallbackValue=''}" />
+            <Button Grid.Column="1" Classes="subtle" Command="{Binding ToggleJobsCommand}"
+                    AutomationProperties.Name="Activity" ToolTip.Tip="Activity">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <ProgressBar IsIndeterminate="True" Width="40" MinWidth="40" IsVisible="{Binding Jobs.HasActive}" />
+                <PathIcon Data="{StaticResource IconBell}" />
+                <TextBlock Text="Activity" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </Border>
+
+        <TransitioningContentControl Grid.Row="1" Content="{Binding CurrentPage}">
+          <TransitioningContentControl.PageTransition>
+            <CrossFade Duration="0:0:0.15" />
+          </TransitioningContentControl.PageTransition>
+        </TransitioningContentControl>
+
+        <!-- Activity panel -->
+        <Border Grid.Row="1" IsVisible="{Binding IsJobsOpen}" HorizontalAlignment="Right" VerticalAlignment="Top"
+                Margin="0,8,16,0" Width="380" MaxHeight="460" Classes="card" Padding="16"
+                Background="{DynamicResource SurfaceOverlayBrush}" BoxShadow="0 12 32 0 #66000000">
+          <DockPanel>
+            <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+              <TextBlock Classes="heading" Text="Activity" />
+              <Button Grid.Column="1" Classes="icon" Command="{Binding ToggleJobsCommand}" AutomationProperties.Name="Close activity">
+                <PathIcon Data="{StaticResource IconClose}" />
+              </Button>
+            </Grid>
+            <ScrollViewer>
+              <StackPanel Spacing="12">
+                <TextBlock Classes="overline" Text="RUNNING" IsVisible="{Binding Jobs.HasActive}" />
+                <ItemsControl ItemsSource="{Binding Jobs.Active}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="svc:JobItem">
+                      <StackPanel Spacing="4" Margin="0,0,0,8">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                          <Button Grid.Column="1" Classes="subtle" Content="Cancel" Command="{Binding CancelCommand}" Padding="8,2" />
+                        </Grid>
+                        <ProgressBar Value="{Binding Percent}" IsIndeterminate="{Binding IsIndeterminate}" />
+                        <TextBlock Classes="caption" Text="{Binding Message}" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Classes="overline" Text="RECENT" />
+                <ItemsControl ItemsSource="{Binding Jobs.History}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="svc:JobItem">
+                      <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Message}" />
+                        <TextBlock Grid.Column="1" Classes="caption" Text="{Binding State}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Classes="caption" Text="Nothing has happened yet in this session." IsVisible="{Binding !Jobs.HasHistory}" />
+              </StackPanel>
+            </ScrollViewer>
+          </DockPanel>
+        </Border>
+      </Grid>
+    </Grid>
+
+    <!-- Toasts -->
+    <ItemsControl ItemsSource="{Binding Notifications.Toasts}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                  Margin="0,0,20,20" Width="380">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="svc:NotificationItem">
+          <Border Classes="card" Margin="0,8,0,0" Padding="14,12" Background="{DynamicResource SurfaceOverlayBrush}"
+                  BoxShadow="0 10 28 0 #59000000">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Panel Width="18" VerticalAlignment="Top" Margin="0,2,12,0">
+                <PathIcon Data="{StaticResource IconCheck}" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding IsSuccess}" />
+                <PathIcon Data="{StaticResource IconWarning}" Foreground="{DynamicResource WarningBrush}" IsVisible="{Binding IsWarning}" />
+                <PathIcon Data="{StaticResource IconWarning}" Foreground="{DynamicResource DangerBrush}" IsVisible="{Binding IsError}" />
+              </Panel>
+              <StackPanel Grid.Column="1" Spacing="2">
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Classes="muted" Text="{Binding Message}" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Column="2" Classes="icon" VerticalAlignment="Top" AutomationProperties.Name="Dismiss"
+                      Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).Notifications.DismissCommand}"
+                      CommandParameter="{Binding}">
+                <PathIcon Data="{StaticResource IconClose}" Width="12" Height="12" />
+              </Button>
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <!-- Dialog overlay -->
+    <Panel IsVisible="{Binding DialogHost.Current, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource ScrimBrush}">
+      <Border Classes="card" Width="480" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24"
+              Background="{DynamicResource SurfaceOverlayBrush}" DataContext="{Binding DialogHost.Current}">
+        <StackPanel Spacing="14" x:DataType="svc:DialogViewModel">
+          <TextBlock Classes="heading" Text="{Binding Title}" TextWrapping="Wrap" />
+          <TextBlock Classes="muted" Text="{Binding Message}" TextWrapping="Wrap" IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <StackPanel Spacing="6" IsVisible="{Binding HasInput}">
+            <TextBlock Classes="caption" Text="{Binding InputLabel}" />
+            <TextBox Name="DialogInput" Text="{Binding Input}" AutomationProperties.Name="{Binding InputLabel}" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+            <Button Content="Cancel" Command="{Binding CancelCommand}" IsCancel="True" />
+            <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" IsDefault="True" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Panel>
+
+    <!-- Crash recovery (blocks everything until resolved) -->
+    <Panel IsVisible="{Binding Recovery, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource ScrimBrush}">
+      <Border Classes="card" Width="560" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="28"
+              Background="{DynamicResource SurfaceOverlayBrush}" DataContext="{Binding Recovery}">
+        <StackPanel Spacing="14" x:DataType="vm:RecoveryViewModel">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <PathIcon Classes="large" Data="{StaticResource IconShield}" Foreground="{DynamicResource WarningBrush}" />
+            <TextBlock Classes="heading" Text="ModIt was interrupted" VerticalAlignment="Center" />
+          </StackPanel>
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="An operation didn't finish last time (for example the PC lost power). Every step was journaled, so nothing is lost. Choose how to continue:" />
+          <ItemsControl ItemsSource="{Binding Items}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <TextBlock Text="{Binding}" Margin="0,2" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
+            <Button Content="Finish the changes" Command="{Binding ResumeCommand}" />
+            <Button Classes="primary" Content="Undo the changes (recommended)" Command="{Binding RollBackCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Panel>
+  </Grid>
+</Window>

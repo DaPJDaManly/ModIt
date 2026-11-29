@@ -121,7 +121,7 @@ public sealed class ModItApp
 
     // ================================================================ mods
 
-    public InstallResult InstallMod(string gameId, string archivePath, string? modName = null, string? version = null, InstallPlan? plan = null, ExtractionLimits? limits = null, CancellationToken cancellationToken = default)
+    public InstallResult InstallMod(string gameId, string archivePath, string? modName = null, string? version = null, InstallPlan? plan = null, CancellationToken cancellationToken = default)
     {
         var game = ResolveGame(gameId);
         var definition = GameDefinition.FromJson(game.DefinitionJson);
@@ -143,7 +143,7 @@ public sealed class ModItApp
             return new InstallResult(mod, modVersion, existing, true, []);
         }
 
-        var staged = Content.Stage(imported.StoredPath, plan, limits, cancellationToken);
+        var staged = Content.Stage(imported.StoredPath, plan, null, cancellationToken);
         var staging = Library.InsertStaging(staged.StagingUid, modVersion.Id, archive.Id, _store.Id, planHash, plan.ToCanonicalJson(), staged.Files);
         return new InstallResult(mod, modVersion, staging, false, staged.Unmapped);
     }

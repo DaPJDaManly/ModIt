@@ -1,0 +1,44 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ModIt.Desktop.ViewModels"
+             x:Class="ModIt.Desktop.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PagePadding}" Spacing="18" MaxWidth="820" HorizontalAlignment="Left">
+      <TextBlock Classes="title" Text="Settings" />
+
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="heading" Text="Appearance" />
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <TextBlock Text="Theme" VerticalAlignment="Center" Width="120" />
+            <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}" MinWidth="180" AutomationProperties.Name="Theme" />
+          </StackPanel>
+          <TextBlock Classes="caption" Text="'System' follows the Windows light/dark setting. High-contrast themes are planned." />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="heading" Text="Storage" />
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="ModIt keeps its library, mod store, backups of original files and the operation journal here. Don't put it in a cloud-synced folder." />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBox Text="{Binding DataDirectory}" IsReadOnly="True" AutomationProperties.Name="Data directory" />
+            <Button Grid.Column="1" Margin="8,0,0,0" Content="Open folder" Command="{Binding OpenDataDirectoryCommand}" />
+          </Grid>
+          <TextBlock Classes="caption" TextWrapping="Wrap"
+                     Text="Choosing a different location, and per-drive stores for games on other drives, aren't available yet. Start ModIt with --home &lt;folder&gt; to use another location." />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="6">
+          <TextBlock Classes="heading" Text="About" />
+          <TextBlock Text="{Binding Version, StringFormat='ModIt {0}'}" />
+          <TextBlock Classes="muted" Text="Licensed under the Mozilla Public License 2.0. Works fully offline; no account required." TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

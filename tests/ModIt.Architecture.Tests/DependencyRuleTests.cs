@@ -15,6 +15,10 @@ public sealed partial class DependencyRuleTests
         { "ModIt.Platform.Windows", ["ModIt.Platform"] },
         { "ModIt.Installation", ["ModIt.Platform", "ModIt.Storage", "ModIt.Archives"] },
         { "ModIt.Core", ["ModIt.Platform", "ModIt.Storage", "ModIt.Archives", "ModIt.Installation"] },
+        { "ModIt.UI", [] }, // design system: no app logic
+        // Desktop composes Core + UI. It reads Storage/Installation records (rows, op kinds) for display;
+        // writes always go through ModIt.Core. ModIt.Archives must not be used directly by the UI.
+        { "ModIt", ["ModIt.Core", "ModIt.UI", "ModIt.Platform", "ModIt.Platform.Windows", "ModIt.Storage", "ModIt.Installation"] },
     };
 
     [Theory]

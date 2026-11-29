@@ -14,6 +14,7 @@
     <ProjectReference Include="..\..\src\ModIt.Core\ModIt.Core.csproj" />
     <ProjectReference Include="..\..\src\ModIt.Platform.Windows\ModIt.Platform.Windows.csproj" />
     <ProjectReference Include="..\..\src\ModIt.Cli\ModIt.Cli.csproj" />
+    <ProjectReference Include="..\..\src\ModIt.Desktop\ModIt.Desktop.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

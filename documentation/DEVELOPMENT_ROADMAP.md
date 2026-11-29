@@ -46,6 +46,27 @@ See the detailed proposal at the end of this document.
 
 **Exit:** a non-technical tester can add a folder game, install a zip, switch profiles, and undo everything, using only the UI.
 
+### M2 status (2026-11-28): implemented, pending a human usability pass
+
+- **Done:**
+  - **Shell:** navigation rail with all seven areas, activity panel (running and recent jobs, with cancel), toasts and history, modal dialogs, and a blocking crash-recovery prompt (undo or finish).
+  - **Design system** (`ModIt.UI`): dark and light tokens, original icon set, control styles.
+  - **Pages:**
+    - Home and My Games, with "Add custom folder".
+    - Game workspace (default sections: Overview, Mods, Files & conflicts) with profile picker, new profile, install from file, enable/disable, reorder (buttons and Alt+↑/↓), remove/re-add, deploy, verify/repair, and restore game folder (confirmed).
+    - Downloads (local archives) and Settings (theme, data folder, about).
+    - Modlists, Plugins and Community are labelled placeholders naming the milestone each arrives in.
+  - **Engine work stays off the UI thread:** every disk-touching action runs as a tracked background job.
+- **Tests:** 11 desktop tests covering view models (full add → install → deploy → reorder → disable → purge lifecycle, failure notifications, crash recovery, navigation) and headless Skia rendering of every page in dark and light themes. The rendering tests also check that every visible button, checkbox, combo box and text box exposes an accessible name.
+- **Not verified yet:**
+  - No human usability test has been run (the exit criterion).
+  - No Narrator pass, and no WCAG contrast measurement in CI.
+- **Deferred:**
+  - Drag-and-drop reordering and drag-and-drop archive install.
+  - A high-contrast theme.
+  - Layout persistence (`ui_layout_state`).
+  - Multiple installations per game in the UI.
+
 ## M3 — Plugin platform (≈ 4–5 weeks)
 
 - `ModIt.Plugins.Protocol` + JSON Schemas; `ModIt.Plugins.Host` (discovery, manifest validation, compatibility, process supervision, StreamJsonRpc over stdio).

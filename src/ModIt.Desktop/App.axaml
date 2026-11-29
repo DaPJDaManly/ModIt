@@ -1,0 +1,21 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ModIt.Desktop.ViewModels"
+             xmlns:views="using:ModIt.Desktop.Views"
+             x:Class="ModIt.Desktop.App"
+             Name="ModIt"
+             RequestedThemeVariant="Dark">
+  <Application.Styles>
+    <FluentTheme />
+    <StyleInclude Source="avares://ModIt.UI/Themes/Controls.axaml" />
+  </Application.Styles>
+
+  <Application.DataTemplates>
+    <DataTemplate DataType="vm:HomeViewModel"><views:HomeView /></DataTemplate>
+    <DataTemplate DataType="vm:GamesViewModel"><views:GamesView /></DataTemplate>
+    <DataTemplate DataType="vm:GameWorkspaceViewModel"><views:GameWorkspaceView /></DataTemplate>
+    <DataTemplate DataType="vm:DownloadsViewModel"><views:DownloadsView /></DataTemplate>
+    <DataTemplate DataType="vm:SettingsViewModel"><views:SettingsView /></DataTemplate>
+    <DataTemplate DataType="vm:PlaceholderViewModel"><views:PlaceholderView /></DataTemplate>
+  </Application.DataTemplates>
+</Application>

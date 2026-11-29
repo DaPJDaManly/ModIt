@@ -1,0 +1,65 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ModIt.Desktop.ViewModels"
+             xmlns:v="using:ModIt.Desktop.Views"
+             x:Class="ModIt.Desktop.Views.HomeView"
+             x:DataType="vm:HomeViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PagePadding}" Spacing="24" MaxWidth="1100" HorizontalAlignment="Left">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="display" Text="Welcome to ModIt" />
+        <TextBlock Classes="muted" TextWrapping="Wrap"
+                   Text="Manage mods for your games with profiles, safe deployment and one-click undo. Everything stays on your PC." />
+      </StackPanel>
+
+      <Border Classes="callout warning" IsVisible="{Binding HasInterrupted}">
+        <TextBlock TextWrapping="Wrap" Text="An earlier operation was interrupted. Resolve it in the recovery prompt before making changes." />
+      </Border>
+
+      <!-- Empty state -->
+      <Border Classes="card" Padding="28" IsVisible="{Binding !HasGames}">
+        <StackPanel Spacing="12" HorizontalAlignment="Left">
+          <TextBlock Classes="heading" Text="Add your first game" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" MaxWidth="640"
+                     Text="Automatic game detection and game-specific support arrive with game plugins. Today you can add any folder as a custom game and install mod archives into it. ModIt backs up every original file it replaces." />
+          <Button Classes="primary" Command="{Binding GoToGamesCommand}" HorizontalAlignment="Left">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="{StaticResource IconPlus}" />
+              <TextBlock Text="Go to My Games" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Border>
+
+      <StackPanel Spacing="12" IsVisible="{Binding HasGames}">
+        <TextBlock Classes="overline" Text="CONTINUE WHERE YOU LEFT OFF" />
+        <ItemsControl ItemsSource="{Binding Games}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:GameSummary">
+              <Button Classes="subtle" Margin="0,0,16,16" Padding="0" Width="320"
+                      Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).OpenGameCommand}" CommandParameter="{Binding}"
+                      AutomationProperties.Name="{Binding Name}">
+                <Border Classes="card" Padding="0" ClipToBounds="True">
+                  <StackPanel>
+                    <Border Height="96" Background="{Binding Name, Converter={x:Static v:NameToBrushConverter.Instance}}">
+                      <TextBlock Text="{Binding Initial}" FontSize="44" FontWeight="Bold" Opacity="0.85"
+                                 Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="18,0,0,6" />
+                    </Border>
+                    <StackPanel Margin="16,12,16,14" Spacing="4">
+                      <TextBlock Classes="heading" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Classes="caption" Text="{Binding DeployedProfile, StringFormat='Deployed: {0}'}" />
+                      <TextBlock Classes="caption" Text="{Binding ModCount, StringFormat='{}{0} mod(s) installed'}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

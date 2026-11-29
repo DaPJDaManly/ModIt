@@ -2,7 +2,17 @@
 
 A universal, extensible, user-controlled mod manager for PC games. Licensed under the [Mozilla Public License 2.0](LICENSE).
 
-**Status: Milestone 1 (core engine) is implemented.** There's no UI and no game or repository support yet. What exists is the safety-critical foundation: content store, safe archive extraction, transactional deployment with crash recovery, profiles, and a developer CLI. See [documentation/DEVELOPMENT_ROADMAP.md](documentation/DEVELOPMENT_ROADMAP.md) for what's next.
+**Status: Milestones 1–2.** The safety-critical core engine (content store, safe archive extraction, transactional deployment with crash recovery, profiles) and a first desktop app are implemented. There's no game-specific or mod-site support yet; that arrives with plugins. See [documentation/DEVELOPMENT_ROADMAP.md](documentation/DEVELOPMENT_ROADMAP.md).
+
+## Start the app
+
+```powershell
+dotnet run --project src/ModIt.Desktop
+```
+
+Or build once (`dotnet build ModIt.slnx`) and run `%LOCALAPPDATA%\ModIt-build\artifacts\bin\ModIt.Desktop\debug\ModIt.exe`. Add `--home <folder>` to keep its data somewhere other than `%LOCALAPPDATA%\ModIt`.
+
+In the app, open **My Games → Add custom folder**, choose an empty test folder, create a profile, use **Install from file…** with a mod archive, then **Deploy**. **Restore game folder** undoes everything. Custom folders copy archive contents 1:1, so don't point one at a real game installation yet.
 
 ## Build and test
 
@@ -50,6 +60,8 @@ Run `modit help` for all commands. Don't point the test game at a real game inst
 | `src/ModIt.Installation` | Content store, install plans, deployment planner, journaled executor, recovery |
 | `src/ModIt.Core` | Application services façade (games, mods, profiles, deploy, verify, recover) |
 | `src/ModIt.Cli` | `modit` command line |
+| `src/ModIt.UI` | Design system: tokens (dark/light), icons, control styles |
+| `src/ModIt.Desktop` | Avalonia desktop app: shell, pages, game workspace, jobs, notifications, crash-recovery prompt |
 | `tests/` | Unit, integration, crash-injection, randomized, process-kill, architecture and performance tests |
 | `documentation/` | Architecture and specifications (start with [PROJECT_OVERVIEW](documentation/PROJECT_OVERVIEW.md)) |
 

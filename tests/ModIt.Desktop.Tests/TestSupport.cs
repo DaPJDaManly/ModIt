@@ -1,0 +1,169 @@
+using System.IO.Compression;
+using System.Text;
+using Avalonia;
+using Avalonia.Headless;
+using ModIt.Core;
+using ModIt.Desktop.Services;
+using ModIt.Platform.Windows;
+using ModIt.Storage;
+
+namespace ModIt.Desktop.Tests;
+
+public static class TestAppBuilder
+{
+    // Real Skia rendering (not headless drawing) so screenshot tests capture actual pixels.
+    public static AppBuilder BuildAvaloniaApp() =>
+        AppBuilder.Configure<App>()
+            .UseSkia()
+            .WithInterFont()
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+}
+
+/// <summary>
+/// One headless Avalonia session per test process; UI tests dispatch their bodies onto its UI thread.
+/// (Used instead of Avalonia.Headless.XUnit, which is built against xUnit v3 3.x.)
+/// </summary>
+public static class Ui
+{
+    private static readonly Lazy<HeadlessUnitTestSession> Session = new(() => HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder)));
+
+    /// <summary>
+    /// Runs a synchronous body on the headless UI thread. The session only pumps the dispatcher while the
+    /// dispatched delegate is running, so bodies must not yield; use <see cref="Wait"/> to await tasks.
+    /// </summary>
+    public static Task Run(Action body) =>
+        Session.Value.Dispatch(body, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(120));
+
+    /// <summary>Blocks the UI thread on a task while still processing dispatcher jobs (continuations, bindings, rendering).</summary>
+    public static T Wait<T>(Task<T> task)
+    {
+        Wait((Task)task);
+        return task.Result;
+    }
+
+    public static void Wait(Task task)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (!task.IsCompleted)
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                throw new TimeoutException("UI task did not complete within 60 s.");
+            }
+
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(5);
+        }
+
+        task.GetAwaiter().GetResult();
+    }
+
+    /// <summary>Pumps the dispatcher for a while (lets animations/transitions finish).</summary>
+    public static void Pump(TimeSpan duration)
+    {
+        var end = DateTime.UtcNow + duration;
+        while (DateTime.UtcNow < end)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Thread.Sleep(10);
+        }
+    }
+
+    /// <summary>Optional stage tracing for diagnosing UI-test hangs (MODIT_UI_TRACE=file).</summary>
+    public static void Trace(string stage)
+    {
+        var file = Environment.GetEnvironmentVariable("MODIT_UI_TRACE");
+        if (!string.IsNullOrEmpty(file))
+        {
+            File.AppendAllText(file, $"{DateTime.Now:HH:mm:ss.fff} [{Environment.CurrentManagedThreadId}] {stage}{Environment.NewLine}");
+        }
+    }
+}
+
+/// <summary>Scripted answers for dialogs.</summary>
+public sealed class FakeDialogs : IDialogService
+{
+    public Queue<string?> Archives { get; } = new();
+
+    public Queue<string?> Folders { get; } = new();
+
+    public Queue<string?> Prompts { get; } = new();
+
+    public Queue<bool> Confirms { get; } = new();
+
+    public List<string> ConfirmTitles { get; } = [];
+
+    public Task<string?> PickArchiveAsync(string title) => Task.FromResult(Archives.Dequeue());
+
+    public Task<string?> PickFolderAsync(string title) => Task.FromResult(Folders.Dequeue());
+
+    public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool destructive = false)
+    {
+        ConfirmTitles.Add(title);
+        return Task.FromResult(Confirms.Dequeue());
+    }
+
+    public Task<string?> PromptAsync(string title, string label, string initialValue = "") => Task.FromResult(Prompts.Dequeue());
+}
+
+public sealed class FakeTheme : IThemeService
+{
+    public ThemeChoice Current { get; private set; } = ThemeChoice.Dark;
+
+    public void Apply(ThemeChoice theme) => Current = theme;
+}
+
+/// <summary>Temp data directory, fake game folder, and archives for UI tests.</summary>
+public sealed class DesktopTestEnv : IDisposable
+{
+    public DesktopTestEnv()
+    {
+        Root = Path.Combine(Path.GetTempPath(), "modit-tests", "desktop-" + Guid.NewGuid().ToString("N")[..10]);
+        GameDir = Path.Combine(Root, "game");
+        Directory.CreateDirectory(GameDir);
+        Directory.CreateDirectory(Path.Combine(Root, "archives"));
+        Core = ModItApp.Open(Path.Combine(Root, "home"), PlatformFactory.CreateForCurrentOs());
+        Services = new AppServices(Core, Dialogs, new FakeTheme(), new NotificationsViewModel(TimeSpan.FromMilliseconds(50)));
+    }
+
+    public string Root { get; }
+
+    public string GameDir { get; }
+
+    public ModItApp Core { get; }
+
+    public FakeDialogs Dialogs { get; } = new();
+
+    public AppServices Services { get; }
+
+    public string MakeZip(string name, params (string Path, string Content)[] files)
+    {
+        var path = Path.Combine(Root, "archives", name + ".zip");
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        foreach (var (rel, content) in files)
+        {
+            using var s = zip.CreateEntry(rel).Open();
+            s.Write(Encoding.UTF8.GetBytes(content));
+        }
+
+        return path;
+    }
+
+    public void Dispose()
+    {
+        SqliteDatabase.ClearAllPools();
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(f, FileAttributes.Normal);
+            }
+
+            Directory.Delete(Root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+}

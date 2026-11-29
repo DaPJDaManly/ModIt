@@ -1,0 +1,83 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml;
+using Avalonia.Platform.Storage;
+using ModIt.Core;
+using ModIt.Desktop.Services;
+using ModIt.Desktop.ViewModels;
+using ModIt.Desktop.Views;
+using ModIt.Installation;
+using ModIt.Platform;
+using ModIt.Platform.Windows;
+
+namespace ModIt.Desktop;
+
+public partial class App : Application
+{
+    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            var home = Program.HomeOverride ?? KnownFolders.DefaultModItHome();
+            var core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), new EnvironmentCrashInjector());
+            var window = new MainWindow();
+            var dialogHost = new DialogHost();
+            var services = new AppServices(core, new AvaloniaDialogService(window, dialogHost), new AvaloniaThemeService(this));
+            var vm = new MainWindowViewModel(services, dialogHost);
+            window.DataContext = vm;
+            desktop.MainWindow = window;
+            window.Opened += async (_, _) => await vm.CheckRecoveryAsync();
+        }
+
+        base.OnFrameworkInitializationCompleted();
+    }
+}
+
+internal sealed class AvaloniaThemeService(Application app) : IThemeService
+{
+    public ThemeChoice Current { get; private set; } = ThemeChoice.Dark;
+
+    public void Apply(ThemeChoice theme)
+    {
+        Current = theme;
+        app.RequestedThemeVariant = theme switch
+        {
+            ThemeChoice.Light => Avalonia.Styling.ThemeVariant.Light,
+            ThemeChoice.System => Avalonia.Styling.ThemeVariant.Default,
+            _ => Avalonia.Styling.ThemeVariant.Dark,
+        };
+    }
+}
+
+internal sealed class AvaloniaDialogService(Window owner, DialogHost host) : IDialogService
+{
+    public async Task<string?> PickArchiveAsync(string title)
+    {
+        var files = await owner.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new Avalonia.Platform.Storage.FilePickerFileType("Mod archives") { Patterns = ["*.zip", "*.7z", "*.rar", "*.tar", "*.tar.gz", "*.tgz"] },
+                new Avalonia.Platform.Storage.FilePickerFileType("All files") { Patterns = ["*"] },
+            ],
+        });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
+    public async Task<string?> PickFolderAsync(string title)
+    {
+        var folders = await owner.StorageProvider.OpenFolderPickerAsync(new Avalonia.Platform.Storage.FolderPickerOpenOptions { Title = title, AllowMultiple = false });
+        return folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
+    }
+
+    public async Task<bool> ConfirmAsync(string title, string message, string confirmText, bool destructive = false) =>
+        await host.ShowAsync(new DialogViewModel { Title = title, Message = message, ConfirmText = confirmText, Destructive = destructive }) is not null;
+
+    public Task<string?> PromptAsync(string title, string label, string initialValue = "") =>
+        host.ShowAsync(new DialogViewModel { Title = title, InputLabel = label, ConfirmText = "OK", Input = initialValue });
+}

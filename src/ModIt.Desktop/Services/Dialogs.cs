@@ -1,0 +1,77 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace ModIt.Desktop.Services;
+
+/// <summary>Everything view models need from the user interactively. Faked in tests.</summary>
+public interface IDialogService
+{
+    Task<string?> PickArchiveAsync(string title);
+
+    Task<string?> PickFolderAsync(string title);
+
+    Task<bool> ConfirmAsync(string title, string message, string confirmText, bool destructive = false);
+
+    Task<string?> PromptAsync(string title, string label, string initialValue = "");
+}
+
+/// <summary>A modal dialog shown as an overlay inside the main window.</summary>
+public sealed partial class DialogViewModel : ObservableObject
+{
+    private readonly TaskCompletionSource<string?> _result = new();
+
+    public required string Title { get; init; }
+
+    public string? Message { get; init; }
+
+    public string? InputLabel { get; init; }
+
+    public bool HasInput => InputLabel is not null;
+
+    public required string ConfirmText { get; init; }
+
+    public bool Destructive { get; init; }
+
+    [ObservableProperty]
+    public partial string Input { get; set; } = "";
+
+    public Task<string?> Result => _result.Task;
+
+    [RelayCommand]
+    private void Confirm()
+    {
+        if (HasInput && string.IsNullOrWhiteSpace(Input))
+        {
+            return;
+        }
+
+        _result.TrySetResult(HasInput ? Input.Trim() : "ok");
+    }
+
+    [RelayCommand]
+    private void Cancel() => _result.TrySetResult(null);
+}
+
+/// <summary>Hosts at most one overlay dialog at a time (queued if several are requested).</summary>
+public sealed partial class DialogHost : ObservableObject
+{
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    [ObservableProperty]
+    public partial DialogViewModel? Current { get; set; }
+
+    public async Task<string?> ShowAsync(DialogViewModel dialog)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            Current = dialog;
+            return await dialog.Result;
+        }
+        finally
+        {
+            Current = null;
+            _gate.Release();
+        }
+    }
+}
