@@ -267,6 +267,20 @@ See the detailed proposal at the end of this document.
 
 **Exit:** signed public alpha with R.E.P.O., Skyrim SE, and Minecraft support.
 
+### Alpha reached (2026-11-29): a modded game client runs through ModIt
+
+The owner defined the alpha as "a game successfully runs a modded client". It was proven on the real R.E.P.O. install with the opt-in `RealRepoValidation` test (`MODIT_REAL_REPO=1`), which uses the real services end to end:
+- **Detect:** Steam detection of the game.
+- **Download and install:** Thunderstore download of **REPOLib 4.5.1**, with **BepInExPack 5.4.2305** pulled in as its dependency.
+- **Deploy:** 28 files hardlinked, and r2modman's 3 loader files backed up.
+- **Launch:** through Steam, exactly like the Play button.
+- **Proof:** BepInEx's own log showed `Loading [REPOLib 4.5.1]` and `Chainloader startup complete` 8 seconds after launch.
+- **Restore:** the game was then closed politely and the folder restored. All 895 original files were byte-identical, including r2modman's `winhttp.dll` and `doorstop_config.ini`.
+
+**Known gap:** restoring leaves the files the game itself created while modded (`BepInEx\LogOutput.log`, `BepInEx\config\*.cfg`, `BepInEx\cache\*`). That's deliberate, because ModIt never deletes data it didn't put there. Offering to tidy them up is a possible follow-up.
+
+**Release decision:** the owner has decided ModIt stays private (shared with friends), so code signing, an updater, a public registry and CI are not needed.
+
 ### M8 status (2026-11-29): hardening done; signing, updates and hosting wait on owner decisions
 
 - **Done and tested:**

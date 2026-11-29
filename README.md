@@ -2,7 +2,7 @@
 
 A universal, extensible, user-controlled mod manager for PC games. Licensed under the [Mozilla Public License 2.0](LICENSE).
 
-**Status: 0.8.0-alpha: Milestones 1–8 (M3–M8 partially; not yet signed or released).** Implemented so far:
+**Status: 0.8.0-alpha. Alpha reached: a real modded R.E.P.O. client runs through ModIt. Private project (not signed or published).** Implemented so far:
 - **Core engine:** content store, safe archive extraction, transactional deployment with crash recovery, and profiles.
 - **Desktop app.**
 - **Sandboxed plugin platform.**
