@@ -16,7 +16,7 @@ namespace ModIt.Fuzz.Tests;
 /// <summary>
 /// Mutation fuzzing of every parser that reads untrusted input (files from the internet, messages from plugins).
 /// Each target starts from valid seeds and applies random byte/structure mutations with a fixed seed (reproducible;
-/// set MODIT_FUZZ_ITERATIONS to run longer). A parser may reject input only with its documented exception types;
+/// set MODIT_FUZZ_ITERATIONS to run longer, MODIT_FUZZ_SEEDS to hunt across many seeds, MODIT_FUZZ_SEED to reproduce one). A parser may reject input only with its documented exception types;
 /// anything else (NullReferenceException, IndexOutOfRange, hangs, writes outside the target folder) is a bug.
 /// </summary>
 public sealed class ParserFuzzTests : IDisposable
@@ -95,33 +95,75 @@ public sealed class ParserFuzzTests : IDisposable
         return [.. data];
     }
 
+    /// <summary>How many consecutive random seeds each target runs (MODIT_FUZZ_SEEDS; default 1). Use a large value locally to hunt.</summary>
+    private static readonly int SeedCount = int.TryParse(Environment.GetEnvironmentVariable("MODIT_FUZZ_SEEDS"), out var s) && s > 0 ? s : 1;
+
+    /// <summary>
+    /// The first random seed for a fuzz target: a fixed FNV-1a hash of the name's UTF-8 bytes, so every run tries the
+    /// same inputs (string.GetHashCode is randomized per process). MODIT_FUZZ_SEED overrides it to reproduce a failure.
+    /// </summary>
+    private static int FirstSeed(string name)
+    {
+        if (int.TryParse(Environment.GetEnvironmentVariable("MODIT_FUZZ_SEED"), out var overridden))
+        {
+            return overridden;
+        }
+
+        var hash = 2166136261u;
+        foreach (var b in Encoding.UTF8.GetBytes(name))
+        {
+            hash = (hash ^ b) * 16777619u;
+        }
+
+        return unchecked((int)hash);
+    }
+
     /// <summary>Runs a target over mutated seeds; only the allowed exception types may escape.</summary>
     private static void Fuzz(string name, byte[][] seeds, Action<byte[]> target, params Type[] allowed)
     {
-        var rng = new Random(name.GetHashCode(StringComparison.Ordinal) ^ 0x5EED);
         foreach (var seed in seeds)
         {
             target(seed); // seeds themselves must be accepted
         }
 
-        for (var i = 0; i < Iterations; i++)
+        // Distinct failures (exception type + throwing frame), so a long hunt reports every bug, not just the first.
+        var failures = new Dictionary<string, string>();
+        var first = FirstSeed(name);
+        for (var k = 0; k < SeedCount; k++)
         {
-            var input = Mutate(rng, seeds[rng.Next(seeds.Length)]);
-            var sw = Stopwatch.StartNew();
-            try
+            var rngSeed = unchecked(first + k);
+            var rng = new Random(rngSeed);
+            for (var i = 0; i < Iterations; i++)
             {
-                target(input);
-            }
-            catch (Exception ex) when (allowed.Any(t => t.IsInstanceOfType(ex)))
-            {
-            }
-            catch (Exception ex)
-            {
-                Assert.Fail($"{name}: iteration {i} threw {ex.GetType().Name}: {ex.Message}\ninput (base64): {Convert.ToBase64String(input)}\n{ex.StackTrace}");
+                var input = Mutate(rng, seeds[rng.Next(seeds.Length)]);
+                var sw = Stopwatch.StartNew();
+                try
+                {
+                    target(input);
+                }
+                catch (Exception ex) when (allowed.Any(t => t.IsInstanceOfType(ex)))
+                {
+                }
+                catch (Exception ex)
+                {
+                    var site = ex.GetType().Name + " at " + ex.StackTrace?.Split('\n').FirstOrDefault()?.Trim();
+                    failures.TryAdd(site, $"{name}: seed {rngSeed} (MODIT_FUZZ_SEED={rngSeed}), iteration {i} threw {ex.GetType().Name}: {ex.Message}\n" +
+                                          $"input (base64): {Convert.ToBase64String(input)}\n{ex.StackTrace}");
+                }
+
+                if (sw.Elapsed >= TimeSpan.FromSeconds(5))
+                {
+                    failures.TryAdd("slow", $"{name}: seed {rngSeed}, iteration {i} took {sw.Elapsed}\ninput (base64): {Convert.ToBase64String(input)}");
+                }
             }
 
-            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"{name}: iteration {i} took {sw.Elapsed}");
+            if (failures.Count > 0 && SeedCount == 1)
+            {
+                break;
+            }
         }
+
+        Assert.True(failures.Count == 0, string.Join("\n\n", failures.Values));
     }
 
     private static byte[] Utf8(string s) => Encoding.UTF8.GetBytes(s);
@@ -220,6 +262,21 @@ public sealed class ParserFuzzTests : IDisposable
 
         Fuzz(nameof(ModlistFiles), [json, ms.ToArray()], input => ModlistFile.Parse(input), typeof(ModlistFormatException));
     }
+
+    /// <summary>Inputs the fuzzer found that once crashed the modlist reader; each must now be a ModlistFormatException.</summary>
+    [Theory]
+    [InlineData( // ModlistFiles seed -1396505368, iteration 1119: duplicate "version" in a source reference → ArgumentException in Validate
+        "eyJmb3JtYXQiOiJtd2xpc3QiLCJmb3JtYXRWZXJzaW9uIjoiMC4xIiwiaWQiOiIzZjJiNmUxYS0wYzlkLTRmN2UtOWIxYS0yZDNjNGU1ZjZhN2IiLCJuYW1lIjoiTCIsInJldmlzaW9uIjoxLAogImNyZWF0ZWRBdCI6IjIwMjYtMTEtMjhUMTI6MDA6MDArMDA6MDAiLCJnYW1lIjp7ImlkIjoibW9kaXQuZ2FtZS5yZXBvOnJlcG8iLCJkaXNwbGF5TmFtZSI6IlIifSwKICJtb2RzIjpbeyJrZXkiOiJBLUIiLCJuYW1lIjoiQS1CIiwidmVyc2lvbiI6IjEuMC4wIiwicHJpb3JpdHkiOjAsImVuYWJsZWQiOnRydWUsCiAgICJmaWxlcyI6W3siZmlsZU5hbWUiOiJBLUIuemlwIiwic2l6ZSI6MTAsImhhc2hlcyI6eyJzaGEyNTYiOiJhYWFhYWFhN2FhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIn0sInNvdXJjZXMiOlt7InNvdXJjZSI6InMiLCJwYWNrYWdlIjoiQS1CIiwidmVyc2lvbiI6IjEuMEEtQiIsInZlcnNpb24iOiIxLjAifV19XX1dLAogIm9yZGVyIjp7ImFzc2V0UHJpb3JpdHkiOlsiQS1CIl19fQ==")]
+    public void ModlistFiles_Regressions(string base64) =>
+        Assert.Throws<ModlistFormatException>(() => ModlistFile.Parse(Convert.FromBase64String(base64)));
+
+    /// <summary>Duplicate property names are a format error anywhere in the document, including free-form extensions.</summary>
+    [Fact]
+    public void ModlistFiles_RejectDuplicateProperties() =>
+        Assert.Throws<ModlistFormatException>(() => ModlistFile.Parse(Utf8("""
+            {"format":"mwlist","formatVersion":"0.1","id":"3f2b6e1a-0c9d-4f7e-9b1a-2d3c4e5f6a7b","name":"L","game":{"id":"a:b"},
+             "extensions":{"x":1,"x":2}}
+            """)));
 
     [Fact]
     public void ArchivePaths()

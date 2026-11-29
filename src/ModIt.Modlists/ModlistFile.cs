@@ -25,6 +25,10 @@ public static partial class ModlistFile
         WriteIndented = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip,
+
+        // Duplicate names are rejected while reading (a JsonException), everywhere: otherwise a free-form part such as a
+        // source reference holds them and throws ArgumentException later, the first time one of its properties is read.
+        AllowDuplicateProperties = false,
     };
 
     private static readonly JsonSerializerOptions Canonical = new(Json) { WriteIndented = false };
