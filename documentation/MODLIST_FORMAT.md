@@ -1,6 +1,14 @@
 # Modlist Format Specification (`.mwlist`)
 
-> Status: **Draft 0.1.** Not implemented. This format is open: anyone may implement readers and writers. The extension name is provisional (see PROJECT_OVERVIEW.md §5).
+> Status: **Draft 0.1.** This format is open: anyone may implement readers and writers. The extension name is provisional (see PROJECT_OVERVIEW.md §5).
+>
+> **Implemented in M5** (`src/ModIt.Modlists`, `ModIt.Core/ModlistService.cs`):
+> - **Fields:** `format`, `formatVersion`, `id`, `revision`, `previousRevisionHash`, `name`, `summary`, `authors`, `createdAt`, `generator`, `license`, `game`, `mode`, `mods[]` (`key`, `name`, `version`, `versionPolicy`, `required`, `enabled`, `priority`, `files[]` with `fileName`, `size`, `hashes.sha256`, `sources[]`, `install.planHash` and `redistribution`; `dependencies`; `attribution`), `order.assetPriority`, `instructions` (read only) and `extensions` (preserved).
+> - **`game.id`:** the ModIt game key `"<gamePluginId>:<gameType>"`, for example `modit.game.repo:repo`.
+> - **Source references:** use the source plugin id as `source`, plus that source's fields (for Thunderstore: `package` and `version`).
+> - **Not yet produced or applied:** `configs`, `groups` (optional components), `compatibility` and bundled files (§7).
+
+
 
 ## 1. Goals
 

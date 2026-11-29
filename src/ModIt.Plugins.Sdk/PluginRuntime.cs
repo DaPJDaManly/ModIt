@@ -79,6 +79,10 @@ public abstract class SourcePlugin : PluginBase
 
     /// <summary>Returns where the host may download the release from (the host downloads; plugins never write mod files).</summary>
     public abstract Task<DownloadTicket> DownloadAsync(SourceDownloadParams request, CancellationToken cancellationToken);
+
+    /// <summary>Optional: reads another mod manager's profile (files under a host-issued handle).</summary>
+    public virtual Task<SourceReadProfileResult> ReadProfileAsync(SourceReadProfileParams request, CancellationToken cancellationToken) =>
+        throw new RpcErrorException(RpcErrorCodes.MethodNotFound, "This source can't import other managers' profiles.", ErrorCodes.NotSupported);
 }
 
 /// <summary>Runs a plugin: JSON-RPC over stdin/stdout, handshake, dispatch, and orderly shutdown.</summary>
@@ -140,6 +144,8 @@ public static class PluginRuntime
                 return Serialize(await source.ResolveAsync(Deserialize<SourceResolveParams>(parameters), ct).ConfigureAwait(false));
             case Methods.SourceDownload when plugin is SourcePlugin source:
                 return Serialize(await source.DownloadAsync(Deserialize<SourceDownloadParams>(parameters), ct).ConfigureAwait(false));
+            case Methods.SourceReadProfile when plugin is SourcePlugin source:
+                return Serialize(await source.ReadProfileAsync(Deserialize<SourceReadProfileParams>(parameters), ct).ConfigureAwait(false));
             default:
                 return await plugin.OnRequestAsync(method, parameters, ct).ConfigureAwait(false);
         }

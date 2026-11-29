@@ -16,6 +16,8 @@
 > - **Install hints:** `packageHint` in `game/planInstall`.
 > - **Data folder:** `PluginBase.DataDirectory` (from `MODIT_PLUGIN_DATA`).
 >
+> **Added in Milestone 5:** the optional `source/readProfile` (read another manager's profile through a host handle), and `profileImport` (label and file patterns) in `source/describe`, so the app's wording comes from the plugin.
+>
 > **Not implemented yet:** UI contribution, intents, secrets, processes, signing and the registry. The C# SDK is `src/ModIt.Plugins.Sdk`. Reference plugins are `plugins/games/ModIt.Game.Generic`, `plugins/games/ModIt.Game.Repo` and `plugins/sources/ModIt.Source.Thunderstore`.
 
 ## 1. Plugin model

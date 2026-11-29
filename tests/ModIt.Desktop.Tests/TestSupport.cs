@@ -108,6 +108,14 @@ public sealed class FakeDialogs : IDialogService
 
     public Queue<int?> Choices { get; } = new();
 
+    public Queue<string?> Files { get; } = new();
+
+    public Queue<string?> SaveTargets { get; } = new();
+
+    public Task<string?> PickFileAsync(string title, string filterName, IReadOnlyList<string> patterns) => Task.FromResult(Files.Dequeue());
+
+    public Task<string?> SaveFileAsync(string title, string suggestedName, string extension) => Task.FromResult(SaveTargets.Dequeue());
+
     public Task<int?> ChooseAsync(string title, string message, IReadOnlyList<string> options) => Task.FromResult(Choices.Dequeue());
 }
 

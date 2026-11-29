@@ -550,6 +550,59 @@ public sealed class LibraryRepository(SqliteDatabase db)
         tx.Commit();
     }
 
+    // ---------------------------------------------------------------- provenance & modlists
+
+    /// <summary>Most recent recorded origin of an archive (source plugin id, JSON source ref, method).</summary>
+    public (string Source, string SourceRef, string Method)? GetLatestProvenance(long archiveId)
+    {
+        using var c = Database.Open();
+        return c.Query(
+            "SELECT source, source_ref, method FROM archive_provenance WHERE archive_id = $a ORDER BY id DESC LIMIT 1;",
+            r => ((string, string, string)?)(r.GetString(0), r.GetString(1), r.GetString(2)), ("$a", archiveId)).SingleOrDefault();
+    }
+
+    public sealed record ModlistRevisionRow(string ListUid, string Name, string GameKey, string Origin, int Revision, string DocHash, string? PrevHash, string Document, long AddedAt);
+
+    /// <summary>Stores a revision (idempotent for the same uid + revision).</summary>
+    public void SaveModlistRevision(string listUid, string name, string gameKey, string origin, int revision, string docHash, string? prevHash, string document)
+    {
+        using var c = Database.Open();
+        using var tx = c.BeginTransaction();
+        c.Execute(
+            "INSERT INTO modlists(list_uid, name, game_key, origin, created_at) VALUES ($u, $n, $g, $o, $t) " +
+            "ON CONFLICT(list_uid) DO UPDATE SET name = excluded.name;",
+            tx, ("$u", listUid), ("$n", name), ("$g", gameKey), ("$o", origin), ("$t", Clock.NowMs()));
+        var id = c.Scalar<long>("SELECT id FROM modlists WHERE list_uid = $u;", tx, ("$u", listUid));
+        c.Execute(
+            "INSERT OR IGNORE INTO modlist_revisions(modlist_id, revision, doc_hash, prev_hash, document, added_at) VALUES ($m, $r, $h, $p, $d, $t);",
+            tx, ("$m", id), ("$r", revision), ("$h", docHash), ("$p", prevHash), ("$d", document), ("$t", Clock.NowMs()));
+        tx.Commit();
+    }
+
+    public List<ModlistRevisionRow> ListModlistRevisions(string? listUid = null)
+    {
+        using var c = Database.Open();
+        return c.Query(
+            "SELECT m.list_uid, m.name, m.game_key, m.origin, r.revision, r.doc_hash, r.prev_hash, r.document, r.added_at " +
+            "FROM modlist_revisions r JOIN modlists m ON m.id = r.modlist_id WHERE ($u IS NULL OR m.list_uid = $u) ORDER BY m.name, r.revision;",
+            r => new ModlistRevisionRow(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetString(5), r.GetStringOrNull(6), r.GetString(7), r.GetInt64(8)),
+            ("$u", listUid));
+    }
+
+    public void LinkProfileToModlist(long profileId, string listUid, int revision)
+    {
+        using var c = Database.Open();
+        c.Execute("UPDATE profiles SET linked_modlist_uid = $u, linked_modlist_revision = $r WHERE id = $id;", ("$u", listUid), ("$r", revision), ("$id", profileId));
+    }
+
+    public (string ListUid, int Revision)? GetProfileModlistLink(long profileId)
+    {
+        using var c = Database.Open();
+        return c.Query(
+            "SELECT linked_modlist_uid, linked_modlist_revision FROM profiles WHERE id = $id AND linked_modlist_uid IS NOT NULL;",
+            r => ((string, int)?)(r.GetString(0), r.GetInt32(1)), ("$id", profileId)).SingleOrDefault();
+    }
+
     private static SqliteCommand Prepared(SqliteConnection c, SqliteTransaction tx, string sql, params string[] parameterNames)
     {
         var cmd = c.CreateCommand();

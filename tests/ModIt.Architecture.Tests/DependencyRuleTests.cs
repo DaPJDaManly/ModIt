@@ -14,7 +14,8 @@ public sealed partial class DependencyRuleTests
         { "ModIt.Archives", [] },
         { "ModIt.Platform.Windows", ["ModIt.Platform"] },
         { "ModIt.Installation", ["ModIt.Platform", "ModIt.Storage", "ModIt.Archives"] },
-        { "ModIt.Core", ["ModIt.Platform", "ModIt.Storage", "ModIt.Archives", "ModIt.Installation"] },
+        { "ModIt.Core", ["ModIt.Platform", "ModIt.Storage", "ModIt.Archives", "ModIt.Installation", "ModIt.Modlists"] },
+        { "ModIt.Modlists", [] }, // the open format: BCL only, usable by other tools
         { "ModIt.UI", [] }, // design system: no app logic
         { "ModIt.Plugins.Protocol", [] }, // wire contracts: BCL only
         { "ModIt.Plugins.Sdk", ["ModIt.Plugins.Protocol"] }, // plugin authors get nothing of the app
@@ -22,7 +23,7 @@ public sealed partial class DependencyRuleTests
         { "ModIt.Plugins.Host", ["ModIt.Plugins.Protocol", "ModIt.Platform", "ModIt.Core", "ModIt.Installation"] },
         // Desktop composes Core + UI + plugin host. It reads Storage/Installation records (rows, op kinds) for display;
         // writes always go through ModIt.Core. ModIt.Archives must not be used directly by the UI.
-        { "ModIt", ["ModIt.Core", "ModIt.UI", "ModIt.Platform", "ModIt.Platform.Windows", "ModIt.Storage", "ModIt.Installation", "ModIt.Plugins.Host"] },
+        { "ModIt", ["ModIt.Core", "ModIt.UI", "ModIt.Platform", "ModIt.Platform.Windows", "ModIt.Storage", "ModIt.Installation", "ModIt.Plugins.Host", "ModIt.Modlists"] },
     };
 
     [Theory]

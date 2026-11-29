@@ -176,6 +176,65 @@ public sealed class RepoThunderstoreTests : IAsyncDisposable
         Assert.Contains("Thunderstore package", ex.Message, StringComparison.Ordinal);
     }
 
+    private const string ModsYml = """
+        - manifestVersion: 1
+          name: BepInEx-BepInExPack
+          authorName: BepInEx
+          dependencies: []
+          versionNumber:
+            major: 5
+            minor: 4
+            patch: 2305
+          enabled: true
+        - manifestVersion: 1
+          name: Test-CoolMod
+          authorName: Test
+          dependencies:
+            - BepInEx-BepInExPack-5.4.2305
+            - Zehs-REPOLib-4.3.0
+          versionNumber:
+            major: 1
+            minor: 2
+            patch: 0
+          enabled: false
+        """;
+
+    private const string ExportR2x = """
+        profileName: Friday night
+        mods:
+          - name: Zehs-REPOLib
+            version:
+              major: 4
+              minor: 3
+              patch: 0
+            enabled: true
+        """;
+
+    [Fact]
+    public void R2modmanProfiles_AreReadByThePlugin_AndImported()
+    {
+        var (core, games, _, gameDir) = Start(Path.Combine(_root, "home"));
+        core.AddGame(games.GameTypes.Single(t => t.PluginId == "modit.game.repo"), "R.E.P.O.", gameDir, "repo");
+        Assert.Single(core.Modlists.ForeignImporters("repo"));
+
+        var yml = Path.Combine(_root, "mods.yml");
+        File.WriteAllText(yml, ModsYml);
+        var profile = core.Modlists.ReadForeignProfile("repo", "modit.source.thunderstore", yml);
+        Assert.Equal(["BepInEx-BepInExPack 5.4.2305 True", "Test-CoolMod 1.2.0 False"], profile.Mods.Select(m => $"{m.PackageId} {m.Version} {m.Enabled}"));
+
+        var result = core.Modlists.ImportForeignProfile("repo", "modit.source.thunderstore", profile, "From r2modman");
+        Assert.True(result.Complete, string.Join("; ", result.Items.Select(i => $"{i.Key} {i.Outcome} {i.Detail}")));
+        var mods = core.Library.ListProfileMods(core.ResolveProfile("repo", "From r2modman").Id);
+        Assert.Equal(["BepInEx-BepInExPack", "Zehs-REPOLib", "Test-CoolMod"], mods.Select(m => m.ModName)); // dependency pulled in
+        Assert.False(mods.Single(m => m.ModName == "Test-CoolMod").Enabled);
+
+        var r2z = Path.Combine(_root, "friday.r2z");
+        File.WriteAllBytes(r2z, FakeThunderstore.Zip(("export.r2x", ExportR2x), ("config/some.cfg", "x=1")));
+        var exported = core.Modlists.ReadForeignProfile("repo", "modit.source.thunderstore", r2z);
+        Assert.Equal("Friday night", exported.Name);
+        Assert.Equal("Zehs-REPOLib 4.3.0", Assert.Single(exported.Mods).PackageId + " " + exported.Mods[0].Version);
+    }
+
     [Fact]
     public void SteamManifestParsing()
     {

@@ -33,7 +33,10 @@ public sealed partial class ThunderstoreSource : SourcePlugin
         Task.FromResult(new SourceDescribeResult(
             "Thunderstore",
             Communities.Select(c => new SourceGameDto(c.Key, c.Value)).ToList(),
-            "https://thunderstore.io"));
+            "https://thunderstore.io")
+        {
+            ProfileImport = new ProfileImportDto("r2modman / Thunderstore Mod Manager profile (mods.yml or exported .r2z)", ["mods.yml", "*.r2z", "*.zip"]),
+        });
 
     public override async Task<SourceSearchResult> SearchAsync(SourceSearchParams request, CancellationToken cancellationToken)
     {
@@ -85,6 +88,16 @@ public sealed partial class ThunderstoreSource : SourcePlugin
         }
 
         return new DownloadTicket(url.AbsoluteUri, $"{package.FullName}-{version.VersionNumber}.zip", version.FileSize);
+    }
+
+    public override async Task<SourceReadProfileResult> ReadProfileAsync(SourceReadProfileParams request, CancellationToken cancellationToken)
+    {
+        var entries = await Host.ListAsync(request.Handle, "", cancellationToken);
+        var file = entries.FirstOrDefault(e => e.Equals("export.r2x", StringComparison.OrdinalIgnoreCase))
+                   ?? entries.FirstOrDefault(e => e.Equals("mods.yml", StringComparison.OrdinalIgnoreCase))
+                   ?? throw new RpcErrorException(RpcErrorCodes.InvalidParams, "Not an r2modman / Thunderstore Mod Manager profile (no mods.yml or export.r2x).");
+        var text = await Host.ReadTextAsync(request.Handle, file, 4 * 1024 * 1024, cancellationToken);
+        return ForeignProfiles.Parse(text.Text, file.Equals("export.r2x", StringComparison.OrdinalIgnoreCase) ? "r2modman export" : "r2modman profile");
     }
 
     /// <summary>"Owner-Name-1.2.3" → (Owner-Name, 1.2.3). Names may contain '-'? Thunderstore names may not; owners may contain '_'.</summary>

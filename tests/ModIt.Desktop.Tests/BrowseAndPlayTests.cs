@@ -99,6 +99,38 @@ public sealed class BrowseAndPlayTests : IDisposable
         Assert.Equal(["Test-Lib"], ws.BrowseResults.Select(r => r.PackageId));
     }
 
+    [Fact]
+    public async Task ModlistsPage_Export_Open_Import_Compare()
+    {
+        _core.CreateProfile("tg", "Main");
+        _core.InstallFromSource("tg", "test.source", "Test-Main", addToProfile: "Main");
+        var page = new ModlistsViewModel(_services);
+        await page.LoadAsync();
+        Assert.Equal("Main", page.SelectedProfile);
+
+        var file = Path.Combine(_root, "shared.mwlist");
+        _dialogs.Prompts.Enqueue("Shared setup");
+        _dialogs.SaveTargets.Enqueue(file);
+        await page.ExportCommand.ExecuteAsync(null);
+        Assert.True(File.Exists(file));
+        Assert.Single(page.History);
+
+        _dialogs.Files.Enqueue(file);
+        await page.OpenModlistCommand.ExecuteAsync(null);
+        Assert.True(page.HasPreview);
+        Assert.Equal("Shared setup", page.ImportProfileName);
+        Assert.All(page.PreviewRows, r => Assert.Equal(ImportAvailability.InLibrary, r.Item.Availability));
+
+        await page.ImportCommand.ExecuteAsync(null);
+        Assert.False(page.HasPreview);
+        Assert.All(page.Results, r => Assert.Equal("Installed", r.Outcome));
+        Assert.Equal(["Test-Lib", "Test-Main"], _core.Library.ListProfileMods(_core.ResolveProfile("tg", "Shared setup").Id).Select(m => m.ModName));
+
+        _dialogs.Files.Enqueue(file);
+        await page.CompareCommand.ExecuteAsync(null);
+        Assert.Contains("matches the modlist exactly", page.CompareSummary, StringComparison.Ordinal);
+    }
+
     private static async Task WaitUntil(Func<bool> condition)
     {
         for (var i = 0; i < 200 && !condition(); i++)
@@ -134,6 +166,9 @@ public sealed class BrowseAndPlayTests : IDisposable
             packageId == "Test-Main"
                 ? new PackageRelease("Test-Main", "1.0.0", [new PackageDependency("Test-Lib", "2.0.0")], null)
                 : new PackageRelease("Test-Lib", "2.0.0", [], null);
+
+        public ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken) =>
+            new("Imported", "test", [new ForeignMod("Test-Main", "1.0.0", true)]);
 
         public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken)
         {

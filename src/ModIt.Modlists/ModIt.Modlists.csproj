@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The open .mwlist format (MODLIST_FORMAT.md): model, reader/writer, validation, diff. BCL only. -->
+  <PropertyGroup>
+    <RootNamespace>ModIt.Modlists</RootNamespace>
+  </PropertyGroup>
+</Project>

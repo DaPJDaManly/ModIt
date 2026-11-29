@@ -13,6 +13,7 @@
     <Project Path="src/ModIt.Core/ModIt.Core.csproj" />
     <Project Path="src/ModIt.Desktop/ModIt.Desktop.csproj" />
     <Project Path="src/ModIt.Installation/ModIt.Installation.csproj" />
+    <Project Path="src/ModIt.Modlists/ModIt.Modlists.csproj" />
     <Project Path="src/ModIt.Platform.Windows/ModIt.Platform.Windows.csproj" />
     <Project Path="src/ModIt.Platform/ModIt.Platform.csproj" />
     <Project Path="src/ModIt.Plugins.Host/ModIt.Plugins.Host.csproj" />
@@ -26,6 +27,7 @@
     <Project Path="tests/ModIt.Archives.Tests/ModIt.Archives.Tests.csproj" />
     <Project Path="tests/ModIt.Desktop.Tests/ModIt.Desktop.Tests.csproj" />
     <Project Path="tests/ModIt.Installation.Tests/ModIt.Installation.Tests.csproj" />
+    <Project Path="tests/ModIt.Modlists.Tests/ModIt.Modlists.Tests.csproj" />
     <Project Path="tests/ModIt.Plugins.Tests/ModIt.Plugins.Tests.csproj" />
     <Project Path="tests/ModIt.Storage.Tests/ModIt.Storage.Tests.csproj" />
     <Project Path="tests/ModIt.TestPlugins.Chaos/ModIt.TestPlugins.Chaos.csproj" />

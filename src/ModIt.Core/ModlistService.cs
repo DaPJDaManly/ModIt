@@ -1,0 +1,362 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using ModIt.Installation;
+using ModIt.Modlists;
+
+namespace ModIt.Core;
+
+public enum ImportAvailability
+{
+    /// <summary>The exact archive (by SHA-256) is already in this ModIt's store.</summary>
+    InLibrary,
+
+    /// <summary>Can be downloaded from its original source through an installed source plugin.</summary>
+    Download,
+
+    /// <summary>The user must provide the file (e.g. it was a local archive, or no source plugin can fetch it).</summary>
+    NeedsFile,
+}
+
+public sealed record ImportItem(ModlistMod Mod, ImportAvailability Availability, string? SourcePluginId, string? Detail)
+{
+    public ModlistFileEntry File => Mod.Files[0];
+}
+
+public sealed record ImportPreview(Modlist List, string? TargetGameId, string? GameProblem, IReadOnlyList<ImportItem> Items)
+{
+    public bool CanImport => TargetGameId is not null;
+
+    public int NeedsFileCount => Items.Count(i => i.Availability == ImportAvailability.NeedsFile);
+}
+
+public enum ImportOutcome
+{
+    Installed,
+    Skipped,
+    Failed,
+}
+
+public sealed record ImportItemResult(string Key, string Version, ImportOutcome Outcome, string? Detail);
+
+public sealed record ModlistImportResult(string ProfileName, IReadOnlyList<ImportItemResult> Items)
+{
+    public bool Complete => Items.All(i => i.Outcome == ImportOutcome.Installed);
+}
+
+/// <summary>
+/// Exports profiles as .mwlist modlists and imports them (MODLIST_FORMAT.md §11). Mod files are never put in the
+/// list; they come from the receiver's store, the original source (hash-verified), or a file the user provides.
+/// </summary>
+public sealed class ModlistService(ModItApp app)
+{
+    private const string LocalSource = "local";
+
+    /// <summary>Builds a modlist describing a profile, without saving anything.</summary>
+    public Modlist Build(string gameId, string profileName, string? listName = null, string? summary = null, string? author = null, string mode = "exact")
+    {
+        var game = app.ResolveGame(gameId);
+        var profile = app.ResolveProfile(gameId, profileName);
+        var gameKey = app.GameKey(gameId) ?? $"{game.PluginId}:{game.GameId}";
+        var mods = new List<ModlistMod>();
+        foreach (var row in app.Library.ListProfileMods(profile.Id))
+        {
+            var staging = app.Library.GetStaging(row.StagingId);
+            var archive = app.Library.GetArchive(staging.ArchiveId);
+            var provenance = app.Library.GetLatestProvenance(archive.Id);
+            var sources = new List<JsonObject>();
+            if (provenance is { } p && p.Source != LocalSource)
+            {
+                var reference = new JsonObject { ["source"] = p.Source };
+                if (JsonNode.Parse(p.SourceRef) is JsonObject fields)
+                {
+                    foreach (var (k, v) in fields)
+                    {
+                        reference[k] = v?.DeepClone();
+                    }
+                }
+
+                sources.Add(reference);
+            }
+
+            mods.Add(new ModlistMod
+            {
+                Key = row.ModName,
+                Name = row.ModName,
+                Version = row.Version,
+                Enabled = row.Enabled,
+                Priority = (int)row.Priority,
+                Files =
+                [
+                    new ModlistFileEntry
+                    {
+                        FileName = archive.FileName,
+                        Size = archive.Size,
+                        Hashes = new ModlistHashes { Sha256 = Hashing.Hex(archive.Sha256) },
+                        Sources = sources,
+                        Install = new ModlistInstall("game-default", "sha256:" + Hashing.Hex(staging.PlanHash)),
+                        // ModIt has no license data for archives, so it never claims redistribution is allowed.
+                        Redistribution = "unknown",
+                    },
+                ],
+            });
+        }
+
+        var link = app.Library.GetProfileModlistLink(profile.Id);
+        var previous = link is { } l ? app.Library.ListModlistRevisions(l.ListUid).LastOrDefault(r => r.Origin == "authored") : null;
+        return new Modlist
+        {
+            Id = previous?.ListUid ?? Guid.NewGuid().ToString(),
+            Revision = (previous?.Revision ?? 0) + 1,
+            PreviousRevisionHash = previous?.DocHash,
+            Name = listName ?? previous?.Name ?? $"{game.DisplayName} — {profile.Name}",
+            Summary = summary,
+            Authors = author is null ? [] : [new ModlistAuthor(author)],
+            CreatedAt = DateTimeOffset.UtcNow,
+            Generator = new ModlistGenerator("ModIt", ModItApp.AppVersion),
+            Game = new ModlistGame { Id = gameKey, DisplayName = game.DisplayName },
+            Mode = mode,
+            Mods = mods,
+            Order = new ModlistOrder { AssetPriority = mods.OrderBy(m => m.Priority).Select(m => m.Key).ToList() },
+        };
+    }
+
+    /// <summary>Builds the modlist, records it as the profile's next revision, and writes it to <paramref name="path"/>.</summary>
+    public Modlist Export(string gameId, string profileName, string path, string? listName = null, string? summary = null, string? author = null)
+    {
+        var list = Build(gameId, profileName, listName, summary, author);
+        ModlistFile.Write(list, path);
+        Remember(list, "authored");
+        app.Library.LinkProfileToModlist(app.ResolveProfile(gameId, profileName).Id, list.Id, list.Revision);
+        return list;
+    }
+
+    public ImportPreview Preview(Modlist list)
+    {
+        var game = app.Library.ListGames().FirstOrDefault(g => app.GameKey(g.GameId) == list.Game.Id);
+        string? gameProblem = null;
+        if (game is null)
+        {
+            gameProblem = $"This modlist is for {list.Game.DisplayName ?? list.Game.Id}, which isn't added in ModIt yet. Add the game first.";
+        }
+
+        var downloadable = app.Sources.SourcesFor(list.Game.Id).Select(s => s.PluginId).ToHashSet(StringComparer.Ordinal);
+        var items = new List<ImportItem>();
+        foreach (var mod in list.Mods.OrderBy(m => m.Priority))
+        {
+            var file = mod.Files[0];
+            var stored = app.Library.FindArchive(Hashing.FromHex(file.Hashes.Sha256));
+            if (stored is not null && System.IO.File.Exists(app.Paths.ArchivePath(file.Hashes.Sha256.ToLowerInvariant())))
+            {
+                items.Add(new ImportItem(mod, ImportAvailability.InLibrary, null, null));
+                continue;
+            }
+
+            var source = file.Sources.FirstOrDefault(s => s["source"]?.GetValue<string>() is { } name && downloadable.Contains(name) && s["package"] is not null);
+            if (source is not null)
+            {
+                items.Add(new ImportItem(mod, ImportAvailability.Download, source["source"]!.GetValue<string>(), null));
+                continue;
+            }
+
+            var detail = file.Sources.Count == 0
+                ? $"Was installed from a local file ('{file.FileName}'). Provide the same file."
+                : $"No installed source can download it ({string.Join(", ", file.Sources.Select(s => s["source"]?.ToString()))}). Provide '{file.FileName}'.";
+            items.Add(new ImportItem(mod, ImportAvailability.NeedsFile, null, detail));
+        }
+
+        return new ImportPreview(list, game?.GameId, gameProblem, items);
+    }
+
+    /// <summary>
+    /// Creates a new profile from a modlist. Every archive is checked against the list's SHA-256 (in exact mode,
+    /// or for the listed version); a mismatch fails that mod instead of installing a different file.
+    /// </summary>
+    public ModlistImportResult Import(ImportPreview preview, string profileName, IReadOnlyDictionary<string, string>? providedFiles = null,
+        IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var gameId = preview.TargetGameId ?? throw new ModItException(preview.GameProblem ?? "No target game.");
+        var list = preview.List;
+        app.CreateProfile(gameId, profileName);
+        var gameKey = list.Game.Id;
+        var results = new List<ImportItemResult>();
+        var downloadDir = Path.Combine(app.Paths.TempDir, "downloads", Storage.Ids.New());
+        Directory.CreateDirectory(downloadDir);
+        try
+        {
+            var n = 0;
+            foreach (var item in preview.Items)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new JobProgress("import", ++n, preview.Items.Count, item.Mod.Key));
+                results.Add(ImportOne(item, gameId, gameKey, list.Mode, profileName, providedFiles, downloadDir, cancellationToken));
+            }
+        }
+        finally
+        {
+            ContentStore.DeleteDirectoryPublic(downloadDir);
+        }
+
+        Remember(list, "imported");
+        app.Library.LinkProfileToModlist(app.ResolveProfile(gameId, profileName).Id, list.Id, list.Revision);
+        return new ModlistImportResult(profileName, results);
+    }
+
+    private ImportItemResult ImportOne(ImportItem item, string gameId, string gameKey, string listMode, string profile,
+        IReadOnlyDictionary<string, string>? providedFiles, string downloadDir, CancellationToken cancellationToken)
+    {
+        var mod = item.Mod;
+        var file = item.File;
+        var expected = file.Hashes.Sha256.ToLowerInvariant();
+        var exact = (mod.VersionPolicy ?? (listMode == "exact" ? "exact" : "latest")) == "exact";
+        string archivePath;
+        var version = mod.Version;
+        string? note = null;
+        ArchiveOrigin? origin = null;
+        string? packageHint = null;
+        try
+        {
+            switch (item.Availability)
+            {
+                case ImportAvailability.InLibrary:
+                    archivePath = app.Paths.ArchivePath(expected);
+                    break;
+
+                case ImportAvailability.Download:
+                {
+                    var source = file.Sources.First(s => s["source"]?.GetValue<string>() == item.SourcePluginId);
+                    var package = source["package"]!.GetValue<string>();
+                    PackageRelease release;
+                    try
+                    {
+                        release = app.Sources.Resolve(item.SourcePluginId!, gameKey, package, mod.Version, cancellationToken);
+                    }
+                    catch (ModItException) when (!exact)
+                    {
+                        release = app.Sources.Resolve(item.SourcePluginId!, gameKey, package, null, cancellationToken);
+                        note = $"version {mod.Version} is no longer available; installed {release.Version}";
+                    }
+
+                    archivePath = app.Sources.Download(item.SourcePluginId!, gameKey, release, downloadDir, null, cancellationToken);
+                    version = release.Version;
+                    if (release.Version == mod.Version && !HashMatches(archivePath, expected))
+                    {
+                        return new ImportItemResult(mod.Key, mod.Version, ImportOutcome.Failed,
+                            "the downloaded file doesn't match the modlist's SHA-256 (the source may have changed it); not installed");
+                    }
+
+                    packageHint = $"{package}-{release.Version}";
+                    origin = new ArchiveOrigin(item.SourcePluginId!, JsonSerializer.Serialize(new { package, version = release.Version }), "direct");
+                    break;
+                }
+
+                default:
+                    if (providedFiles is null || !providedFiles.TryGetValue(mod.Key, out var provided))
+                    {
+                        return new ImportItemResult(mod.Key, mod.Version, ImportOutcome.Skipped, item.Detail);
+                    }
+
+                    if (!HashMatches(provided, expected))
+                    {
+                        return new ImportItemResult(mod.Key, mod.Version, ImportOutcome.Failed, $"'{Path.GetFileName(provided)}' isn't the file this modlist expects (SHA-256 differs)");
+                    }
+
+                    archivePath = provided;
+                    break;
+            }
+
+            var installed = app.InstallMod(gameId, archivePath, mod.Key, version, null, cancellationToken, packageHint, origin);
+            var planHash = "sha256:" + Hashing.Hex(installed.Staging.PlanHash);
+            if (file.Install?.PlanHash is { } listed && listed != planHash)
+            {
+                note = (note is null ? "" : note + "; ") + "files were laid out differently than on the sharer's PC (different game plugin version?)";
+            }
+
+            app.AddModToProfile(gameId, profile, mod.Key, version, mod.Enabled);
+            return new ImportItemResult(mod.Key, version, ImportOutcome.Installed, note);
+        }
+        catch (Exception ex) when (ex is ModItException or IOException or InvalidDataException or Archives.UnsafeArchiveException)
+        {
+            return new ImportItemResult(mod.Key, mod.Version, ImportOutcome.Failed, ex.Message);
+        }
+    }
+
+    /// <summary>Sources that say they can import another mod manager's profiles for this game.</summary>
+    public IReadOnlyList<ModSourceInfo> ForeignImporters(string gameId) =>
+        app.GameKey(gameId) is { } key ? app.Sources.SourcesFor(key).Where(s => s.ProfileImportLabel is not null).ToList() : [];
+
+    /// <summary>
+    /// Reads another manager's profile (a mods.yml, or an exported .r2z/zip) chosen by the user. Only that file is
+    /// copied (or the export extracted with the usual archive checks) into a private temp folder for the source plugin.
+    /// </summary>
+    public ForeignProfile ReadForeignProfile(string gameId, string sourcePluginId, string path, CancellationToken cancellationToken = default)
+    {
+        var gameKey = app.GameKey(gameId) ?? throw new ModItException("This game has no mod sources.");
+        var temp = Path.Combine(app.Paths.TempDir, "foreign-" + Storage.Ids.New());
+        try
+        {
+            if (Path.GetExtension(path).Equals(".yml", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(path).Equals(".yaml", StringComparison.OrdinalIgnoreCase))
+            {
+                if (new FileInfo(path).Length > 4 * 1024 * 1024)
+                {
+                    throw new ModItException("That profile file is unexpectedly large.");
+                }
+
+                Directory.CreateDirectory(temp);
+                System.IO.File.Copy(path, Path.Combine(temp, "mods.yml"));
+            }
+            else
+            {
+                Archives.SafeArchiveExtractor.Extract(path, temp, new Archives.ExtractionLimits { MaxTotalBytes = 512L * 1024 * 1024, MaxEntries = 20_000 }, cancellationToken);
+            }
+
+            return app.Sources.ReadForeignProfile(sourcePluginId, gameKey, temp, cancellationToken);
+        }
+        finally
+        {
+            ContentStore.DeleteDirectoryPublic(temp);
+        }
+    }
+
+    /// <summary>Installs another manager's profile into a new ModIt profile (packages and their dependencies from the source).</summary>
+    public ModlistImportResult ImportForeignProfile(string gameId, string sourcePluginId, ForeignProfile profile, string profileName,
+        IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        app.CreateProfile(gameId, profileName);
+        var results = new List<ImportItemResult>();
+        var n = 0;
+        foreach (var mod in profile.Mods)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            progress?.Report(new JobProgress("import", ++n, profile.Mods.Count, mod.PackageId));
+            try
+            {
+                app.InstallFromSource(gameId, sourcePluginId, mod.PackageId, mod.Version, profileName, null, cancellationToken);
+                if (!mod.Enabled)
+                {
+                    app.SetModEnabled(gameId, profileName, mod.PackageId, false);
+                }
+
+                results.Add(new ImportItemResult(mod.PackageId, mod.Version, ImportOutcome.Installed, null));
+            }
+            catch (ModItException ex)
+            {
+                results.Add(new ImportItemResult(mod.PackageId, mod.Version, ImportOutcome.Failed, ex.Message));
+            }
+        }
+
+        return new ModlistImportResult(profileName, results);
+    }
+
+    /// <summary>Differences from a modlist (A) to a profile (B): "Added" = only in the profile, "Removed" = only in the list.</summary>
+    public ModlistDiff CompareWithProfile(Modlist list, string gameId, string profileName) =>
+        ModlistDiffer.Diff(list, Build(gameId, profileName));
+
+    public IReadOnlyList<Storage.LibraryRepository.ModlistRevisionRow> History(string? listUid = null) => app.Library.ListModlistRevisions(listUid);
+
+    private void Remember(Modlist list, string origin) =>
+        app.Library.SaveModlistRevision(list.Id, list.Name, list.Game.Id, origin, list.Revision, ModlistFile.Hash(list), list.PreviousRevisionHash,
+            System.Text.Encoding.UTF8.GetString(ModlistFile.ToBytes(list)));
+
+    private static bool HashMatches(string path, string expectedHex) =>
+        string.Equals(Hashing.Hex(Hashing.Sha256File(path)), expectedHex, StringComparison.OrdinalIgnoreCase);
+}

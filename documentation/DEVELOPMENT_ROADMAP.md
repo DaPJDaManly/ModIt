@@ -177,6 +177,27 @@ See the detailed proposal at the end of this document.
 
 **Exit:** two machines can reproduce the same R.E.P.O. profile from a shared file, with hash-verified results.
 
+### M5 status (2026-11-28): core sharing implemented; links and bundling deferred
+
+- **Done and tested:**
+  - **`ModIt.Modlists`:** the `.mwlist` 0.1 model, reader and writer (plain JSON, or a zip with `modlist.json`), strict validation for untrusted files (size, counts, keys, SHA-256, plain file names, known dependencies and order entries, source references), a canonical `sha256:` hash and a diff.
+  - **Export:** a profile is written with exact versions, archive SHA-256s and sizes, source references taken from the recorded provenance (local archives get none), the install-plan hash, enabled flags and the priority order. Re-exporting creates the next revision, chained to the previous one by hash.
+  - **Import:**
+    - Archives already in the store (matched by SHA-256) are reused. Others are downloaded from their original source through the source plugin and must match the listed SHA-256 when the listed version is used; a mismatch fails that mod and nothing different is installed.
+    - Anything else needs a file from the user, and that file is checked against the listed hash.
+    - Exact and flexible modes. A new profile is created, the import is recorded in history, and the profile is linked to the list.
+  - **Compare:** a profile against a modlist (only in the list, only in the profile, different version, enabled differs, order differs). Useful for multiplayer.
+  - **r2modman / Thunderstore Mod Manager import** (deferred from M4): the user picks a `mods.yml` or exported `.r2z`. Only that file is copied (or extracted with the usual safety checks) into a private temp folder, and the source plugin reads it through a one-request handle. Packages are then installed with their dependencies and disabled flags are kept. Parsed correctly against a real r2modman profile on the dev machine (18 mods), read-only.
+  - **Desktop Modlists page:** save as modlist, open and import with a per-mod preview ("in your library / will be downloaded / needs a file" with **Choose file…**), import from another manager (label and file types supplied by the source plugin), compare, and history.
+  - **Tests:** 18 format tests; 6 two-machine tests, including a byte-for-byte identical game folder after export → import → deploy on a second "machine", reuse without downloading, a file silently changed at the source being rejected, wrong/missing manual files, revision chaining, and "add the game first"; r2modman import through the real sandboxed plugin; a Modlists page view-model test.
+- **Learned:** the Thunderstore plugin's permissions grew (it can now read a user-chosen profile file), so its version went to 1.1.0. Existing installs keep their old grants, and the new permission stays **denied until approved** on the Plugins page; this was verified on the dev machine.
+- **Not done yet:**
+  - **`modit://import?url=…` links:** these need a per-user protocol handler registration, which changes system configuration and so needs the owner's go-ahead, plus single-instance forwarding.
+  - **Bundling mod files:** ModIt has no license data for archives, so every file is marked `redistribution: unknown` and nothing is bundled. Bundling waits for sources that provide license information.
+  - **Unused format sections:** config files, optional component groups and instructions are defined in the format but not produced or applied yet.
+  - **Update and diff in the app:** "update from newer revision" and a diff view on the page (the diff engine exists).
+  - **Extension name:** `.mwlist` is still provisional (PROJECT_OVERVIEW.md §5).
+
 ## M6 — Skyrim Special Edition + Nexus Mods (≈ 6–8 weeks)
 
 - `modit.game.skyrimse`: detection (Steam/GOG, AE content), hardlink deployment, plugin header parsing, load order (masters, ESL, limits), `plugins.txt` generation, INI overlays (with the OneDrive-redirected Documents case tested), SKSE/Address Library diagnostics, FOMOD XML wizard, BSA/BA2 indexing, conflict views, Data tree, tools launching, MO2/Vortex import.

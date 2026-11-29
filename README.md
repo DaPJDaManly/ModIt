@@ -2,11 +2,12 @@
 
 A universal, extensible, user-controlled mod manager for PC games. Licensed under the [Mozilla Public License 2.0](LICENSE).
 
-**Status: Milestones 1–4 (M3 and M4 partially).** Implemented so far:
+**Status: Milestones 1–5 (M3–M5 partially).** Implemented so far:
 - **Core engine:** content store, safe archive extraction, transactional deployment with crash recovery, and profiles.
 - **Desktop app.**
 - **Sandboxed plugin platform.**
 - **First real game:** **R.E.P.O.** (found through Steam, BepInEx layout, launch through Steam) with **Thunderstore** browsing and installation, dependencies included.
+- **Modlists:** share profiles as `.mwlist` files, import them (hash-verified, mods fetched from their original sources), and compare. You can also import r2modman / Thunderstore Mod Manager profiles.
 
 See [documentation/DEVELOPMENT_ROADMAP.md](documentation/DEVELOPMENT_ROADMAP.md).
 
@@ -68,6 +69,7 @@ Run `modit help` for all commands. Don't point the test game at a real game inst
 | `src/ModIt.Cli` | `modit` command line |
 | `src/ModIt.UI` | Design system: tokens (dark/light), icons, control styles |
 | `src/ModIt.Desktop` | Avalonia desktop app: shell, pages, game workspace, jobs, notifications, crash-recovery prompt, Plugins page |
+| `src/ModIt.Modlists` | The open `.mwlist` format: model, reader/writer, validation, hashing, diff |
 | `src/ModIt.Plugins.Protocol` | JSON-RPC 2.0 over stdio, method contracts, plugin manifest and validation |
 | `src/ModIt.Plugins.Sdk` | Plugin-author SDK (`GamePlugin`, `PluginRuntime`, `FakeHost` test kit) |
 | `src/ModIt.Plugins.Host` | Plugin discovery/install, sandboxed processes, brokers, permissions, audit, core adapter |

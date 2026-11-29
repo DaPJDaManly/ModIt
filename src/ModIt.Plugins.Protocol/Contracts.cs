@@ -27,6 +27,7 @@ public static class Methods
     public const string SourceSearch = "source/search";
     public const string SourceResolve = "source/resolve";
     public const string SourceDownload = "source/download";
+    public const string SourceReadProfile = "source/readProfile";
 
     // host API (plugin → host)
     public const string HostLog = "host/log";
@@ -117,7 +118,13 @@ public sealed record PlanInstallResult
 /// <summary>A game the source serves. GameKey is "gamePluginId:gameType" (e.g. "modit.game.repo:repo").</summary>
 public sealed record SourceGameDto(string GameKey, string? Community);
 
-public sealed record SourceDescribeResult(string DisplayName, IReadOnlyList<SourceGameDto> Games, string? TermsUrl = null);
+public sealed record SourceDescribeResult(string DisplayName, IReadOnlyList<SourceGameDto> Games, string? TermsUrl = null)
+{
+    /// <summary>If the source can import other managers' profiles (source/readProfile): what to call it and which files to offer.</summary>
+    public ProfileImportDto? ProfileImport { get; init; }
+}
+
+public sealed record ProfileImportDto(string Label, IReadOnlyList<string> FilePatterns);
 
 public sealed record SourceSearchParams(string GameKey, string Query, int Limit = 50);
 
@@ -159,6 +166,13 @@ public sealed record SourceDownloadParams(string GameKey, string PackageId, stri
 /// plugin's declared net.http scope, and checks the size.
 /// </summary>
 public sealed record DownloadTicket(string Url, string FileName, long? ExpectedSize);
+
+/// <summary>Reads another mod manager's profile export, made available through a read-only handle.</summary>
+public sealed record SourceReadProfileParams(string GameKey, string Handle);
+
+public sealed record ForeignModDto(string PackageId, string Version, bool Enabled);
+
+public sealed record SourceReadProfileResult(string? ProfileName, IReadOnlyList<ForeignModDto> Mods, string Format);
 
 // ---------------------------------------------------------------- host API
 

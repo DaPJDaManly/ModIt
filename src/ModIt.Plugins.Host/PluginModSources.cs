@@ -25,7 +25,11 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
                 var described = node.Deserialize<SourceDescribeResult>(JsonRpcConnection.JsonOptions);
                 foreach (var g in described?.Games ?? [])
                 {
-                    result.Add(new ModSourceInfo(plugin.Id, described!.DisplayName, g.GameKey));
+                    result.Add(new ModSourceInfo(plugin.Id, described!.DisplayName, g.GameKey)
+                    {
+                        ProfileImportLabel = described.ProfileImport?.Label is { Length: > 0 and <= 120 } label ? label : null,
+                        ProfileImportPatterns = described.ProfileImport?.FilePatterns.Where(p => p.Length <= 40 && !p.Contains('/') && !p.Contains('\\')).Take(8).ToList() ?? [],
+                    });
                 }
             }
             catch (Exception ex) when (ex is PluginUnavailableException or RemoteRpcException or JsonException)
@@ -87,6 +91,20 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
         catch (HttpRequestException ex)
         {
             throw new ModItException($"Download of {release.PackageId} failed: {ex.Message}");
+        }
+    }
+
+    public ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken)
+    {
+        var handle = manager.Handles.Register(sourcePluginId, folder, "import");
+        try
+        {
+            var r = Call<SourceReadProfileResult>(sourcePluginId, Methods.SourceReadProfile, new SourceReadProfileParams(gameKey, handle), TimeSpan.FromSeconds(30), cancellationToken);
+            return new ForeignProfile(r.ProfileName, r.Format, r.Mods.Select(m => new ForeignMod(m.PackageId, m.Version, m.Enabled)).ToList());
+        }
+        finally
+        {
+            manager.Handles.Revoke(handle);
         }
     }
 

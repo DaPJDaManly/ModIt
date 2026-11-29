@@ -16,6 +16,10 @@ public interface IDialogService
 
     /// <summary>Lets the user pick one of several options. Returns the index, or null if cancelled.</summary>
     Task<int?> ChooseAsync(string title, string message, IReadOnlyList<string> options);
+
+    Task<string?> PickFileAsync(string title, string filterName, IReadOnlyList<string> patterns);
+
+    Task<string?> SaveFileAsync(string title, string suggestedName, string extension);
 }
 
 /// <summary>A modal dialog shown as an overlay inside the main window.</summary>

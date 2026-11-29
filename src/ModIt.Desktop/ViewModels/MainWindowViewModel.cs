@@ -56,9 +56,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, INavigator
         [
             new("home", "Home", "IconHome", () => new HomeViewModel(services)),
             new("games", "My Games", "IconGames", () => new GamesViewModel(services)),
-            new("modlists", "Modlists", "IconModlists", () => new PlaceholderViewModel(services, "Modlists",
-                "Share complete mod setups with friends and import theirs, using the open .mwlist format. " +
-                "Files are fetched from their original sources, never redistributed without permission.", "Milestone 5")),
+            new("modlists", "Modlists", "IconModlists", () => new ModlistsViewModel(services)),
             new("downloads", "Downloads", "IconDownloads", () => new DownloadsViewModel(services)),
             new("plugins", "Plugins", "IconPlugins", () => new PluginsViewModel(services)),
             new("community", "Community", "IconCommunity", () => new PlaceholderViewModel(services, "Community",

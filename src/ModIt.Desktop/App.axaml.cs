@@ -112,6 +112,29 @@ internal sealed class AvaloniaDialogService(Window owner, DialogHost host) : IDi
     public Task<string?> PromptAsync(string title, string label, string initialValue = "") =>
         host.ShowAsync(new DialogViewModel { Title = title, InputLabel = label, ConfirmText = "OK", Input = initialValue });
 
+    public async Task<string?> PickFileAsync(string title, string filterName, IReadOnlyList<string> patterns)
+    {
+        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType(filterName) { Patterns = patterns.ToList() }, new FilePickerFileType("All files") { Patterns = ["*"] }],
+        });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
+    public async Task<string?> SaveFileAsync(string title, string suggestedName, string extension)
+    {
+        var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = title,
+            SuggestedFileName = suggestedName,
+            DefaultExtension = extension.TrimStart('.'),
+            FileTypeChoices = [new FilePickerFileType("ModIt modlist") { Patterns = ["*" + extension] }],
+        });
+        return file?.TryGetLocalPath();
+    }
+
     public async Task<int?> ChooseAsync(string title, string message, IReadOnlyList<string> options)
     {
         var result = await host.ShowAsync(new DialogViewModel { Title = title, Message = message, ConfirmText = "Continue", Options = options });

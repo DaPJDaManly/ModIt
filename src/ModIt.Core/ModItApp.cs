@@ -93,6 +93,10 @@ public sealed class ModItApp
 
     public IModSources Sources { get; }
 
+    private ModlistService? _modlists;
+
+    public ModlistService Modlists => _modlists ??= new ModlistService(this);
+
     public IGameStoreLocator Stores { get; }
 
     private readonly IUriLauncher? _launcher;

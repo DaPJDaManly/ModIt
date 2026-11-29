@@ -7,6 +7,7 @@
     <ProjectReference Include="..\ModIt.Installation\ModIt.Installation.csproj" />
     <ProjectReference Include="..\ModIt.Storage\ModIt.Storage.csproj" />
     <ProjectReference Include="..\ModIt.Platform\ModIt.Platform.csproj" />
+    <ProjectReference Include="..\ModIt.Modlists\ModIt.Modlists.csproj" />
 
   </ItemGroup>
 </Project>

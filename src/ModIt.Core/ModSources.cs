@@ -3,7 +3,13 @@ using ModIt.Installation;
 namespace ModIt.Core;
 
 /// <summary>A mod repository (via a source plugin) that serves a particular game type.</summary>
-public sealed record ModSourceInfo(string PluginId, string DisplayName, string GameKey);
+public sealed record ModSourceInfo(string PluginId, string DisplayName, string GameKey)
+{
+    /// <summary>Set when the source can import another mod manager's profiles: a label and file patterns to offer.</summary>
+    public string? ProfileImportLabel { get; init; }
+
+    public IReadOnlyList<string> ProfileImportPatterns { get; init; } = [];
+}
 
 /// <summary>A package as listed by a source.</summary>
 public sealed record SourcePackage(
@@ -39,7 +45,14 @@ public interface IModSources
 
     /// <summary>Downloads a release into <paramref name="targetDirectory"/> and returns the file path.</summary>
     string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken);
+
+    /// <summary>Reads another mod manager's profile from the files in <paramref name="folder"/> (copied there by the core).</summary>
+    ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken);
 }
+
+public sealed record ForeignMod(string PackageId, string Version, bool Enabled);
+
+public sealed record ForeignProfile(string? Name, string Format, IReadOnlyList<ForeignMod> Mods);
 
 public sealed class NoModSources : IModSources
 {
@@ -53,6 +66,9 @@ public sealed class NoModSources : IModSources
         throw new ModItException($"The mod source '{sourcePluginId}' is not available.");
 
     public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken) =>
+        throw new ModItException($"The mod source '{sourcePluginId}' is not available.");
+
+    public ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken) =>
         throw new ModItException($"The mod source '{sourcePluginId}' is not available.");
 }
 
