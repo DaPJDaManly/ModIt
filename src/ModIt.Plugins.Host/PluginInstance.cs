@@ -40,18 +40,21 @@ internal sealed class PluginInstance : IAsyncDisposable
     private readonly Func<IReadOnlySet<string>> _granted;
     private readonly HostBroker _broker;
     private readonly PluginAuditLog _audit;
+    private readonly Func<IReadOnlyDictionary<string, string>> _settings;
     private readonly SemaphoreSlim _startGate = new(1, 1);
     private ISandboxedProcess? _process;
     private JsonRpcConnection? _connection;
     private bool _stopping;
 
-    public PluginInstance(PluginPackage package, PluginHostOptions options, Func<IReadOnlySet<string>> granted, HandleRegistry handles, PluginAuditLog audit, ScopedHttp http)
+    public PluginInstance(PluginPackage package, PluginHostOptions options, Func<IReadOnlySet<string>> granted, HandleRegistry handles, PluginAuditLog audit, ScopedHttp http,
+        Func<IReadOnlyDictionary<string, string>>? settings = null, Func<string, string?>? secret = null)
     {
         _package = package;
         _options = options;
         _granted = granted;
         _audit = audit;
-        _broker = new HostBroker(package.Id, granted, handles, DataDir, audit, package.Manifest, http);
+        _settings = settings ?? (() => new Dictionary<string, string>());
+        _broker = new HostBroker(package.Id, granted, handles, DataDir, audit, package.Manifest, http, secret);
     }
 
     public PluginRunState State { get; private set; } = PluginRunState.Stopped;
@@ -182,7 +185,7 @@ internal sealed class PluginInstance : IAsyncDisposable
 
         var granted = _granted().ToList();
         var init = await connection.RequestAsync<InitializeResult>(Methods.Initialize,
-            new InitializeParams(_options.HostVersion, ApiVersion.Current, _package.Id, granted, "windows-x64"),
+            new InitializeParams(_options.HostVersion, ApiVersion.Current, _package.Id, granted, "windows-x64") { Settings = _settings() },
             _options.HandshakeTimeout, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Empty initialize response.");
 

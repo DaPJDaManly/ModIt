@@ -24,9 +24,14 @@
     <BundledPlugin Include="..\..\plugins\sources\ModIt.Source.Thunderstore\ModIt.Source.Thunderstore.csproj" />
     <BundledPlugin Include="..\..\plugins\games\ModIt.Game.Minecraft\ModIt.Game.Minecraft.csproj" />
     <BundledPlugin Include="..\..\plugins\sources\ModIt.Source.Modrinth\ModIt.Source.Modrinth.csproj" />
+    <BundledPlugin Include="..\..\plugins\sources\ModIt.Source.GitHub\ModIt.Source.GitHub.csproj" />
     <SamplePlugin Include="..\..\samples\ModIt.Sample.HelloGame\ModIt.Sample.HelloGame.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Each test class starts real sandboxed plugin processes; running at most two classes at a time keeps handshake timeouts reliable on a busy PC. -->
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

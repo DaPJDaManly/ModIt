@@ -53,6 +53,30 @@ public sealed partial class PermissionItemViewModel : ObservableObject
     }
 }
 
+/// <summary>One plugin setting. Secret values are typed in, saved to Windows Credential Manager, and never shown again.</summary>
+public sealed partial class PluginSettingItemViewModel(PluginSettingInfo info) : ObservableObject
+{
+    public string Key { get; } = info.Key;
+
+    public string Label { get; } = info.Label;
+
+    public string? Description { get; } = info.Description;
+
+    public bool Secret { get; } = info.Secret;
+
+    public bool IsText => !Secret;
+
+    public bool HasSecret { get; } = info.HasSecret;
+
+    public string SecretStatus => HasSecret ? "Saved in Windows Credential Manager" : "Not set";
+
+    [ObservableProperty]
+    public partial string Value { get; set; } = info.Value ?? "";
+
+    [ObservableProperty]
+    public partial string NewSecret { get; set; } = "";
+}
+
 public sealed partial class PluginItemViewModel : ObservableObject
 {
     private readonly PluginsViewModel _owner;
@@ -88,6 +112,7 @@ public sealed partial class PluginItemViewModel : ObservableObject
         IsUnsandboxed = info.Isolation == ModIt.Platform.IsolationLevel.Unsandboxed;
         LastError = info.LastError;
         Permissions = info.Permissions.Select(p => new PermissionItemViewModel(this, p)).ToList();
+        Settings = info.Settings.Select(s => new PluginSettingItemViewModel(s)).ToList();
         RecentActivity = audit.Take(8).Select(a => $"{a.At.LocalDateTime:T}  {a.Method}  {a.Outcome}{(a.Detail is null ? "" : "  " + a.Detail)}").ToList();
         _loading = false;
     }
@@ -124,6 +149,10 @@ public sealed partial class PluginItemViewModel : ObservableObject
 
     public IReadOnlyList<PermissionItemViewModel> Permissions { get; }
 
+    public IReadOnlyList<PluginSettingItemViewModel> Settings { get; }
+
+    public bool HasSettings => Settings.Count > 0;
+
     public IReadOnlyList<string> RecentActivity { get; }
 
     public bool HasActivity => RecentActivity.Count > 0;
@@ -140,6 +169,12 @@ public sealed partial class PluginItemViewModel : ObservableObject
     }
 
     internal Task SetPermissionAsync(PermissionItemViewModel permission, bool granted) => _owner.SetPermissionAsync(this, permission, granted);
+
+    [RelayCommand]
+    private Task SaveSettings() => _owner.SaveSettingsAsync(this);
+
+    [RelayCommand]
+    private Task RemoveSecret(PluginSettingItemViewModel setting) => _owner.RemoveSecretAsync(this, setting);
 }
 
 /// <summary>Installed plugins: what they are, whether they run sandboxed, what they may do, and what they did.</summary>
@@ -231,6 +266,43 @@ public sealed partial class PluginsViewModel(AppServices services) : PageViewMod
 
         await Services.Jobs.Run($"{(enabled ? "Turn on" : "Turn off")} {plugin.Name}", (_, _, _) => manager.SetEnabledAsync(plugin.Id, enabled).GetAwaiter().GetResult());
         await Services.RefreshGameTypesAsync();
+        await LoadAsync();
+    }
+
+    internal async Task SaveSettingsAsync(PluginItemViewModel plugin)
+    {
+        if (Services.Plugins is not { } manager)
+        {
+            return;
+        }
+
+        var values = plugin.Settings.Where(s => !s.Secret).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal);
+        var secrets = plugin.Settings.Where(s => s.Secret && !string.IsNullOrWhiteSpace(s.NewSecret)).Select(s => (s.Key, s.NewSecret)).ToList();
+        var outcome = await Services.Jobs.Run($"Save {plugin.Name} settings", (_, _, _) =>
+        {
+            manager.SetSettingsAsync(plugin.Id, values).GetAwaiter().GetResult();
+            foreach (var (key, secret) in secrets)
+            {
+                manager.SetSecret(plugin.Id, key, secret);
+            }
+        });
+        if (outcome.Succeeded)
+        {
+            Services.Notifications.Show(NotificationLevel.Success, "Settings saved",
+                secrets.Count > 0 ? "Saved. Tokens are kept in Windows Credential Manager and are never shown or given to the plugin." : "Saved.");
+            await Services.RefreshGameTypesAsync();
+            await LoadAsync();
+        }
+    }
+
+    internal async Task RemoveSecretAsync(PluginItemViewModel plugin, PluginSettingItemViewModel setting)
+    {
+        if (Services.Plugins is not { } manager)
+        {
+            return;
+        }
+
+        await Services.Jobs.Run($"Remove {setting.Label}", (_, _, _) => manager.SetSecret(plugin.Id, setting.Key, null));
         await LoadAsync();
     }
 

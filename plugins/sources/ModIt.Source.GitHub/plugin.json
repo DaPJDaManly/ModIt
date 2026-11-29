@@ -1,0 +1,25 @@
+{
+  "id": "modit.source.github",
+  "kind": "source",
+  "name": "Group mods (GitHub)",
+  "version": "1.0.0",
+  "publisher": { "id": "modit", "name": "ModIt" },
+  "license": "MPL-2.0",
+  "description": "Share your own mods through a GitHub repository you choose: browse and install them in ModIt, and post new mods or versions as GitHub releases. Works for every game. Downloading needs no account; posting needs a GitHub token, which ModIt keeps in Windows Credential Manager and never gives to this plugin.",
+  "api": { "version": "^1.0" },
+  "entry": { "runtime": "dotnet", "path": "ModIt.Source.GitHub.dll" },
+  "permissions": [
+    {
+      "name": "net.http",
+      "scope": [ "api.github.com", "uploads.github.com", "github.com", "*.githubusercontent.com" ],
+      "reason": "Read the repository's releases, download the mods you choose, and upload mods you post"
+    },
+    { "name": "net.auth", "reason": "Post mods to the repository with the token you saved (and avoid GitHub's limits for anonymous requests)" },
+    { "name": "fs.archive.read", "reason": "Upload the mod file you chose to post" }
+  ],
+  "settings": [
+    { "key": "repository", "label": "Repository", "description": "The GitHub repository that holds your group's mods, as owner/name (e.g. alex/our-mods)." },
+    { "key": "token", "label": "GitHub token", "secret": true, "description": "Only needed to post mods. A fine-grained token for that repository with 'Contents: Read and write'." }
+  ],
+  "platforms": [ "windows-x64" ]
+}

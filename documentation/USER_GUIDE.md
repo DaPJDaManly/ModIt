@@ -69,6 +69,19 @@ can also see what each plugin did recently.
 - **After installing:** new plugins are turned off until you turn them on.
 - **Tampering:** a plugin whose files changed after installation is stopped.
 
+### Sharing your own mods with friends (Group mods)
+
+Your own mods can live in a GitHub repository your group uses as its mod shelf. Everyone with ModIt can browse and
+install them under **Browse**, and you can post new mods or versions from ModIt. It's free; the repository is public,
+so follow GitHub's rules: post only your own work, or mods you have permission to share.
+
+1. **Create the repository.** On github.com, create a public repository (e.g. `our-mods`), and tick "Add a README" so it isn't empty.
+2. **Point ModIt at it.** On the **Plugins** page, open **Group mods (GitHub)**, enter the repository as `owner/name`, and click **Save settings**. Each friend does this too; they don't need a GitHub account to download.
+3. **To post, create a token.** On GitHub, open **Settings → Developer settings → Fine-grained tokens → Generate new token**. Choose **Only select repositories** with your mod repository, and under **Repository permissions** set **Contents: Read and write**. Copy the token into the **GitHub token** field in ModIt and save.
+   - **Where it's kept:** Windows Credential Manager. ModIt adds it to requests itself, so the plugin never sees it.
+   - **Removing it:** use **Remove** in ModIt, or Windows **Credential Manager → Windows Credentials** (entries start with `ModIt/`).
+4. **Post a mod.** In a game, open **Browse**, pick **Group mods (GitHub)** in the source list, and choose **Post a mod…**. Select the file, give it a name and version, and confirm. To update a mod, post the same name with a higher version.
+
 ## 6. When something goes wrong
 
 - **Crashes:** crash reports are saved on your PC (in `logs` inside the data folder). Nothing is sent anywhere.

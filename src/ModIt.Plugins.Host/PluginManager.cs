@@ -42,9 +42,15 @@ public sealed record PluginHostOptions
 
     /// <summary>Largest mod archive the host will download.</summary>
     public long MaxDownloadBytes { get; init; } = 2L * 1024 * 1024 * 1024;
+
+    /// <summary>Where secret plugin settings (tokens) are kept. Null: plugins can't have secrets in this session.</summary>
+    public ISecretStore? Secrets { get; init; }
 }
 
 public sealed record PermissionInfo(string Name, string Description, string? Reason, bool Granted, IReadOnlyList<string> Scope);
+
+/// <summary>A plugin setting as shown to the user. For secrets only whether one is saved is known, never the value.</summary>
+public sealed record PluginSettingInfo(string Key, string Label, string? Description, bool Secret, string? Value, bool HasSecret);
 
 public sealed record PluginInfo(
     string Id,
@@ -66,6 +72,8 @@ public sealed record PluginInfo(
 
     /// <summary>Set when the registry revoked this plugin (it can't run).</summary>
     public string? Revoked { get; init; }
+
+    public IReadOnlyList<PluginSettingInfo> Settings { get; init; } = [];
 }
 
 /// <summary>What a .mitplugin package is, before the user decides to install it.</summary>
@@ -260,7 +268,111 @@ public sealed class PluginManager : IAsyncDisposable
         {
             Trust = package is null ? "" : TrustOf(package),
             Revoked = package is null ? null : RevokedReason(package),
+            Settings = m?.Settings.Select(s => new PluginSettingInfo(s.Key, s.Label, s.Description, s.Secret,
+                s.Secret ? null : user.Settings.GetValueOrDefault(s.Key) ?? s.Default,
+                s.Secret && SafeHasSecret(id, s.Key))).ToList() ?? [],
         };
+    }
+
+    // ------------------------------------------------------------------ settings and secrets
+
+    /// <summary>Secret keys are namespaced by plugin, so one plugin can never use another's credential.</summary>
+    private static string SecretKey(string pluginId, string key) => $"plugins/{pluginId}/{key}";
+
+    private bool SafeHasSecret(string pluginId, string key)
+    {
+        try
+        {
+            return !string.IsNullOrEmpty(_options.Secrets?.Get(SecretKey(pluginId, key)));
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    private IReadOnlyDictionary<string, string> SettingsFor(PluginPackage package)
+    {
+        var stored = _state.Get(package.Id).Settings;
+        return package.Manifest.Settings.Where(s => !s.Secret)
+            .Select(s => (s.Key, Value: stored.GetValueOrDefault(s.Key) ?? s.Default))
+            .Where(s => s.Value is not null)
+            .ToDictionary(s => s.Key, s => s.Value!, StringComparer.Ordinal);
+    }
+
+    /// <summary>Only declared secret settings, only for plugins holding net.auth.</summary>
+    private string? SecretFor(PluginPackage package, string key)
+    {
+        if (!package.Manifest.Settings.Any(s => s.Secret && s.Key == key) || !GrantedFor(package).Contains(Permissions.NetAuth))
+        {
+            return null;
+        }
+
+        return _options.Secrets?.Get(SecretKey(package.Id, key)) is { Length: > 0 } value ? value : null;
+    }
+
+    /// <summary>Saves non-secret settings. The plugin is restarted so it starts with the new values.</summary>
+    public async Task SetSettingsAsync(string pluginId, IReadOnlyDictionary<string, string> values)
+    {
+        PluginManifest manifest;
+        lock (_gate)
+        {
+            manifest = _packages.GetValueOrDefault(pluginId).Package?.Manifest ?? throw new PluginUnavailableException($"Plugin '{pluginId}' is not installed.");
+        }
+
+        var declared = manifest.Settings.Where(s => !s.Secret).Select(s => s.Key).ToHashSet(StringComparer.Ordinal);
+        var unknown = values.Keys.Where(k => !declared.Contains(k)).ToList();
+        if (unknown.Count > 0 || values.Values.Any(v => v.Length > 500))
+        {
+            throw new ArgumentException($"Invalid settings for {pluginId}: {string.Join(", ", unknown)}");
+        }
+
+        var current = _state.Get(pluginId);
+        var merged = new Dictionary<string, string>(current.Settings, StringComparer.Ordinal);
+        foreach (var (k, v) in values)
+        {
+            if (string.IsNullOrWhiteSpace(v))
+            {
+                merged.Remove(k);
+            }
+            else
+            {
+                merged[k] = v.Trim();
+            }
+        }
+
+        _state.Set(pluginId, current with { Settings = merged });
+        if (TryGetInstance(pluginId, out var instance))
+        {
+            await instance.StopAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Saves (or with null, removes) a secret setting in the OS credential store. It never reaches the plugin.</summary>
+    public void SetSecret(string pluginId, string key, string? value)
+    {
+        PluginManifest manifest;
+        lock (_gate)
+        {
+            manifest = _packages.GetValueOrDefault(pluginId).Package?.Manifest ?? throw new PluginUnavailableException($"Plugin '{pluginId}' is not installed.");
+        }
+
+        if (!manifest.Settings.Any(s => s.Secret && s.Key == key))
+        {
+            throw new ArgumentException($"'{key}' is not a secret setting of {pluginId}.");
+        }
+
+        var store = _options.Secrets ?? throw new InvalidOperationException("Saving credentials isn't available on this system.");
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            store.Delete(SecretKey(pluginId, key));
+        }
+        else
+        {
+            store.Set(SecretKey(pluginId, key), value.Trim());
+        }
+
+        Audit.Record(pluginId, "secret", string.IsNullOrWhiteSpace(value) ? "removed" : "saved", key);
     }
 
     private string TrustOf(PluginPackage package) => package switch
@@ -473,7 +585,8 @@ public sealed class PluginManager : IAsyncDisposable
             if (!_instances.TryGetValue(pluginId, out instance!))
             {
                 var package = p.Package;
-                instance = new PluginInstance(package, _options, () => GrantedFor(package), Handles, Audit, Http);
+                instance = new PluginInstance(package, _options, () => GrantedFor(package), Handles, Audit, Http,
+                    () => SettingsFor(package), key => SecretFor(package, key));
                 _instances[pluginId] = instance;
             }
         }

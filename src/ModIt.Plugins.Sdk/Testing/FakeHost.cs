@@ -125,6 +125,23 @@ public sealed class FakeHost : IHostApi
         return new NetFetchResult(200, null, body.Length, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(body)));
     }
 
+    /// <summary>Requests sent through SendAsync (the fake never has credentials; it records which were asked for).</summary>
+    public List<NetFetchParams> Sent { get; } = [];
+
+    public async Task<NetFetchResult> SendAsync(NetFetchParams request, CancellationToken cancellationToken = default)
+    {
+        Sent.Add(request);
+        if (request.Auth is not null)
+        {
+            Require(Permissions.NetAuth);
+        }
+
+        return request.Method == "GET" && request.Body is null && request.BodyHandle is null
+            ? await NetFetchAsync(request.Url, request.SaveTo, request.MaxBytes, cancellationToken)
+            : new NetFetchResult(Web.TryGetValue(request.Method + " " + request.Url, out var body) ? 201 : 404,
+                body is null ? "" : System.Text.Encoding.UTF8.GetString(body), null, null);
+    }
+
     private Dictionary<string, string> Resolve(string handle) =>
         Handles.TryGetValue(handle, out var files) ? files : throw new RpcErrorException(RpcErrorCodes.InvalidParams, "Unknown handle.", ErrorCodes.InvalidHandle);
 

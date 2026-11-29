@@ -1,0 +1,269 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using ModIt.Plugins.Protocol;
+using ModIt.Plugins.Sdk;
+
+namespace ModIt.Source.GitHub;
+
+/// <summary>
+/// A group's own mods, kept as releases of one GitHub repository (the "repository" setting). Each release is one
+/// version of one mod: its asset is the mod file, and a hidden marker in the release notes says which game and mod it
+/// is. Browsing and downloading are anonymous; posting uses the token the user saved, which the host attaches to the
+/// requests (this plugin never sees it). Works for every game ("*").
+/// </summary>
+public sealed partial class GitHubModsSource : SourcePlugin
+{
+    public const string Api = "https://api.github.com";
+    private const string Marker = "<!-- modit:";
+    private static readonly TimeSpan CacheAge = TimeSpan.FromMinutes(5);
+    private static readonly Dictionary<string, string> JsonHeaders = new()
+    {
+        ["Accept"] = "application/vnd.github+json",
+        ["X-GitHub-Api-Version"] = "2022-11-28",
+    };
+
+    private (DateTimeOffset At, string Repo, List<ModRelease> Releases)? _cache;
+
+    public override Task<SourceDescribeResult> DescribeAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(new SourceDescribeResult("Group mods (GitHub)", [new SourceGameDto("*", null)], "https://docs.github.com/site-policy/github-terms/github-terms-of-service")
+        {
+            CanPublish = true,
+        });
+
+    public override async Task<SourceSearchResult> SearchAsync(SourceSearchParams request, CancellationToken cancellationToken)
+    {
+        var releases = await ReleasesAsync(cancellationToken);
+        var terms = request.Query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var packages = releases.Where(r => r.Meta.Game == request.GameKey)
+            .GroupBy(r => r.Meta.Id)
+            .Select(g => (Latest: g.OrderByDescending(r => r.Meta.Version, Comparer<string>.Create(CompareVersions)).First(), All: g.ToList()))
+            .Where(p => terms.All(t => p.Latest.Meta.Name.Contains(t, StringComparison.OrdinalIgnoreCase) || p.Latest.Meta.Id.Contains(t, StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(p => p.Latest.PublishedAt)
+            .Take(Math.Clamp(request.Limit, 1, 200))
+            .Select(p => new SourcePackageDto
+            {
+                PackageId = p.Latest.Meta.Id,
+                Name = p.Latest.Meta.Name,
+                Owner = p.Latest.Author,
+                Summary = p.Latest.Notes is { Length: > 0 } n ? FirstLine(n) : null,
+                LatestVersion = p.Latest.Meta.Version,
+                Downloads = p.All.Sum(r => r.Asset.DownloadCount),
+                WebsiteUrl = p.Latest.HtmlUrl,
+            })
+            .ToList();
+        return new SourceSearchResult(packages);
+    }
+
+    public override async Task<SourceReleaseDto> ResolveAsync(SourceResolveParams request, CancellationToken cancellationToken)
+    {
+        var r = await FindAsync(request.GameKey, request.PackageId, request.Version, cancellationToken);
+        return new SourceReleaseDto(r.Meta.Id, r.Meta.Version, [], r.Asset.Size);
+    }
+
+    public override async Task<DownloadTicket> DownloadAsync(SourceDownloadParams request, CancellationToken cancellationToken)
+    {
+        var r = await FindAsync(request.GameKey, request.PackageId, request.Version, cancellationToken);
+        return new DownloadTicket(r.Asset.Url, r.Asset.Name, r.Asset.Size)
+        {
+            Sha256 = r.Asset.Digest is { } d && d.StartsWith("sha256:", StringComparison.Ordinal) ? d[7..] : null,
+        };
+    }
+
+    /// <summary>Creates a release "{mod}-v{version}" with the mod file attached. Fails cleanly (and tidies up) on errors.</summary>
+    public override async Task<SourcePublishResult> PublishAsync(SourcePublishParams request, CancellationToken cancellationToken)
+    {
+        var repo = Repository();
+        var id = Slug(request.Name);
+        var version = request.Version.Trim();
+        if (id.Length == 0 || !VersionPattern().IsMatch(version))
+        {
+            throw Fail("The mod needs a name and a version made of letters, digits, '.', '-', '_' or '+' (e.g. 1.0.0).");
+        }
+
+        var releases = await ReleasesAsync(cancellationToken, refresh: true);
+        if (releases.Any(r => r.Meta.Id == id && r.Meta.Version == version))
+        {
+            throw Fail($"{request.Name} {version} is already posted. Use a new version number.");
+        }
+
+        var tag = $"{id}-v{version}";
+        var meta = new JsonObject { ["v"] = 1, ["game"] = request.GameKey, ["id"] = id, ["name"] = request.Name.Trim(), ["version"] = version };
+        var body = $"{(request.Notes ?? "").Trim()}\n\n{Marker}{meta.ToJsonString()} -->";
+        var create = await Host.SendAsync(new NetFetchParams($"{Api}/repos/{repo}/releases")
+        {
+            Method = "POST",
+            Headers = JsonHeaders,
+            Body = new JsonObject { ["tag_name"] = tag, ["name"] = $"{request.Name.Trim()} {version}", ["body"] = body, ["draft"] = false }.ToJsonString(),
+            Auth = "token",
+        }, cancellationToken);
+        if (create.Status != 201)
+        {
+            throw Fail(create.Status switch
+            {
+                401 => "GitHub rejected the token. Save a valid token on the Plugins page.",
+                403 or 404 => $"The token can't create releases in {repo}. It needs 'Contents: Read and write' for that repository.",
+                422 when create.Text?.Contains("empty", StringComparison.OrdinalIgnoreCase) == true => $"{repo} is empty. Add any file (e.g. a README) on GitHub first.",
+                _ => $"GitHub answered {create.Status} when creating the release: {Snippet(create.Text)}",
+            });
+        }
+
+        var created = JsonNode.Parse(create.Text!)!;
+        var releaseId = created["id"]!.GetValue<long>();
+        var upload = await Host.SendAsync(new NetFetchParams($"https://uploads.github.com/repos/{repo}/releases/{releaseId}/assets?name={Uri.EscapeDataString(request.FileName)}")
+        {
+            Method = "POST",
+            Headers = new Dictionary<string, string> { ["Accept"] = "application/vnd.github+json", ["Content-Type"] = "application/octet-stream" },
+            BodyHandle = request.FileHandle,
+            BodyPath = request.FileName,
+            Auth = "token",
+        }, cancellationToken);
+        if (upload.Status != 201)
+        {
+            // Don't leave an empty release (or its tag) behind.
+            await Host.SendAsync(new NetFetchParams($"{Api}/repos/{repo}/releases/{releaseId}") { Method = "DELETE", Headers = JsonHeaders, Auth = "token" }, cancellationToken);
+            await Host.SendAsync(new NetFetchParams($"{Api}/repos/{repo}/git/refs/tags/{Uri.EscapeDataString(tag)}") { Method = "DELETE", Headers = JsonHeaders, Auth = "token" }, cancellationToken);
+            throw Fail($"Uploading the file failed (GitHub answered {upload.Status}); nothing was posted.");
+        }
+
+        _cache = null;
+        return new SourcePublishResult(id, version, created["html_url"]?.GetValue<string>());
+    }
+
+    private string Repository()
+    {
+        var repo = Settings.GetValueOrDefault("repository")?.Trim().Trim('/');
+        if (repo is not null && repo.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+        {
+            repo = repo["https://github.com/".Length..];
+        }
+
+        return repo is not null && RepoPattern().IsMatch(repo)
+            ? repo
+            : throw Fail("Set the repository (owner/name) for Group mods on the Plugins page.");
+    }
+
+    private async Task<ModRelease> FindAsync(string gameKey, string id, string? version, CancellationToken cancellationToken)
+    {
+        var all = (await ReleasesAsync(cancellationToken)).Where(r => r.Meta.Game == gameKey && r.Meta.Id == id).ToList();
+        var match = version is null
+            ? all.OrderByDescending(r => r.Meta.Version, Comparer<string>.Create(CompareVersions)).FirstOrDefault()
+            : all.FirstOrDefault(r => r.Meta.Version == version);
+        return match ?? throw new RpcErrorException(RpcErrorCodes.ApplicationError,
+            version is null ? $"'{id}' isn't in the group's mods for this game." : $"'{id}' has no version {version} in the group's mods.", "MIT-SOURCE-NOT-FOUND");
+    }
+
+    private async Task<List<ModRelease>> ReleasesAsync(CancellationToken cancellationToken, bool refresh = false)
+    {
+        var repo = Repository();
+        if (!refresh && _cache is { } c && c.Repo == repo && DateTimeOffset.UtcNow - c.At < CacheAge)
+        {
+            return c.Releases;
+        }
+
+        var result = new List<ModRelease>();
+        for (var page = 1; page <= 10; page++)
+        {
+            var response = await Host.SendAsync(new NetFetchParams($"{Api}/repos/{repo}/releases?per_page=100&page={page}")
+            {
+                Headers = JsonHeaders,
+                Auth = "token",
+                AuthOptional = true, // anonymous works for public repositories; a token only raises GitHub's rate limit
+            }, cancellationToken);
+            if (response.Status != 200)
+            {
+                throw Fail(response.Status switch
+                {
+                    404 => $"Repository '{repo}' wasn't found. Check the name on the Plugins page, and that the repository is public.",
+                    403 or 429 => "GitHub's limit for anonymous requests was reached. Wait a while, or save a token on the Plugins page.",
+                    _ => $"GitHub answered {response.Status}.",
+                });
+            }
+
+            var items = JsonNode.Parse(response.Text ?? "[]") as JsonArray ?? [];
+            result.AddRange(items.Select(Parse).Where(r => r is not null).Select(r => r!));
+            if (items.Count < 100)
+            {
+                break;
+            }
+        }
+
+        _cache = (DateTimeOffset.UtcNow, repo, result);
+        return result;
+    }
+
+    /// <summary>A published (non-draft) release with a ModIt marker and exactly the asset it describes.</summary>
+    public static ModRelease? Parse(JsonNode? release)
+    {
+        try
+        {
+            if (release is not JsonObject r || r["draft"]?.GetValue<bool>() == true || r["body"]?.GetValue<string>() is not { } body)
+            {
+                return null;
+            }
+
+            var start = body.LastIndexOf(Marker, StringComparison.Ordinal);
+            var end = start < 0 ? -1 : body.IndexOf("-->", start, StringComparison.Ordinal);
+            if (end < 0 || JsonNode.Parse(body[(start + Marker.Length)..end].Trim()) is not JsonObject m)
+            {
+                return null;
+            }
+
+            var meta = new ModMeta(m["game"]!.GetValue<string>(), m["id"]!.GetValue<string>(), m["name"]!.GetValue<string>(), m["version"]!.GetValue<string>());
+            if (r["assets"] is not JsonArray { Count: > 0 } assets || assets[0] is not JsonObject a ||
+                a["browser_download_url"]?.GetValue<string>() is not { } url || !url.StartsWith("https://github.com/", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            var asset = new ModAsset(a["name"]!.GetValue<string>(), url, a["size"]?.GetValue<long>() ?? 0, a["download_count"]?.GetValue<long>() ?? 0, a["digest"]?.GetValue<string>());
+            return new ModRelease(meta, asset, body[..start].Trim(), r["author"]?["login"]?.GetValue<string>() ?? "",
+                r["html_url"]?.GetValue<string>(), r["published_at"]?.GetValue<string>() ?? "");
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or NullReferenceException)
+        {
+            return null; // not a ModIt release, or malformed: ignore it
+        }
+    }
+
+    public static string Slug(string name) => string.Join('-', SlugParts().Matches(name.ToLowerInvariant()).Select(m => m.Value)).Trim('-') is { Length: > 0 and <= 60 } s ? s : "";
+
+    public static int CompareVersions(string a, string b)
+    {
+        var pa = a.Split('.', '-', '+');
+        var pb = b.Split('.', '-', '+');
+        for (var i = 0; i < Math.Max(pa.Length, pb.Length); i++)
+        {
+            var x = i < pa.Length ? pa[i] : "0";
+            var y = i < pb.Length ? pb[i] : "0";
+            var c = long.TryParse(x, out var nx) && long.TryParse(y, out var ny) ? nx.CompareTo(ny) : string.CompareOrdinal(x, y);
+            if (c != 0)
+            {
+                return c;
+            }
+        }
+
+        return 0;
+    }
+
+    private static string FirstLine(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "";
+
+    private static string Snippet(string? text) => text is null ? "" : text.Length <= 200 ? text : text[..200] + "…";
+
+    private static RpcErrorException Fail(string message) => new(RpcErrorCodes.ApplicationError, message, "MIT-SOURCE-ERROR");
+
+    [GeneratedRegex("^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$")]
+    private static partial Regex RepoPattern();
+
+    [GeneratedRegex("^[0-9A-Za-z][0-9A-Za-z._+-]{0,39}$")]
+    private static partial Regex VersionPattern();
+
+    [GeneratedRegex("[a-z0-9]+")]
+    private static partial Regex SlugParts();
+}
+
+public sealed record ModMeta(string Game, string Id, string Name, string Version);
+
+public sealed record ModAsset(string Name, string Url, long Size, long DownloadCount, string? Digest);
+
+public sealed record ModRelease(ModMeta Meta, ModAsset Asset, string Notes, string Author, string? HtmlUrl, string PublishedAt);

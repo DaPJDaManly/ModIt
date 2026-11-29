@@ -19,15 +19,24 @@ public sealed class ScopedHttp
     {
         _client = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
         {
-            Timeout = TimeSpan.FromMinutes(5),
+            Timeout = TimeSpan.FromHours(1), // uploads of large mods; ordinary requests are bounded by their callers
         };
         _client.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
     }
 
     /// <summary>Sends a GET, following in-scope redirects. Caller disposes the response.</summary>
-    public async Task<HttpResponseMessage> GetAsync(string url, IReadOnlyList<string> scope, CancellationToken cancellationToken)
+    public Task<HttpResponseMessage> GetAsync(string url, IReadOnlyList<string> scope, CancellationToken cancellationToken, string? bearerToken = null) =>
+        SendAsync(HttpMethod.Get, new Uri(url, UriKind.Absolute), scope, null, null, bearerToken, cancellationToken);
+
+    /// <summary>
+    /// Sends a request. Every hop must be in scope. Only GETs follow redirects (other methods return the 3xx as is).
+    /// A bearer token is sent only to the original host; it is never forwarded to another host on a redirect.
+    /// </summary>
+    public async Task<HttpResponseMessage> SendAsync(HttpMethod method, Uri url, IReadOnlyList<string> scope, IReadOnlyDictionary<string, string>? headers,
+        HttpContent? content, string? bearerToken, CancellationToken cancellationToken)
     {
-        var uri = new Uri(url, UriKind.Absolute);
+        var uri = url;
+        var authHost = url.IdnHost;
         for (var hop = 0; ; hop++)
         {
             if (!ManifestValidator.HostInScope(uri, scope))
@@ -35,9 +44,34 @@ public sealed class ScopedHttp
                 throw new NetworkDeniedException($"'{uri.Scheme}://{uri.Host}' is not in the plugin's allowed hosts ({string.Join(", ", scope)}).");
             }
 
-            var response = await _client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-            if (response.StatusCode is HttpStatusCode.Moved or HttpStatusCode.Found or HttpStatusCode.SeeOther
-                or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect && response.Headers.Location is not null)
+            using var request = new HttpRequestMessage(hop == 0 ? method : HttpMethod.Get, uri);
+            foreach (var (name, value) in headers ?? new Dictionary<string, string>())
+            {
+                if (name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
+                {
+                    content?.Headers.Remove("Content-Type");
+                    content?.Headers.TryAddWithoutValidation("Content-Type", value);
+                }
+                else
+                {
+                    request.Headers.TryAddWithoutValidation(name, value);
+                }
+            }
+
+            if (bearerToken is not null && string.Equals(uri.IdnHost, authHost, StringComparison.OrdinalIgnoreCase))
+            {
+                request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearerToken);
+            }
+
+            if (hop == 0)
+            {
+                request.Content = content;
+            }
+
+            var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            if (method == HttpMethod.Get &&
+                response.StatusCode is HttpStatusCode.Moved or HttpStatusCode.Found or HttpStatusCode.SeeOther
+                    or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect && response.Headers.Location is not null)
             {
                 if (hop >= MaxRedirects)
                 {
@@ -55,11 +89,38 @@ public sealed class ScopedHttp
         }
     }
 
+    /// <summary>Sends a request and reads a text response (≤ maxBytes).</summary>
+    public async Task<(int Status, string Text)> SendTextAsync(HttpMethod method, Uri url, IReadOnlyList<string> scope, IReadOnlyDictionary<string, string>? headers,
+        HttpContent? content, string? bearerToken, int maxBytes, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(method, url, scope, headers, content, bearerToken, cancellationToken).ConfigureAwait(false);
+        return ((int)response.StatusCode, await ReadLimitedAsync(response, maxBytes, cancellationToken).ConfigureAwait(false));
+    }
+
+    private static async Task<string> ReadLimitedAsync(HttpResponseMessage response, int maxBytes, CancellationToken cancellationToken)
+    {
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[1 << 15];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            if (buffer.Length + read > maxBytes)
+            {
+                throw new NetworkDeniedException($"Response exceeded the {maxBytes:N0}-byte limit; use SaveTo for large data.");
+            }
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
     /// <summary>Downloads to a file with a size cap; returns (bytes, sha256 hex).</summary>
     public async Task<(long Bytes, string Sha256)> DownloadAsync(string url, IReadOnlyList<string> scope, string path, long maxBytes,
-        IProgress<(long Done, long? Total)>? progress, CancellationToken cancellationToken)
+        IProgress<(long Done, long? Total)>? progress, CancellationToken cancellationToken, string? bearerToken = null)
     {
-        using var response = await GetAsync(url, scope, cancellationToken).ConfigureAwait(false);
+        using var response = await GetAsync(url, scope, cancellationToken, bearerToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
             throw new HttpRequestException($"Download failed: HTTP {(int)response.StatusCode} from {response.RequestMessage?.RequestUri?.Host}.");
@@ -109,23 +170,9 @@ public sealed class ScopedHttp
     }
 
     /// <summary>Reads a text body (≤ maxBytes).</summary>
-    public async Task<(int Status, string Text)> GetTextAsync(string url, IReadOnlyList<string> scope, int maxBytes, CancellationToken cancellationToken)
+    public async Task<(int Status, string Text)> GetTextAsync(string url, IReadOnlyList<string> scope, int maxBytes, CancellationToken cancellationToken, string? bearerToken = null)
     {
-        using var response = await GetAsync(url, scope, cancellationToken).ConfigureAwait(false);
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        using var buffer = new MemoryStream();
-        var chunk = new byte[1 << 15];
-        int read;
-        while ((read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
-        {
-            if (buffer.Length + read > maxBytes)
-            {
-                throw new NetworkDeniedException($"Response exceeded the {maxBytes:N0}-byte limit; use SaveTo for large data.");
-            }
-
-            buffer.Write(chunk, 0, read);
-        }
-
-        return ((int)response.StatusCode, System.Text.Encoding.UTF8.GetString(buffer.ToArray()));
+        using var response = await GetAsync(url, scope, cancellationToken, bearerToken).ConfigureAwait(false);
+        return ((int)response.StatusCode, await ReadLimitedAsync(response, maxBytes, cancellationToken).ConfigureAwait(false));
     }
 }

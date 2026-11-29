@@ -69,16 +69,17 @@ public sealed class PluginUiTests : IDisposable
     [Fact]
     public async Task TurningPluginOff_RemovesItsGameTypes_AndGamesFallBackToSavedRules()
     {
+        // Precondition first: the plugin's game type is there (its first start can be slow on a busy PC).
+        await WaitUntil(() => _env.Core.Integrations.GameTypes.Count == 1);
         var page = new PluginsViewModel(_env.Services);
         await page.LoadAsync();
-        page.Plugins[0].Enabled = false;
-        await WaitUntil(() => _env.Core.Integrations.GameTypes.Count == 0);
-        Assert.False(_env.Core.Integrations.IsAvailable("modit.game.generic"));
+        page.Plugins[0].Enabled = false; // applied asynchronously
+        await WaitUntil(() => _env.Core.Integrations.GameTypes.Count == 0 && !_env.Core.Integrations.IsAvailable("modit.game.generic"));
     }
 
     private static async Task WaitUntil(Func<bool> condition)
     {
-        for (var i = 0; i < 400 && !condition(); i++)
+        for (var i = 0; i < 1200 && !condition(); i++) // up to 30 s: stopping a sandboxed plugin can be slow on a busy PC
         {
             await Task.Delay(25);
         }

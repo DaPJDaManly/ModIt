@@ -9,6 +9,9 @@ public sealed record ModSourceInfo(string PluginId, string DisplayName, string G
     public string? ProfileImportLabel { get; init; }
 
     public IReadOnlyList<string> ProfileImportPatterns { get; init; } = [];
+
+    /// <summary>Users can post mods to this source from ModIt.</summary>
+    public bool CanPublish { get; init; }
 }
 
 /// <summary>A package as listed by a source.</summary>
@@ -48,7 +51,15 @@ public interface IModSources
 
     /// <summary>Reads another mod manager's profile from the files in <paramref name="folder"/> (copied there by the core).</summary>
     ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken);
+
+    /// <summary>Posts a mod archive to the source (only sources with CanPublish). Returns where it can be found.</summary>
+    PublishedMod Publish(string sourcePluginId, string gameKey, ModToPublish mod, IProgress<JobProgress>? progress, CancellationToken cancellationToken) =>
+        throw new ModItException("This mod source doesn't accept posted mods.");
 }
+
+public sealed record ModToPublish(string ArchivePath, string Name, string Version, string? Notes);
+
+public sealed record PublishedMod(string PackageId, string Version, string? Url);
 
 public sealed record ForeignMod(string PackageId, string Version, bool Enabled);
 

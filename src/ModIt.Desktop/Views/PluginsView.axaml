@@ -74,6 +74,31 @@
                   </ItemsControl>
                 </Border>
 
+                <StackPanel Spacing="8" IsVisible="{Binding HasSettings}">
+                  <TextBlock Classes="overline" Text="SETTINGS" />
+                  <ItemsControl ItemsSource="{Binding Settings}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:PluginSettingItemViewModel">
+                        <StackPanel Spacing="4" Margin="0,0,0,8">
+                          <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                          <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Description}"
+                                     IsVisible="{Binding Description, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                          <TextBox Text="{Binding Value}" IsVisible="{Binding IsText}" MaxWidth="480" HorizontalAlignment="Left" MinWidth="320"
+                                   AutomationProperties.Name="{Binding Label}" />
+                          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Secret}">
+                            <TextBox Text="{Binding NewSecret}" PasswordChar="•" MinWidth="320" PlaceholderText="Paste a new value to save it"
+                                     AutomationProperties.Name="{Binding Label}" />
+                            <Button Content="Remove" Classes="subtle" IsVisible="{Binding HasSecret}"
+                                    Command="{Binding $parent[ItemsControl].((vm:PluginItemViewModel)DataContext).RemoveSecretCommand}" CommandParameter="{Binding}" />
+                          </StackPanel>
+                          <TextBlock Classes="caption" Text="{Binding SecretStatus}" IsVisible="{Binding Secret}" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Button Content="Save settings" Command="{Binding SaveSettingsCommand}" HorizontalAlignment="Left" />
+                </StackPanel>
+
                 <StackPanel Spacing="6">
                   <TextBlock Classes="overline" Text="PERMISSIONS" />
                   <TextBlock Classes="caption" Text="This plugin asks for no permissions." IsVisible="{Binding !Permissions.Count}" />

@@ -124,6 +124,13 @@ Message size (16 MiB), request rates (default 200 req/s to the host), concurrent
 - Secrets never appear in the DB, logs, diagnostics bundles, modlists, or crash dumps. The logger has a redaction filter for known secret values and common token patterns.
 - OAuth/SSO: system browser + loopback redirect or the provider's device flow. Never embedded web views that could capture passwords. PKCE where supported.
 
+**Implemented (2026-11-29):** plugins declare secret settings in `plugin.json`, and the user types the value on the Plugins page.
+- **Storage:** values are stored in Credential Manager as `ModIt/plugins/<pluginId>/<key>`, so one plugin can't use another's credential. The UI only ever shows "saved" or "not set", never the value.
+- **Plugins never receive secrets:** a plugin with the `net.auth` permission names the secret in a brokered request, and the host adds `Authorization: Bearer …`.
+- **Where the token goes:** only to the request's own host, never forwarded across a redirect to another host. Non-GET requests don't follow redirects.
+- **Plugin request limits:** plugins can't set Authorization, cookie, or key- or token-like headers themselves.
+- **Logging:** the audit log records "with saved credential", never the value. A test confirms the token appears in nothing ModIt or the plugin writes.
+
 ## 6. Code signing and updates
 
 ### 6.1 ModIt itself

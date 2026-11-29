@@ -256,7 +256,27 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     // ------------------------------------------------------------------ browse (mod sources)
 
-    private ModIt.Core.ModSourceInfo? _source;
+    private ModIt.Core.ModSourceInfo? _source => SelectedSource;
+
+    /// <summary>Mod sources for this game: game-specific ones first, then ones that serve every game (e.g. group mods).</summary>
+    public ObservableCollection<ModIt.Core.ModSourceInfo> BrowseSources { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SourceName), nameof(CanPostMod), nameof(HasSeveralSources))]
+    public partial ModIt.Core.ModSourceInfo? SelectedSource { get; set; }
+
+    public bool HasSeveralSources => BrowseSources.Count > 1;
+
+    public bool CanPostMod => SelectedSource?.CanPublish == true;
+
+    partial void OnSelectedSourceChanged(ModIt.Core.ModSourceInfo? value)
+    {
+        BrowseResults.Clear();
+        if (value is not null && IsBrowse)
+        {
+            _ = SearchAsync();
+        }
+    }
 
     public ObservableCollection<BrowseItemViewModel> BrowseResults { get; } = [];
 
@@ -308,6 +328,55 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         finally
         {
             IsSearching = false;
+        }
+    }
+
+    /// <summary>Posts a mod file to the selected source (e.g. the group's GitHub repository). It becomes visible to everyone who can see that source.</summary>
+    [RelayCommand]
+    private async Task PostMod()
+    {
+        if (SelectedSource is not { CanPublish: true } source || Services.Core.GameKey(_gameId) is not { } gameKey)
+        {
+            return;
+        }
+
+        var file = await Services.Dialogs.PickArchiveAsync($"Choose the mod file to post to {source.DisplayName}");
+        if (file is null)
+        {
+            return;
+        }
+
+        var name = await Services.Dialogs.PromptAsync("Post a mod", "Mod name", Path.GetFileNameWithoutExtension(file));
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        var version = await Services.Dialogs.PromptAsync("Post a mod", $"Version of {name} (e.g. 1.0.0)", "1.0.0");
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            return;
+        }
+
+        var notes = await Services.Dialogs.PromptAsync("Post a mod", "What's in this version? (optional)", "");
+        if (notes is null)
+        {
+            return;
+        }
+
+        if (!await Services.Dialogs.ConfirmAsync("Post this mod?",
+                $"{name} {version} ({Path.GetFileName(file)}) will be posted to {source.DisplayName} for {DisplayName}. " +
+                "Anyone who can see that place can download it. Only post mods you made or may share.", "Post"))
+        {
+            return;
+        }
+
+        var outcome = await Services.Jobs.Run($"Post {name} {version}", (core, progress, ct) =>
+            core.Sources.Publish(source.PluginId, gameKey, new ModIt.Core.ModToPublish(file, name.Trim(), version.Trim(), string.IsNullOrWhiteSpace(notes) ? null : notes.Trim()), progress, ct));
+        if (outcome.Succeeded && outcome.Value is { } posted)
+        {
+            Services.Notifications.Show(NotificationLevel.Success, "Mod posted", $"{name} {posted.Version} is posted{(posted.Url is null ? "" : $" at {posted.Url}")}.");
+            await SearchAsync();
         }
     }
 
@@ -439,8 +508,18 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         RefreshSettings();
 
         // Sections contributed by available mod sources.
-        _source = Services.Core.GameKey(_gameId) is { } key ? Services.Core.Sources.SourcesFor(key).FirstOrDefault() : null;
-        OnPropertyChanged(nameof(SourceName));
+        var available = Services.Core.GameKey(_gameId) is { } key
+            ? Services.Core.Sources.SourcesFor(key).OrderBy(s => s.GameKey == "*").ThenBy(s => s.DisplayName, StringComparer.OrdinalIgnoreCase).ToList()
+            : [];
+        var keepSource = SelectedSource?.PluginId;
+        BrowseSources.Clear();
+        foreach (var s in available)
+        {
+            BrowseSources.Add(s);
+        }
+
+        SelectedSource = available.FirstOrDefault(s => s.PluginId == keepSource) ?? available.FirstOrDefault();
+        OnPropertyChanged(nameof(HasSeveralSources));
         if (_source is not null && !Sections.Contains(BrowseSection))
         {
             Sections.Insert(2, BrowseSection);

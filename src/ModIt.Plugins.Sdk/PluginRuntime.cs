@@ -28,6 +28,12 @@ public interface IHostApi
 
     /// <summary>HTTPS GET through the host, limited to the hosts in the plugin's net.http scope.</summary>
     Task<NetFetchResult> NetFetchAsync(string url, string? saveTo = null, long maxBytes = 64L * 1024 * 1024, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// A brokered HTTPS request with a method, headers, a text or file body, and optionally the user's saved credential
+    /// (by setting name; the host adds it and the plugin never sees it).
+    /// </summary>
+    Task<NetFetchResult> SendAsync(NetFetchParams request, CancellationToken cancellationToken = default);
 }
 
 public abstract class PluginBase
@@ -40,6 +46,9 @@ public abstract class PluginBase
     /// <summary>Permissions the user granted (may be fewer than the manifest requests).</summary>
     public IReadOnlyList<string> GrantedPermissions { get; private set; } = [];
 
+    /// <summary>The user's values for the plugin's non-secret settings (declared in plugin.json).</summary>
+    public IReadOnlyDictionary<string, string> Settings { get; private set; } = new Dictionary<string, string>();
+
     protected virtual IEnumerable<string> Capabilities => [];
 
     /// <summary>
@@ -51,10 +60,11 @@ public abstract class PluginBase
 
     internal IEnumerable<string> GetCapabilities() => Capabilities;
 
-    internal void Attach(IHostApi host, IReadOnlyList<string> granted)
+    internal void Attach(IHostApi host, IReadOnlyList<string> granted, IReadOnlyDictionary<string, string>? settings = null)
     {
         _host = host;
         GrantedPermissions = granted;
+        Settings = settings ?? new Dictionary<string, string>();
     }
 
     /// <summary>Handles methods the SDK doesn't know. Default: method not found.</summary>
@@ -93,6 +103,10 @@ public abstract class SourcePlugin : PluginBase
     /// <summary>Optional: reads another mod manager's profile (files under a host-issued handle).</summary>
     public virtual Task<SourceReadProfileResult> ReadProfileAsync(SourceReadProfileParams request, CancellationToken cancellationToken) =>
         throw new RpcErrorException(RpcErrorCodes.MethodNotFound, "This source can't import other managers' profiles.", ErrorCodes.NotSupported);
+
+    /// <summary>Optional: posts a mod (set SourceDescribeResult.CanPublish). The file is readable through request.FileHandle.</summary>
+    public virtual Task<SourcePublishResult> PublishAsync(SourcePublishParams request, CancellationToken cancellationToken) =>
+        throw new RpcErrorException(RpcErrorCodes.MethodNotFound, "This source doesn't accept posted mods.", ErrorCodes.NotSupported);
 }
 
 /// <summary>Runs a plugin: JSON-RPC over stdin/stdout, handshake, dispatch, and orderly shutdown.</summary>
@@ -134,7 +148,7 @@ public static class PluginRuntime
             case Methods.Initialize:
             {
                 var p = Deserialize<InitializeParams>(parameters);
-                plugin.Attach(new HostApi(connection), p.GrantedPermissions);
+                plugin.Attach(new HostApi(connection), p.GrantedPermissions, p.Settings);
                 return Serialize(new InitializeResult(ApiVersion.Current, plugin.GetCapabilities().ToList()));
             }
 
@@ -158,6 +172,8 @@ public static class PluginRuntime
                 return Serialize(await source.DownloadAsync(Deserialize<SourceDownloadParams>(parameters), ct).ConfigureAwait(false));
             case Methods.SourceReadProfile when plugin is SourcePlugin source:
                 return Serialize(await source.ReadProfileAsync(Deserialize<SourceReadProfileParams>(parameters), ct).ConfigureAwait(false));
+            case Methods.SourcePublish when plugin is SourcePlugin source:
+                return Serialize(await source.PublishAsync(Deserialize<SourcePublishParams>(parameters), ct).ConfigureAwait(false));
             default:
                 return await plugin.OnRequestAsync(method, parameters, ct).ConfigureAwait(false);
         }
@@ -212,5 +228,8 @@ public static class PluginRuntime
 
         public async Task<NetFetchResult> NetFetchAsync(string url, string? saveTo = null, long maxBytes = 64L * 1024 * 1024, CancellationToken cancellationToken = default) =>
             (await connection.RequestAsync<NetFetchResult>(Methods.HostNetFetch, new NetFetchParams(url, saveTo, maxBytes), TimeSpan.FromMinutes(5), cancellationToken).ConfigureAwait(false))!;
+
+        public async Task<NetFetchResult> SendAsync(NetFetchParams request, CancellationToken cancellationToken = default) =>
+            (await connection.RequestAsync<NetFetchResult>(Methods.HostNetFetch, request, request.BodyHandle is null ? TimeSpan.FromMinutes(5) : TimeSpan.FromMinutes(65), cancellationToken).ConfigureAwait(false))!;
     }
 }

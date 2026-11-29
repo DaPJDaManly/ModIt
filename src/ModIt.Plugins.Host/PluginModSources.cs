@@ -29,6 +29,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
                     {
                         ProfileImportLabel = described.ProfileImport?.Label is { Length: > 0 and <= 120 } label ? label : null,
                         ProfileImportPatterns = described.ProfileImport?.FilePatterns.Where(p => p.Length <= 40 && !p.Contains('/') && !p.Contains('\\')).Take(8).ToList() ?? [],
+                        CanPublish = described.CanPublish,
                     });
                 }
             }
@@ -41,7 +42,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
     }
 
     public IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey) =>
-        _sources.Where(s => s.GameKey == gameKey && manager.IsUsable(s.PluginId)).ToList();
+        _sources.Where(s => (s.GameKey == gameKey || s.GameKey == "*") && manager.IsUsable(s.PluginId)).ToList();
 
     public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
     {
@@ -80,6 +81,18 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
                 throw new ModItException($"Download of {release.PackageId} {release.Version} was {bytes:N0} bytes, expected {expected:N0}. Discarded.");
             }
 
+            if (ticket.Sha256 is { Length: 64 } sha256Expected)
+            {
+                using var stream256 = File.OpenRead(path);
+                var actual256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream256));
+                stream256.Dispose();
+                if (!string.Equals(actual256, sha256Expected, StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Delete(path);
+                    throw new ModItException($"Download of {release.PackageId} {release.Version} doesn't match the SHA-256 the source published. Discarded.");
+                }
+            }
+
             if (ticket.Sha512 is { Length: 128 } sha512)
             {
                 using var stream = File.OpenRead(path);
@@ -103,6 +116,43 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
         catch (HttpRequestException ex)
         {
             throw new ModItException($"Download of {release.PackageId} failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Posts a mod. The plugin gets a read-only handle to a private copy of just that file; the upload itself is a
+    /// brokered request, with the user's saved credential added by the host (the plugin never sees it).
+    /// </summary>
+    public PublishedMod Publish(string sourcePluginId, string gameKey, ModToPublish mod, IProgress<JobProgress>? progress, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(mod.ArchivePath))
+        {
+            throw new ModItException($"'{mod.ArchivePath}' doesn't exist.");
+        }
+
+        var folder = Path.Combine(Path.GetTempPath(), "modit-publish-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var fileName = Path.GetFileName(mod.ArchivePath);
+        File.Copy(mod.ArchivePath, Path.Combine(folder, fileName));
+        var handle = manager.Handles.Register(sourcePluginId, folder, "import");
+        try
+        {
+            progress?.Report(new JobProgress("upload", 0, 1, mod.Name));
+            var r = Call<SourcePublishResult>(sourcePluginId, Methods.SourcePublish,
+                new SourcePublishParams(gameKey, mod.Name, mod.Version, mod.Notes, handle, fileName), TimeSpan.FromMinutes(70), cancellationToken);
+            manager.Audit.Record(sourcePluginId, "publish", "allowed", $"{r.PackageId} {r.Version}");
+            return new PublishedMod(r.PackageId, r.Version, r.Url);
+        }
+        finally
+        {
+            manager.Handles.Revoke(handle);
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
         }
     }
 

@@ -9,6 +9,7 @@
   <Folder Name="/plugins/sources/">
     <Project Path="plugins/sources/ModIt.Source.Thunderstore/ModIt.Source.Thunderstore.csproj" />
     <Project Path="plugins/sources/ModIt.Source.Modrinth/ModIt.Source.Modrinth.csproj" />
+    <Project Path="plugins/sources/ModIt.Source.GitHub/ModIt.Source.GitHub.csproj" />
     <Project Path="samples/ModIt.Sample.HelloGame/ModIt.Sample.HelloGame.csproj" />
   </Folder>
   <Folder Name="/src/">

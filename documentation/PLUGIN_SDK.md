@@ -4,8 +4,8 @@
 >
 > **Implemented in Milestone 3:**
 > - **Plugin kinds:** `game` only.
-> - **Host → plugin:** `initialize`, `initialized`, `shutdown`, `exit` and `$/ping`, plus `game/describe` and `game/planInstall` (which receives the extracted file list and an archive handle).
-> - **Plugin → host:** `host/log` (notification), `host/fs.readText` and `host/fs.list` (handles only), and `host/kv.get`, `host/kv.set` and `host/kv.delete`.
+> - **Host â plugin:** `initialize`, `initialized`, `shutdown`, `exit` and `$/ping`, plus `game/describe` and `game/planInstall` (which receives the extracted file list and an archive handle).
+> - **Plugin â host:** `host/log` (notification), `host/fs.readText` and `host/fs.list` (handles only), and `host/kv.get`, `host/kv.set` and `host/kv.delete`.
 > - **Permissions:** `fs.archive.read` and `storage` are enforced. `fs.game.read` and `fs.game.deploy` are in the catalog, but no host API uses them yet.
 > - **Manifest:** `entry.arguments` is supported.
 >
@@ -18,7 +18,7 @@
 >
 > **Added in Milestone 5:** the optional `source/readProfile` (read another manager's profile through a host handle), and `profileImport` (label and file patterns) in `source/describe`, so the app's wording comes from the plugin.
 >
-> **Added in Milestone 6:** the optional `game/generateFiles` (set `generatesFiles` in the game type), with merged **view handles** for each deploy root (`view:` handles need `fs.game.read`), and `host/fs.readBytes` (≤ 1 MiB) and `host/fs.readBytesMany` (the same range from ≤ 500 files, ≤ 64 KiB each, missing files as `null`). All host calls count against a 200 requests/second limit, so batch reads. `plugins/games/ModIt.Game.SkyrimSE` is the reference.
+> **Added in Milestone 6:** the optional `game/generateFiles` (set `generatesFiles` in the game type), with merged **view handles** for each deploy root (`view:` handles need `fs.game.read`), and `host/fs.readBytes` (â¤ 1 MiB) and `host/fs.readBytesMany` (the same range from â¤ 500 files, â¤ 64 KiB each, missing files as `null`). All host calls count against a 200 requests/second limit, so batch reads. `plugins/games/ModIt.Game.SkyrimSE` is the reference.
 >
 > **Added in Milestone 7:**
 > - **Game settings:** `settings` in a game type (`{key, label, options, default, description}`). They are passed as `settings` in `game/planInstall` and as `context` in `source/search`, `source/resolve` and `source/download`.
@@ -27,6 +27,14 @@
 > - **Unpinned dependencies:** `""` as a dependency version means any compatible version.
 > - **Import notes:** `notes` in `source/readProfile` results.
 > - **Reference plugins:** `plugins/games/ModIt.Game.Minecraft` and `plugins/sources/ModIt.Source.Modrinth`.
+>
+> **Added for group mods (2026-11-29):**
+> - **Settings:** `settings` in `plugin.json` (`key`, `label`, `description`, `secret`, `default`). Non-secret values arrive in `InitializeParams.settings` (`PluginBase.Settings`); secret ones never reach the plugin.
+> - **The `net.auth` permission:** `host/net.fetch` can name a secret in `auth` (`authOptional` to proceed without one); the host adds it as a bearer token.
+> - **Richer requests:** `host/net.fetch` also accepts `method` (GET/POST/PATCH/DELETE), allow-listed `headers`, a text `body` (≤ 1 MiB), or a file body from a handle (`bodyHandle`/`bodyPath`, ≤ 2 GiB). In the SDK this is `IHostApi.SendAsync`.
+> - **Posting mods:** sources can set `canPublish` and implement `source/publish` (`SourcePlugin.PublishAsync`).
+> - **Every game:** a source can serve every game with the game key `"*"`.
+> - **Download hashes:** `DownloadTicket.sha256` is verified by the host.
 >
 > **Not implemented yet:** UI contribution, intents, secrets, processes, signing and the registry. The C# SDK is `src/ModIt.Plugins.Sdk`. Reference plugins are `plugins/games/ModIt.Game.Generic`, `plugins/games/ModIt.Game.Repo` and `plugins/sources/ModIt.Source.Thunderstore`.
 
@@ -49,15 +57,15 @@ A third kind, `tool` (integrations such as LOOT, xEdit, and BodySlide launchers)
 
 ```
 modit.game.skyrimse-1.2.0.mitplugin      (zip)
-├─ plugin.json                (manifest, required)
-├─ plugin.json.sig            (detached signature, required for distribution)
-├─ bin/                       (entry executable and its files)
-├─ ui/                        (declarative UI documents, JSON)
-├─ assets/                    (icons, artwork: PNG/SVG, no executable content)
-├─ schemas/                   (config schemas)
-├─ locales/en.json            (localized strings)
-├─ LICENSE
-└─ THIRD_PARTY_NOTICES
+ââ plugin.json                (manifest, required)
+ââ plugin.json.sig            (detached signature, required for distribution)
+ââ bin/                       (entry executable and its files)
+ââ ui/                        (declarative UI documents, JSON)
+ââ assets/                    (icons, artwork: PNG/SVG, no executable content)
+ââ schemas/                   (config schemas)
+ââ locales/en.json            (localized strings)
+ââ LICENSE
+ââ THIRD_PARTY_NOTICES
 ```
 
 ## 3. Manifest (`plugin.json`)
@@ -122,10 +130,10 @@ Manifest rules:
 ## 4. Lifecycle
 
 ```
-Installed → (user enables, approves permissions) → Enabled
-Enabled  → host spawns process on first need → Starting → handshake → Ready
-Ready    → idle for N minutes with no open UI → Stopping → Stopped (restartable)
-Ready    → crash / handshake timeout / protocol violation → Faulted → restart w/ backoff (max 3) → Disabled-with-error
+Installed â (user enables, approves permissions) â Enabled
+Enabled  â host spawns process on first need â Starting â handshake â Ready
+Ready    â idle for N minutes with no open UI â Stopping â Stopped (restartable)
+Ready    â crash / handshake timeout / protocol violation â Faulted â restart w/ backoff (max 3) â Disabled-with-error
 ```
 
 ### 4.1 Handshake
@@ -164,15 +172,15 @@ The host sends `shutdown` and waits up to 5 s for the response, then sends `exit
 ## 5. Protocol conventions
 
 - **Framing:** LSP-style `Content-Length: N\r\n\r\n<utf-8 JSON>`.
-- **Direction:** both sides can send requests. *Host → plugin* methods are the plugin's contract (`game/*`, `source/*`, `ui/*`). *Plugin → host* methods are the **Host API** (`host/*`).
+- **Direction:** both sides can send requests. *Host â plugin* methods are the plugin's contract (`game/*`, `source/*`, `ui/*`). *Plugin â host* methods are the **Host API** (`host/*`).
 - **Cancellation:** `$/cancelRequest {id}`. Every long call must honor it.
 - **Progress:** `$/progress {token, value:{stage, current, total, message}}`. The token comes from the request's `progressToken`.
 - **Errors:** JSON-RPC error objects with ModIt codes in `data.code` (e.g., `MIT-PLUGIN-PERMISSION-DENIED`, `MIT-SOURCE-AUTH-REQUIRED`, `MIT-NOT-SUPPORTED`).
-- **Limits:** messages larger than 16 MiB are rejected. Bulk data such as file indexes are streamed in pages (`cursor`/`next`). File *contents* never cross the wire except small text documents. Plugins operate on **handles** (`archive://`, `staging://`, `game://<installationId>/…`, `plugindata://self/…`) that the host resolves and permission-checks.
+- **Limits:** messages larger than 16 MiB are rejected. Bulk data such as file indexes are streamed in pages (`cursor`/`next`). File *contents* never cross the wire except small text documents. Plugins operate on **handles** (`archive://`, `staging://`, `game://<installationId>/â¦`, `plugindata://self/â¦`) that the host resolves and permission-checks.
 - **Timeouts:** default 30 s per request unless the request is progress-reporting. Ping/health requests: 5 s.
 - **Unknown methods:** `MethodNotFound`. A host must tolerate plugins that don't implement optional capabilities.
 
-## 6. Host API (plugin → host), v1
+## 6. Host API (plugin â host), v1
 
 All host methods are checked against granted permissions. A denial returns `MIT-PLUGIN-PERMISSION-DENIED` and is logged in the plugin's audit log.
 
@@ -182,19 +190,19 @@ All host methods are checked against granted permissions. A denial returns `MIT-
 |---|---|---|
 | `host/fs.list {handle, glob?, cursor?}` | depends on handle's root | Paged listing |
 | `host/fs.stat {handle}` | same | size, mtime, hashes (computed on request) |
-| `host/fs.readText {handle, maxBytes}` | same | ≤ 4 MiB, UTF-8/UTF-16 detection |
-| `host/fs.readBytes {handle, offset, length}` | same | ≤ 1 MiB per call, for header parsing (e.g., ESP flags) |
-| `host/fs.readBytesMany {handle, paths, offset, length}` | same | ≤ 500 paths, ≤ 64 KiB each, ≤ 8 MiB total; missing files are `null` (implemented in M6) |
+| `host/fs.readText {handle, maxBytes}` | same | â¤ 4 MiB, UTF-8/UTF-16 detection |
+| `host/fs.readBytes {handle, offset, length}` | same | â¤ 1 MiB per call, for header parsing (e.g., ESP flags) |
+| `host/fs.readBytesMany {handle, paths, offset, length}` | same | â¤ 500 paths, â¤ 64 KiB each, â¤ 8 MiB total; missing files are `null` (implemented in M6) |
 | `host/fs.writeText {handle, content}` | `plugindata` only, or a generated file through the deploy engine | Direct writes into game folders are not allowed. Use `game.deployRules` / generated files. |
 | `host/fs.hash {handle, algo}` | read on root | sha256, sha1, md5, xxh128 |
 
 Roots and handles:
-- `game://<installationId>/…`: the detected installation (requires `fs.game.read`).
-- `known://<Folder>/…`: OS known folders, limited to the manifest scope (requires `fs.known.read`).
-- `archive://<sha256>/…`: read-only view into an extracted archive the host gave the plugin.
-- `staging://<stagingId>/…`: read-only staged mod.
-- `profile://<profileId>/…`: the profile's data folder (requires `profile.data`).
-- `plugindata://self/…`: the plugin's private read/write area.
+- `game://<installationId>/â¦`: the detected installation (requires `fs.game.read`).
+- `known://<Folder>/â¦`: OS known folders, limited to the manifest scope (requires `fs.known.read`).
+- `archive://<sha256>/â¦`: read-only view into an extracted archive the host gave the plugin.
+- `staging://<stagingId>/â¦`: read-only staged mod.
+- `profile://<profileId>/â¦`: the profile's data folder (requires `profile.data`).
+- `plugindata://self/â¦`: the plugin's private read/write area.
 
 ### 6.2 Network (brokered)
 
@@ -222,7 +230,7 @@ Roots and handles:
 
 ### 6.6 Library and profiles (read; writes through intents)
 
-`host/library.getProfile`, `host/library.listMods`, `host/library.getModVersion`, `host/library.getFileIndex`. All are read-only. To *change* state, a plugin submits an **intent**: `host/intent.submit {type:"setLoadOrder"|"installMod"|"enableMod"|"queueDownload"|…}`. The core validates intents, journals them, and may require user confirmation.
+`host/library.getProfile`, `host/library.listMods`, `host/library.getModVersion`, `host/library.getFileIndex`. All are read-only. To *change* state, a plugin submits an **intent**: `host/intent.submit {type:"setLoadOrder"|"installMod"|"enableMod"|"queueDownload"|â¦}`. The core validates intents, journals them, and may require user confirmation.
 
 ### 6.7 Processes
 
@@ -338,4 +346,4 @@ modit plugin verify my.plugin-1.0.0.mitplugin
 
 1. Should first-party plugins get an expedited "trusted in-process" mode for performance? **Current answer: no.** Measure first. Bulk paths (file indexes, staging) are already host-side.
 2. Whether to support a `tool` plugin kind in v1, or keep tools inside game plugins.
-3. How to describe very large reorderable lists (Skyrim load order with 3,000+ plugins) without full re-sends. Proposal: host-owned list state with `ui.update` JSON Patches (UI_ARCHITECTURE.md §5).
+3. How to describe very large reorderable lists (Skyrim load order with 3,000+ plugins) without full re-sends. Proposal: host-owned list state with `ui.update` JSON Patches (UI_ARCHITECTURE.md Â§5).

@@ -81,11 +81,13 @@ internal sealed class HostBroker
     private readonly string _dataDir;
     private readonly IReadOnlyList<string> _netScope;
     private readonly ScopedHttp _http;
+    private readonly Func<string, string?> _secret;
 
     public HostBroker(string pluginId, Func<IReadOnlySet<string>> granted, HandleRegistry handles, string dataDir, PluginAuditLog audit,
-        PluginManifest manifest, ScopedHttp http)
+        PluginManifest manifest, ScopedHttp http, Func<string, string?>? secret = null)
     {
         _pluginId = pluginId;
+        _secret = secret ?? (_ => null);
         _granted = granted;
         _handles = handles;
         _dataDir = dataDir;
@@ -127,9 +129,47 @@ internal sealed class HostBroker
             Deny(Methods.HostNetFetch, $"'{Truncate(p.Url)}' is not an https URL on an allowed host", RpcErrorCodes.ApplicationError, ErrorCodes.PermissionDenied);
         }
 
+        // Credentials: only a declared secret, only with net.auth granted; the plugin names it, the host supplies it.
+        string? bearer = null;
+        if (p.Auth is { } authKey)
+        {
+            Require(Permissions.NetAuth, Methods.HostNetFetch);
+            bearer = _secret(authKey);
+            if (bearer is null && !p.AuthOptional)
+            {
+                Deny(Methods.HostNetFetch, $"no credential '{authKey}' is saved for this plugin (add it on the Plugins page)", RpcErrorCodes.ApplicationError, ErrorCodes.PermissionDenied);
+            }
+        }
+
+        var method = p.Method.ToUpperInvariant() switch
+        {
+            "GET" => HttpMethod.Get,
+            "POST" => HttpMethod.Post,
+            "PATCH" => HttpMethod.Patch,
+            "DELETE" => HttpMethod.Delete,
+            _ => null,
+        };
+        if (method is null)
+        {
+            return Deny(Methods.HostNetFetch, $"HTTP method '{Truncate(p.Method)}' is not allowed", RpcErrorCodes.InvalidParams, ErrorCodes.NotSupported);
+        }
+
+        var headers = CheckHeaders(p.Headers);
+        var authNote = bearer is null ? "" : " with saved credential";
+
         await _netGate.WaitAsync(cancellationToken).ConfigureAwait(false); // be polite: ≤ 4 concurrent requests per plugin
         try
         {
+            if (method != HttpMethod.Get || p.Body is not null || p.BodyHandle is not null)
+            {
+                using var content = OpenBody(p);
+                var (sentStatus, sentText) = await _http.SendTextAsync(method, uri!, _netScope, headers, content, bearer,
+                    (int)Math.Clamp(p.MaxBytes, 1, MaxTextBytes), cancellationToken).ConfigureAwait(false);
+                _audit.Record(_pluginId, Methods.HostNetFetch, "allowed",
+                    $"{method} {uri!.Host}{authNote}{(content?.Headers.ContentLength is long n ? $", sent {n:N0} bytes" : "")} ({sentStatus})");
+                return JsonSerializer.SerializeToNode(new NetFetchResult(sentStatus, sentText, null, null), JsonRpcConnection.JsonOptions);
+            }
+
             if (p.SaveTo is not null)
             {
                 var rel = p.SaveTo.Replace('\\', '/');
@@ -139,13 +179,13 @@ internal sealed class HostBroker
                 }
 
                 var target = Path.GetFullPath(Path.Combine(_dataDir, rel));
-                var (bytes, sha) = await _http.DownloadAsync(p.Url, _netScope, target, Math.Clamp(p.MaxBytes, 1, MaxSaveBytes), null, cancellationToken).ConfigureAwait(false);
-                _audit.Record(_pluginId, Methods.HostNetFetch, "allowed", $"{uri!.Host} → {rel} ({bytes:N0} bytes)");
+                var (bytes, sha) = await _http.DownloadAsync(p.Url, _netScope, target, Math.Clamp(p.MaxBytes, 1, MaxSaveBytes), null, cancellationToken, bearer).ConfigureAwait(false);
+                _audit.Record(_pluginId, Methods.HostNetFetch, "allowed", $"{uri!.Host}{authNote} → {rel} ({bytes:N0} bytes)");
                 return JsonSerializer.SerializeToNode(new NetFetchResult(200, null, bytes, sha), JsonRpcConnection.JsonOptions);
             }
 
-            var (status, text) = await _http.GetTextAsync(p.Url, _netScope, (int)Math.Clamp(p.MaxBytes, 1, MaxTextBytes), cancellationToken).ConfigureAwait(false);
-            _audit.Record(_pluginId, Methods.HostNetFetch, "allowed", $"{uri!.Host} ({status})");
+            var (status, text) = await _http.GetTextAsync(p.Url, _netScope, (int)Math.Clamp(p.MaxBytes, 1, MaxTextBytes), cancellationToken, bearer).ConfigureAwait(false);
+            _audit.Record(_pluginId, Methods.HostNetFetch, "allowed", $"{uri!.Host}{authNote} ({status})");
             return JsonSerializer.SerializeToNode(new NetFetchResult(status, text, null, null), JsonRpcConnection.JsonOptions);
         }
         catch (NetworkDeniedException ex)
@@ -163,6 +203,75 @@ internal sealed class HostBroker
     }
 
     private readonly SemaphoreSlim _netGate = new(4, 4);
+
+    private const int MaxBodyTextBytes = 1024 * 1024;
+    private const long MaxUploadBytes = 2L * 1024 * 1024 * 1024;
+
+    /// <summary>Plugins may set Accept, Content-Type and X-* headers. Credentials and cookies only ever come from the host.</summary>
+    private Dictionary<string, string>? CheckHeaders(IReadOnlyDictionary<string, string>? headers)
+    {
+        if (headers is null || headers.Count == 0)
+        {
+            return null;
+        }
+
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, value) in headers.Take(16))
+        {
+            var allowed = name.Equals("Accept", StringComparison.OrdinalIgnoreCase) || name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase) ||
+                          (name.StartsWith("X-", StringComparison.OrdinalIgnoreCase) && !name.Contains("auth", StringComparison.OrdinalIgnoreCase) &&
+                           !name.Contains("token", StringComparison.OrdinalIgnoreCase) && !name.Contains("key", StringComparison.OrdinalIgnoreCase));
+            if (!allowed || name.Length > 64 || value.Length > 256 || value.Any(char.IsControl))
+            {
+                Deny(Methods.HostNetFetch, $"header '{Truncate(name)}' is not allowed", RpcErrorCodes.InvalidParams, ErrorCodes.PermissionDenied);
+            }
+
+            result[name] = value;
+        }
+
+        return result;
+    }
+
+    /// <summary>A text body, or a file from a host-issued handle (e.g. the mod being published), streamed.</summary>
+    private HttpContent? OpenBody(NetFetchParams p)
+    {
+        if (p.Body is not null && p.BodyHandle is not null)
+        {
+            Deny(Methods.HostNetFetch, "use either a text body or a file body, not both", RpcErrorCodes.InvalidParams, ErrorCodes.NotSupported);
+        }
+
+        if (p.Body is not null)
+        {
+            var bytes = Encoding.UTF8.GetBytes(p.Body);
+            if (bytes.Length > MaxBodyTextBytes)
+            {
+                Deny(Methods.HostNetFetch, "text body is larger than 1 MiB", RpcErrorCodes.InvalidParams, ErrorCodes.LimitExceeded);
+            }
+
+            var text = new ByteArrayContent(bytes);
+            text.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+            return text;
+        }
+
+        if (p.BodyHandle is null)
+        {
+            return null;
+        }
+
+        RequireFor(p.BodyHandle, Methods.HostNetFetch);
+        var full = ResolveFile(Methods.HostNetFetch, p.BodyHandle, p.BodyPath ?? "");
+        var stream = File.OpenRead(full);
+        if (stream.Length > MaxUploadBytes)
+        {
+            stream.Dispose();
+            Deny(Methods.HostNetFetch, "file is larger than 2 GiB", RpcErrorCodes.InvalidParams, ErrorCodes.LimitExceeded);
+        }
+
+        var file = new StreamContent(stream);
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        file.Headers.ContentLength = stream.Length;
+        return file;
+    }
 
     private static string Truncate(string s) => s.Length <= 120 ? s : s[..120] + "…";
 

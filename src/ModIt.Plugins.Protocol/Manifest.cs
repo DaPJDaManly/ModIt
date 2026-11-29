@@ -29,6 +29,9 @@ public sealed record PluginManifest
 
     public IReadOnlyList<string> Platforms { get; init; } = [];
 
+    /// <summary>Settings the user fills in on the Plugins page (e.g. a repository name, an access token).</summary>
+    public IReadOnlyList<PluginSettingDefinition> Settings { get; init; } = [];
+
     public static PluginManifest Parse(string json)
     {
         try
@@ -61,6 +64,12 @@ public sealed record EntryPoint
 
 public sealed record PermissionRequest(string Name, IReadOnlyList<string>? Scope = null, string? Reason = null);
 
+/// <summary>
+/// A user setting. Non-secret values are given to the plugin at startup. Secret values (tokens) are kept in the OS
+/// credential store and never given to the plugin; the host attaches them to requests the plugin makes (see net.auth).
+/// </summary>
+public sealed record PluginSettingDefinition(string Key, string Label, string? Description = null, bool Secret = false, string? Default = null);
+
 public sealed class ManifestException(string message) : Exception(message);
 
 internal static class ManifestJson
@@ -81,6 +90,7 @@ public static class Permissions
     public const string GameRead = "fs.game.read";
     public const string GameDeploy = "fs.game.deploy";
     public const string NetHttp = "net.http";
+    public const string NetAuth = "net.auth";
 
     public static readonly IReadOnlyDictionary<string, string> Known = new Dictionary<string, string>
     {
@@ -89,6 +99,7 @@ public static class Permissions
         [Storage] = "Keep its own small settings and cache",
         [GameRead] = "Read files in installations of its own games",
         [GameDeploy] = "Propose how mods are installed into its games and files to write there (ModIt performs every write)",
+        [NetAuth] = "Sign in to its allowed websites with a token you saved in ModIt (ModIt adds it to requests; the plugin never sees it)",
     };
 }
 
@@ -150,8 +161,41 @@ public static partial class ManifestValidator
             }
         }
 
+        if (m.Settings.Count > 16)
+        {
+            problems.Add("at most 16 settings are allowed.");
+        }
+
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var s in m.Settings)
+        {
+            if (!SettingKeyPattern().IsMatch(s.Key) || !keys.Add(s.Key))
+            {
+                problems.Add($"setting key '{s.Key}' is invalid or repeated (letters, digits, '_', up to 32 characters).");
+            }
+
+            if (s.Label.Length is 0 or > 60 || (s.Description?.Length ?? 0) > 300)
+            {
+                problems.Add($"setting '{s.Key}' needs a label of at most 60 characters (description at most 300).");
+            }
+
+            if (s.Secret && s.Default is not null)
+            {
+                problems.Add($"secret setting '{s.Key}' can't have a default value.");
+            }
+        }
+
+        if (m.Permissions.Any(p => p.Name == Permissions.NetAuth) &&
+            (!m.Permissions.Any(p => p.Name == Permissions.NetHttp) || !m.Settings.Any(s => s.Secret)))
+        {
+            problems.Add("net.auth needs net.http and at least one secret setting (the credential it uses).");
+        }
+
         return problems;
     }
+
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_]{0,31}$")]
+    private static partial Regex SettingKeyPattern();
 
     /// <summary>Accepts "^1.0", "^1", "1.x" style ranges against the current major/minor.</summary>
     public static bool IsApiCompatible(string range)

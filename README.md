@@ -11,6 +11,7 @@ A universal, extensible, user-controlled mod manager for PC games. Licensed unde
 - **Skyrim Special Edition:** found through Steam. Mods go into Data or next to the game (SKSE). The plugin load order is computed from plugin headers and `Plugins.txt` is written at deploy, with diagnostics such as missing masters and plugin limits. Not yet: Nexus Mods, FOMOD installers, or manual load-order editing.
 - **Minecraft: Java Edition:** instance folders with a chosen mod loader (Fabric, Quilt, NeoForge, Forge) and Minecraft version. **Modrinth** browsing and installation is filtered to that loader and version, with dependencies and SHA-512 checks. Mods are deployed as .jar files; resource and shader packs are supported; Modrinth modpacks (.mrpack) can be imported. Not yet: installing the loader or launching (point an official-launcher installation at the instance folder), CurseForge.
 - **Hardening for a public alpha:** signed third-party plugin packages (`.mitplugin`) with consent and tamper checks, a signed plugin registry client with revocation, diagnostics bundles and local crash reports (redacted, never uploaded), and a fuzzing pass over every parser of untrusted input. See the [user guide](documentation/USER_GUIDE.md).
+- **Group mods:** share your own mods through a GitHub repository. Browse and install them in ModIt (no account needed), and post new mods or versions from ModIt with a token kept in Windows Credential Manager. See the user guide.
 
 See [documentation/DEVELOPMENT_ROADMAP.md](documentation/DEVELOPMENT_ROADMAP.md).
 

@@ -69,6 +69,9 @@ public sealed record PluginUserState
 
     /// <summary>The plugin version these decisions were made for (re-approval needed if permissions expand).</summary>
     public string? DecidedForVersion { get; init; }
+
+    /// <summary>Values of the plugin's non-secret settings. Secret ones live in the OS credential store, never here.</summary>
+    public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
 }
 
 public sealed record AuditEntry(DateTimeOffset At, string PluginId, string Method, string Outcome, string? Detail);

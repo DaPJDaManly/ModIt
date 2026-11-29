@@ -1,6 +1,6 @@
 namespace ModIt.Plugins.Protocol;
 
-/// <summary>Plugin API version implemented by this build (PLUGIN_SDK.md §7).</summary>
+/// <summary>Plugin API version implemented by this build (PLUGIN_SDK.md Â§7).</summary>
 public static class ApiVersion
 {
     public const int Major = 1;
@@ -11,26 +11,27 @@ public static class ApiVersion
 
 public static class Methods
 {
-    // lifecycle (host → plugin)
+    // lifecycle (host â plugin)
     public const string Initialize = "initialize";
     public const string Initialized = "initialized";
     public const string Shutdown = "shutdown";
     public const string Exit = "exit";
     public const string Ping = "$/ping";
 
-    // game contract (host → plugin)
+    // game contract (host â plugin)
     public const string GameDescribe = "game/describe";
     public const string GamePlanInstall = "game/planInstall";
     public const string GameGenerateFiles = "game/generateFiles";
 
-    // source contract (host → plugin)
+    // source contract (host â plugin)
     public const string SourceDescribe = "source/describe";
     public const string SourceSearch = "source/search";
     public const string SourceResolve = "source/resolve";
     public const string SourceDownload = "source/download";
     public const string SourceReadProfile = "source/readProfile";
+    public const string SourcePublish = "source/publish";
 
-    // host API (plugin → host)
+    // host API (plugin â host)
     public const string HostLog = "host/log";
     public const string HostNetFetch = "host/net.fetch";
     public const string HostFsReadText = "host/fs.readText";
@@ -50,13 +51,17 @@ public static class ErrorCodes
     public const string LimitExceeded = "MIT-PLUGIN-LIMIT";
 }
 
-public sealed record InitializeParams(string HostVersion, string ApiVersion, string PluginId, IReadOnlyList<string> GrantedPermissions, string Platform);
+public sealed record InitializeParams(string HostVersion, string ApiVersion, string PluginId, IReadOnlyList<string> GrantedPermissions, string Platform)
+{
+    /// <summary>Values of the plugin's non-secret settings (declared in plugin.json). Secret settings are never sent.</summary>
+    public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
+}
 
 public sealed record InitializeResult(string ApiVersion, IReadOnlyList<string> Capabilities);
 
 // ---------------------------------------------------------------- game contract
 
-/// <summary>Describes one game type a game plugin manages (GAME_INTEGRATION_SPEC.md §2.1–2.2).</summary>
+/// <summary>Describes one game type a game plugin manages (GAME_INTEGRATION_SPEC.md Â§2.1â2.2).</summary>
 public sealed record GameTypeInfo
 {
     public required string GameType { get; init; }
@@ -65,7 +70,7 @@ public sealed record GameTypeInfo
 
     public string? Description { get; init; }
 
-    /// <summary>rootId → location template ("" = installation folder, "Data", "${known:Documents}/…").</summary>
+    /// <summary>rootId â location template ("" = installation folder, "Data", "${known:Documents}/â¦").</summary>
     public required IReadOnlyDictionary<string, string> Roots { get; init; }
 
     /// <summary>How the user adds an installation: "folder" (user picks a folder) or "detect" (store detection).</summary>
@@ -139,7 +144,7 @@ public sealed record FsReadBytesParams(string Handle, string Path, long Offset, 
 
 public sealed record FsReadBytesResult(byte[] Data, long FileLength);
 
-/// <summary>Reads the same byte range from many files in one call (e.g. plugin headers). ≤ 500 paths, ≤ 64 KiB each.</summary>
+/// <summary>Reads the same byte range from many files in one call (e.g. plugin headers). â¤ 500 paths, â¤ 64 KiB each.</summary>
 public sealed record FsReadBytesManyParams(string Handle, IReadOnlyList<string> Paths, long Offset, int Length);
 
 public sealed record FsReadBytesManyResult(IReadOnlyList<FsReadBytesResult?> Results);
@@ -183,13 +188,16 @@ public sealed record PlanInstallResult
     public WholeArchiveDto? KeepArchive { get; init; }
 }
 
-// ---------------------------------------------------------------- source contract (MOD_SOURCE_INTEGRATION_SPEC.md §3)
+// ---------------------------------------------------------------- source contract (MOD_SOURCE_INTEGRATION_SPEC.md Â§3)
 
 /// <summary>A game the source serves. GameKey is "gamePluginId:gameType" (e.g. "modit.game.repo:repo").</summary>
 public sealed record SourceGameDto(string GameKey, string? Community);
 
 public sealed record SourceDescribeResult(string DisplayName, IReadOnlyList<SourceGameDto> Games, string? TermsUrl = null)
 {
+    /// <summary>The source implements source/publish (users can post mods to it from ModIt).</summary>
+    public bool CanPublish { get; init; }
+
     /// <summary>If the source can import other managers' profiles (source/readProfile): what to call it and which files to offer.</summary>
     public ProfileImportDto? ProfileImport { get; init; }
 }
@@ -248,6 +256,9 @@ public sealed record SourceDownloadParams(string GameKey, string PackageId, stri
 /// </summary>
 public sealed record DownloadTicket(string Url, string FileName, long? ExpectedSize)
 {
+    /// <summary>When the source publishes a SHA-256 (hex), the host verifies the downloaded file against it.</summary>
+    public string? Sha256 { get; init; }
+
     /// <summary>When the source publishes a SHA-512 (hex), the host verifies the downloaded file against it.</summary>
     public string? Sha512 { get; init; }
 }
@@ -267,9 +278,33 @@ public sealed record SourceReadProfileResult(string? ProfileName, IReadOnlyList<
 
 /// <summary>
 /// HTTPS GET through the host. With SaveTo set, the body is written to that path inside the plugin's own data
-/// folder (for large data such as package indexes); otherwise the body is returned as text (≤ 4 MiB).
+/// folder (for large data such as package indexes); otherwise the body is returned as text (â¤ 4 MiB).
 /// </summary>
-public sealed record NetFetchParams(string Url, string? SaveTo = null, long MaxBytes = 64L * 1024 * 1024);
+public sealed record NetFetchParams(string Url, string? SaveTo = null, long MaxBytes = 64L * 1024 * 1024)
+{
+    /// <summary>GET (default), POST, PATCH or DELETE. Only GET follows redirects.</summary>
+    public string Method { get; init; } = "GET";
+
+    /// <summary>Extra request headers (Accept, Content-Type and X-* only; never Authorization or cookies).</summary>
+    public IReadOnlyDictionary<string, string>? Headers { get; init; }
+
+    /// <summary>A text body (≤ 1 MiB), e.g. JSON.</summary>
+    public string? Body { get; init; }
+
+    /// <summary>Upload a file as the body: a file inside a host-issued handle (e.g. the file given to source/publish).</summary>
+    public string? BodyHandle { get; init; }
+
+    public string? BodyPath { get; init; }
+
+    /// <summary>
+    /// Name of one of the plugin's secret settings (e.g. "token"). The host adds it as a bearer Authorization header (needs
+    /// net.auth); the plugin never sees the value. It is only sent to the request's own host and dropped on redirects to others.
+    /// </summary>
+    public string? Auth { get; init; }
+
+    /// <summary>With Auth: proceed without credentials when the user hasn't stored the secret (e.g. for higher rate limits only).</summary>
+    public bool AuthOptional { get; init; }
+}
 
 public sealed record NetFetchResult(int Status, string? Text, long? SavedBytes, string? Sha256);
 
@@ -286,3 +321,8 @@ public sealed record FsListResult(IReadOnlyList<string> Entries);
 public sealed record KvGetParams(string Key);
 
 public sealed record KvSetParams(string Key, string Value);
+
+/// <summary>Posts a mod to the source. The file is readable through a one-request handle (FileHandle + FileName).</summary>
+public sealed record SourcePublishParams(string GameKey, string Name, string Version, string? Notes, string FileHandle, string FileName);
+
+public sealed record SourcePublishResult(string PackageId, string Version, string? Url);

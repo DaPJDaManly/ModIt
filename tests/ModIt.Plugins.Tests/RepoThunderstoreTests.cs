@@ -82,7 +82,7 @@ public sealed class RepoThunderstoreTests : IAsyncDisposable
         Assert.Equal("3241660", repo.SteamAppId);
         Assert.Equal("steam://rungameid/3241660", repo.LaunchUri);
         Assert.Equal(gameDir, core.Stores.FindSteamApp("3241660"));
-        Assert.Single(sources.SourcesFor(repo.Key));
+        Assert.Single(sources.SourcesFor(repo.Key), s => s.PluginId == "modit.source.thunderstore");
 
         var before = Snapshot(gameDir);
         core.AddGame(repo, "R.E.P.O.", gameDir, "repo");

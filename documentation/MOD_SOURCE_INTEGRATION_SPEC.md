@@ -172,6 +172,13 @@ For modlist imports with many manual files, the UI presents a **checklist** ("12
 - Release assets are direct downloads. Releases often lack hashes, so we compute and pin SHA-256 on first download.
 - Licensing comes from the repository license. Show it.
 
+**Implemented (2026-11-29) as "Group mods (GitHub)", `plugins/sources/ModIt.Source.GitHub`:** one public repository, set on the Plugins page, holds a group's own mods for every game (game key `*`).
+- **Mod versions:** each release is one version of one mod. The tag is `<mod>-v<version>`, the first asset is the mod file, and the notes end with a hidden `<!-- modit:{"v":1,"game":…,"id":…,"name":…,"version":…} -->` marker. Releases without a marker are ignored.
+- **Browsing and installing:** anonymous. The token, when saved, is sent only to raise GitHub's 60-requests-per-hour anonymous limit. Downloads are checked against GitHub's own asset `digest` (SHA-256), verified by the host.
+- **Posting:** `source/publish` creates the release, then uploads the file to `uploads.github.com` through a read-only handle. A failed upload deletes the release and tag again, and the same version can't be posted twice.
+- **Token:** posting needs a fine-grained token with "Contents: Read and write" on that repository. It's kept in Windows Credential Manager and attached by the host (`net.auth`); the plugin never sees it.
+- **Not done:** live validation against github.com, which waits for the owner's repository and token; dependencies between group mods; editing or deleting posted versions from ModIt (use GitHub's website).
+
 ### 5.6 Direct URL
 
 - User-pasted or modlist-provided HTTPS URLs only. Each URL triggers a confirmation the first time a domain is used.

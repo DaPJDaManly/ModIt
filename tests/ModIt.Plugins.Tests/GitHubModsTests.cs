@@ -1,0 +1,307 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using ModIt.Core;
+using ModIt.Platform;
+using ModIt.Platform.Windows;
+using ModIt.Plugins.Host;
+using ModIt.Plugins.Protocol;
+
+namespace ModIt.Plugins.Tests;
+
+/// <summary>
+/// Group mods through a GitHub repository, end to end through the real sandboxed plugin against a fake GitHub with
+/// the real API's shapes: settings, posting (token added by the host, never given to the plugin), browsing,
+/// installing with GitHub's SHA-256 digest, no token leaking across redirects, and clean-up of failed uploads.
+/// </summary>
+[SupportedOSPlatform("windows")]
+public sealed class GitHubModsTests : IAsyncDisposable
+{
+    private const string Source = "modit.source.github";
+    private const string Token = "github_pat_TEST_7f3a9c";
+    private readonly FakeGitHub _web = new();
+    private readonly InMemorySecretStore _secrets = new();
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "modit-tests", "gh-" + Guid.NewGuid().ToString("N")[..10]);
+    private PluginManager? _manager;
+
+    private (ModItApp Core, PluginManager Manager, PluginModSources Sources, string GameDir) Start()
+    {
+        var home = Path.Combine(_root, "home");
+        _manager = new PluginManager(new PluginHostOptions
+        {
+            PluginsRoot = Path.Combine(home, "plugins"),
+            DataRoot = Path.Combine(home, "plugin-data"),
+            LogsRoot = Path.Combine(home, "logs"),
+            BundledDirectories = [Path.Combine(AppContext.BaseDirectory, "plugins")],
+            Sandbox = new AppContainerSandbox(),
+            HttpHandler = _web,
+            Secrets = _secrets,
+        });
+        _manager.InstallBundledAndDiscover();
+        var games = new PluginGameIntegrations(_manager);
+        var sources = new PluginModSources(_manager);
+        games.RefreshAsync().GetAwaiter().GetResult();
+        sources.RefreshAsync().GetAwaiter().GetResult();
+        var gameDir = Path.Combine(_root, "game");
+        Directory.CreateDirectory(gameDir);
+        var core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), integrations: games, services: new ModItServices { Sources = sources });
+        core.AddGame(games.GameTypes.Single(t => t.PluginId == "modit.game.generic"), "My Game", gameDir, "mygame");
+        core.CreateProfile("mygame", "Main");
+        return (core, _manager, sources, gameDir);
+    }
+
+    private string ModZip(string name, string content)
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, name);
+        File.WriteAllBytes(path, FakeThunderstore.Zip(("plugins/" + Path.GetFileNameWithoutExtension(name) + ".dll", content)));
+        return path;
+    }
+
+    [Fact]
+    public async Task PostBrowseInstall_WithTheTokenAddedByTheHostOnly()
+    {
+        var (core, manager, sources, gameDir) = Start();
+        var key = core.GameKey("mygame")!;
+        var source = Assert.Single(sources.SourcesFor(key), s => s.PluginId == Source);
+        Assert.True(source.CanPublish);
+
+        // Not configured yet: clear message.
+        var unset = Assert.Throws<ModItException>(() => core.Sources.Search(Source, key, "", 10, CancellationToken.None));
+        Assert.Contains("repository", unset.Message, StringComparison.OrdinalIgnoreCase);
+
+        await manager.SetSettingsAsync(Source, new Dictionary<string, string> { ["repository"] = "https://github.com/alex/our-mods" });
+        Assert.Empty(core.Sources.Search(Source, key, "", 10, CancellationToken.None));
+
+        // Posting without a saved token is refused by the host.
+        var mod = ModZip("CoolMod.zip", "cool v1");
+        var noToken = Assert.Throws<ModItException>(() => core.Sources.Publish(Source, key, new ModToPublish(mod, "Cool Mod", "1.0.0", "First version"), null, CancellationToken.None));
+        Assert.Contains("credential", noToken.Message, StringComparison.Ordinal);
+
+        manager.SetSecret(Source, "token", Token);
+        var info = manager.Get(Source)!;
+        Assert.Contains(info.Settings, s => s.Key == "token" && s.Secret && s.HasSecret && s.Value is null); // never shown
+        Assert.Contains(info.Settings, s => s.Key == "repository" && s.Value == "https://github.com/alex/our-mods");
+
+        var posted = core.Sources.Publish(Source, key, new ModToPublish(mod, "Cool Mod", "1.0.0", "First version\nMore notes"), null, CancellationToken.None);
+        Assert.Equal("cool-mod", posted.PackageId);
+        Assert.Equal("https://github.com/alex/our-mods/releases/tag/cool-mod-v1.0.0", posted.Url);
+        var release = Assert.Single(_web.Releases);
+        Assert.Equal("cool-mod-v1.0.0", release["tag_name"]!.GetValue<string>());
+        Assert.Equal(File.ReadAllBytes(mod), _web.Assets[release["id"]!.GetValue<long>()].Bytes);
+
+        // The token went only to GitHub's API and upload hosts, and only on the posting requests.
+        Assert.All(_web.Requests.Where(r => r.Auth is not null), r => Assert.True(r.Host is "api.github.com" or "uploads.github.com", r.ToString()));
+        Assert.All(_web.Requests.Where(r => r.Auth is not null), r => Assert.Equal("Bearer " + Token, r.Auth));
+        Assert.Contains(_web.Requests, r => r.Method == "POST" && r.Host == "uploads.github.com" && r.Auth is not null);
+
+        // The same version can't be posted twice.
+        Assert.Contains("already posted", Assert.Throws<ModItException>(() =>
+            core.Sources.Publish(Source, key, new ModToPublish(mod, "Cool Mod", "1.0.0", null), null, CancellationToken.None)).Message, StringComparison.Ordinal);
+
+        // A second version, then a friend browses and installs the latest.
+        core.Sources.Publish(Source, key, new ModToPublish(ModZip("CoolMod-2.zip", "cool v2"), "Cool Mod", "1.1.0", "Fixes"), null, CancellationToken.None);
+        var found = Assert.Single(core.Sources.Search(Source, key, "cool", 10, CancellationToken.None));
+        Assert.Equal(("cool-mod", "Cool Mod", "1.1.0", "Fixes"), (found.PackageId, found.Name, found.LatestVersion, found.Summary));
+
+        var result = core.InstallFromSource("mygame", Source, "cool-mod", addToProfile: "Main");
+        Assert.Equal("cool-mod 1.1.0", $"{result.Steps[0].PackageId} {result.Steps[0].Version}");
+        core.Deploy("mygame", "Main");
+        Assert.Equal("cool v2", File.ReadAllText(Path.Combine(gameDir, "CoolMod-2.dll"))); // the custom-folder game strips the single top folder
+
+        // Downloads went to GitHub's file host anonymously (no token after the redirect).
+        Assert.Contains(_web.Requests, r => r.Host == "release-assets.githubusercontent.com" && r.Auth is null);
+        Assert.DoesNotContain(_web.Requests, r => r.Host.EndsWith("githubusercontent.com", StringComparison.Ordinal) && r.Auth is not null);
+
+        // Other games don't see it.
+        Assert.Empty(core.Sources.Search(Source, "modit.game.repo:repo", "", 10, CancellationToken.None));
+
+        // The token never appears in anything the plugin or ModIt wrote.
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(_root, "home"), "*", SearchOption.AllDirectories).Where(f => !Path.GetExtension(f).StartsWith(".db", StringComparison.Ordinal)))
+        {
+            using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            Assert.DoesNotContain(Token, reader.ReadToEnd(), StringComparison.Ordinal);
+        }
+
+        // ...nor in the databases (settings there are non-secret only).
+        core.Library.ListGames(); // touch
+        Assert.DoesNotContain(Token, string.Join("\n", core.Library.ListModlistRevisions().Select(r => r.Document)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TokenIsNotForwardedOnRedirects_AndFailedUploadsAreRolledBack()
+    {
+        var (core, manager, _, _) = Start();
+        var key = core.GameKey("mygame")!;
+        await manager.SetSettingsAsync(Source, new Dictionary<string, string> { ["repository"] = "alex/our-mods" });
+        manager.SetSecret(Source, "token", Token);
+
+        // GitHub's API redirects the listing to another (in-scope) host: the token must not follow.
+        _web.RedirectListing = true;
+        Assert.Empty(core.Sources.Search(Source, key, "", 10, CancellationToken.None));
+        Assert.Contains(_web.Requests, r => r.Host == "api.github.com" && r.Path.EndsWith("/releases", StringComparison.Ordinal) && r.Auth is not null);
+        Assert.Contains(_web.Requests, r => r.Host == "cache.githubusercontent.com" && r.Auth is null);
+
+        // The upload fails: the release and its tag are deleted again.
+        _web.RedirectListing = false;
+        _web.FailUploads = true;
+        var ex = Assert.Throws<ModItException>(() => core.Sources.Publish(Source, key, new ModToPublish(ModZip("Broken.zip", "x"), "Broken", "1.0.0", null), null, CancellationToken.None));
+        Assert.Contains("nothing was posted", ex.Message, StringComparison.Ordinal);
+        Assert.Empty(_web.Releases);
+        Assert.Contains(_web.Requests, r => r.Method == "DELETE" && r.Path.Contains("/git/refs/tags/broken-v1.0.0", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Manifests_UsingNetAuth_MustDeclareASecret()
+    {
+        var bad = PluginManifest.Parse("""
+            {"id":"sample.auth","kind":"source","name":"A","version":"1.0.0","api":{"version":"^1.0"},"entry":{"runtime":"dotnet","path":"a.dll"},
+             "permissions":[{"name":"net.http","scope":["api.example.com"]},{"name":"net.auth"}]}
+            """);
+        Assert.Contains(ManifestValidator.Validate(bad), p => p.Contains("net.auth", StringComparison.Ordinal));
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_manager is not null)
+        {
+            await _manager.DisposeAsync();
+        }
+
+        ModIt.Storage.SqliteDatabase.ClearAllPools();
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(f, FileAttributes.Normal);
+            }
+
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>GitHub's releases API, uploads host and file host, as far as ModIt uses them.</summary>
+    private sealed class FakeGitHub : HttpMessageHandler
+    {
+        public sealed record Seen(string Method, string Host, string Path, string? Auth);
+
+        public ConcurrentQueue<Seen> Requests { get; } = new();
+
+        public List<JsonObject> Releases { get; } = [];
+
+        public Dictionary<long, (string Name, byte[] Bytes)> Assets { get; } = [];
+
+        public bool RedirectListing { get; set; }
+
+        public bool FailUploads { get; set; }
+
+        private long _nextId = 100;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var uri = request.RequestUri!;
+            var auth = request.Headers.Authorization?.ToString();
+            Requests.Enqueue(new Seen(request.Method.Method, uri.Host, uri.AbsolutePath, auth));
+            var body = request.Content is null ? null : await request.Content.ReadAsByteArrayAsync(cancellationToken);
+            const string repo = "/repos/alex/our-mods";
+
+            if (uri.Host == "api.github.com" && uri.AbsolutePath == repo + "/releases" && request.Method == HttpMethod.Get)
+            {
+                if (RedirectListing)
+                {
+                    var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                    redirect.Headers.Location = new Uri("https://cache.githubusercontent.com/releases.json");
+                    return redirect;
+                }
+
+                return Json(HttpStatusCode.OK, new JsonArray([.. Releases.Select(r => r.DeepClone())]));
+            }
+
+            if (uri.Host == "cache.githubusercontent.com")
+            {
+                return Json(HttpStatusCode.OK, new JsonArray());
+            }
+
+            if (uri.Host == "api.github.com" && uri.AbsolutePath == repo + "/releases" && request.Method == HttpMethod.Post)
+            {
+                if (auth is null)
+                {
+                    return Json(HttpStatusCode.Unauthorized, new JsonObject { ["message"] = "Requires authentication" });
+                }
+
+                var input = JsonNode.Parse(body!)!;
+                var id = _nextId++;
+                var tag = input["tag_name"]!.GetValue<string>();
+                var release = new JsonObject
+                {
+                    ["id"] = id,
+                    ["tag_name"] = tag,
+                    ["name"] = input["name"]!.GetValue<string>(),
+                    ["body"] = input["body"]!.GetValue<string>(),
+                    ["draft"] = false,
+                    ["html_url"] = $"https://github.com/alex/our-mods/releases/tag/{tag}",
+                    ["upload_url"] = $"https://uploads.github.com{repo}/releases/{id}/assets{{?name,label}}",
+                    ["published_at"] = DateTimeOffset.UtcNow.AddSeconds(id).ToString("o"),
+                    ["author"] = new JsonObject { ["login"] = "alex" },
+                    ["assets"] = new JsonArray(),
+                };
+                Releases.Add(release);
+                return Json(HttpStatusCode.Created, release.DeepClone());
+            }
+
+            if (uri.Host == "uploads.github.com" && request.Method == HttpMethod.Post)
+            {
+                var id = long.Parse(uri.AbsolutePath.Split('/')[^2], System.Globalization.CultureInfo.InvariantCulture);
+                var name = System.Web.HttpUtility.ParseQueryString(uri.Query)["name"]!;
+                if (FailUploads || auth is null)
+                {
+                    return Json(HttpStatusCode.InternalServerError, new JsonObject { ["message"] = "upload failed" });
+                }
+
+                var release = Releases.Single(r => r["id"]!.GetValue<long>() == id);
+                Assets[id] = (name, body!);
+                ((JsonArray)release["assets"]!).Add(new JsonObject
+                {
+                    ["name"] = name,
+                    ["size"] = body!.Length,
+                    ["download_count"] = 3,
+                    ["digest"] = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(body)),
+                    ["browser_download_url"] = $"https://github.com/alex/our-mods/releases/download/{release["tag_name"]}/{name}",
+                });
+                return Json(HttpStatusCode.Created, new JsonObject { ["name"] = name });
+            }
+
+            if (request.Method == HttpMethod.Delete && uri.Host == "api.github.com")
+            {
+                Releases.RemoveAll(r => uri.AbsolutePath.EndsWith("/releases/" + r["id"], StringComparison.Ordinal));
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            if (uri.Host == "github.com" && uri.AbsolutePath.Contains("/releases/download/", StringComparison.Ordinal))
+            {
+                var tag = uri.AbsolutePath.Split('/')[^2];
+                var release = Releases.Single(r => r["tag_name"]!.GetValue<string>() == tag);
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri($"https://release-assets.githubusercontent.com/{release["id"]}");
+                return redirect;
+            }
+
+            if (uri.Host == "release-assets.githubusercontent.com")
+            {
+                var id = long.Parse(uri.AbsolutePath.Trim('/'), System.Globalization.CultureInfo.InvariantCulture);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Assets[id].Bytes) };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }
+
+        private static HttpResponseMessage Json(HttpStatusCode status, JsonNode node) =>
+            new(status) { Content = new StringContent(node.ToJsonString(), Encoding.UTF8, "application/json") };
+    }
+}

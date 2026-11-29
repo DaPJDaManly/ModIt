@@ -34,6 +34,7 @@ public partial class App : Application
                 BundledDirectories = [Path.Combine(AppContext.BaseDirectory, "plugins")],
                 Sandbox = OperatingSystem.IsWindows() ? new AppContainerSandbox() : null,
                 AllowUnsandboxed = Program.DeveloperMode,
+                Secrets = OperatingSystem.IsWindows() ? new WindowsCredentialStore() : new InMemorySecretStore(),
                 HostVersion = ModItApp.AppVersion,
             });
             plugins.InstallBundledAndDiscover();
