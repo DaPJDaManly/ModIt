@@ -20,7 +20,7 @@ See [documentation/DEVELOPMENT_ROADMAP.md](documentation/DEVELOPMENT_ROADMAP.md)
 dotnet run --project src/ModIt.Desktop
 ```
 
-To get a portable copy you can run anywhere or give to a friend (includes its own .NET runtime, no install needed), run `scripts/publish.ps1 -Zip`: it writes `%LOCALAPPDATA%ModIt-buildpublish<version>ModIt.exe` and a zip next to it. Or build once (`dotnet build ModIt.slnx`) and run `%LOCALAPPDATA%\ModIt-build\artifacts\bin\ModIt.Desktop\debug\ModIt.exe`. Add `--home <folder>` to keep its data somewhere other than `%LOCALAPPDATA%\ModIt`.
+To get a portable copy you can run anywhere or give to a friend (includes its own .NET runtime, no install needed), run `scripts/publish.ps1 -Zip`: it writes `%LOCALAPPDATA%\ModIt-build\publish\<version>\ModIt.exe` and a zip next to it. Or build once (`dotnet build ModIt.slnx`) and run `%LOCALAPPDATA%\ModIt-build\artifacts\bin\ModIt.Desktop\debug\ModIt.exe`. Add `--home <folder>` to keep its data somewhere other than `%LOCALAPPDATA%\ModIt`.
 
 In the app, open **My Games → Add game**, choose an empty test folder, create a profile, use **Install from file…** with a mod archive, then **Deploy**. **Restore game folder** undoes everything. The **Plugins** page shows each plugin, its sandbox status and its permissions. Custom folders copy archive contents 1:1, so don't point one at a real game installation yet.
 
