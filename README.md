@@ -2,13 +2,14 @@
 
 A universal, extensible, user-controlled mod manager for PC games. Licensed under the [Mozilla Public License 2.0](LICENSE).
 
-**Status: Milestones 1–6 (M3–M6 partially).** Implemented so far:
+**Status: Milestones 1–7 (M3–M7 partially).** Implemented so far:
 - **Core engine:** content store, safe archive extraction, transactional deployment with crash recovery, and profiles.
 - **Desktop app.**
 - **Sandboxed plugin platform.**
 - **First real game:** **R.E.P.O.** (found through Steam, BepInEx layout, launch through Steam) with **Thunderstore** browsing and installation, dependencies included.
 - **Modlists:** share profiles as `.mwlist` files, import them (hash-verified, mods fetched from their original sources), and compare. You can also import r2modman / Thunderstore Mod Manager profiles.
 - **Skyrim Special Edition:** found through Steam. Mods go into Data or next to the game (SKSE). The plugin load order is computed from plugin headers and `Plugins.txt` is written at deploy, with diagnostics such as missing masters and plugin limits. Not yet: Nexus Mods, FOMOD installers, or manual load-order editing.
+- **Minecraft: Java Edition:** instance folders with a chosen mod loader (Fabric, Quilt, NeoForge, Forge) and Minecraft version. **Modrinth** browsing and installation is filtered to that loader and version, with dependencies and SHA-512 checks. Mods are deployed as .jar files; resource and shader packs are supported; Modrinth modpacks (.mrpack) can be imported. Not yet: installing the loader or launching (point an official-launcher installation at the instance folder), CurseForge.
 
 See [documentation/DEVELOPMENT_ROADMAP.md](documentation/DEVELOPMENT_ROADMAP.md).
 

@@ -140,6 +140,16 @@ For modlist imports with many manual files, the UI presents a **checklist** ("12
 | Formats | `.mrpack` is an open modpack format, fully supported for import/export. |
 | Hash lookup | Version lookup by file hash: good for identifying manual imports. |
 
+**M7 implementation (`plugins/sources/ModIt.Source.Modrinth`):**
+- **Network scope:** `api.modrinth.com` and `cdn.modrinth.com`.
+- **Packages and filtering:** packages are identified by slug. Search and resolve are filtered by the game's `loader` and `gameVersion` settings, passed as `context`; a Quilt instance also accepts Fabric builds.
+- **Release choice:** the newest compatible release is used, falling back to a pre-release when there is no release. Required dependencies come back unpinned (`""` = any compatible version), unless the author pinned a build.
+- **Download integrity:** the download ticket carries Modrinth's SHA-512, which the host verifies.
+- **`.mrpack` import:** reads `modrinth.index.json` and imports CDN-hosted client files by project/version id. Files hosted elsewhere, server-only files and `overrides/` are reported as notes, not imported.
+- **Not done yet:** `.mrpack` export, hash lookup for local files, and honoring the `X-Ratelimit-*` headers. The plugin is light (5-minute response cache, ≤ 4 concurrent requests), but it doesn't read those headers yet.
+- **User-Agent:** still the development string without a public project URL or contact, which Modrinth recommends adding. Set it before a public release.
+- **Live check:** a read-only search and resolve against the real API passed on 2026-11-29 (`LiveModrinthCheck`, opt-in).
+
 ### 5.4 CurseForge
 
 | Topic | Finding |
@@ -149,6 +159,11 @@ For modlist imports with many manual files, the UI presents a **checklist** ("12
 | Hashes | CurseForge uses a "fingerprint" (MurmurHash2 over whitespace-stripped bytes) for file matching. Implement it for identification only. |
 | Formats | CurseForge modpack zip (`manifest.json` + `overrides/`) import/export. |
 | Priority | After Modrinth for Minecraft. Gated on API terms review. |
+
+**Status (2026-11-29): deferred by the owner.**
+- **What was found:** developers report that the third-party terms make keys per-application, non-transferable and not shareable (so no key in open-source code), forbid caching API data, and bar products that "compete directly or indirectly" with CurseForge. Since July 2026, CDN downloads also need the key.
+- **What a CurseForge source needs:** the owner's own approved key and a reading of the current terms. Keys come from the CurseForge for Studios console, after an application. The source would also have to honor `allowModDistribution` / missing download URLs through the user-assisted flow.
+- **Already in place:** the M7 groundwork CurseForge would reuse (whole-archive installs, game settings as source context, manual-file import).
 
 ### 5.5 GitHub Releases
 

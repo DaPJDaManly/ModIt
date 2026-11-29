@@ -1,0 +1,383 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using ModIt.Plugins.Protocol;
+using ModIt.Plugins.Sdk;
+
+namespace ModIt.Source.Modrinth;
+
+/// <summary>
+/// Modrinth via its public v2 API (MOD_SOURCE_INTEGRATION_SPEC.md). Results are filtered to the game's settings
+/// ("loader", "gameVersion") passed as context. The host sends ModIt's own User-Agent, as Modrinth asks, and
+/// limits network access to api.modrinth.com and cdn.modrinth.com. Packages are identified by their slug.
+/// </summary>
+public sealed partial class ModrinthSource : SourcePlugin
+{
+    public const string Api = "https://api.modrinth.com/v2";
+    public const string GameKey = "modit.game.minecraft:instance";
+    private static readonly TimeSpan CacheAge = TimeSpan.FromMinutes(5);
+
+    private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions PackJson = new() { PropertyNameCaseInsensitive = true }; // .mrpack uses camelCase
+    private readonly Dictionary<string, (DateTimeOffset At, string Body)> _cache = [];
+
+    public override Task<SourceDescribeResult> DescribeAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(new SourceDescribeResult("Modrinth", [new SourceGameDto(GameKey, null)], "https://modrinth.com/legal/terms")
+        {
+            ProfileImport = new ProfileImportDto("Modrinth modpack (.mrpack)", ["*.mrpack"]),
+        });
+
+    public override async Task<SourceSearchResult> SearchAsync(SourceSearchParams request, CancellationToken cancellationToken)
+    {
+        Require(request.GameKey);
+        var facets = new List<string[]> { new[] { "project_type:mod" } };
+        var (loaders, gameVersion) = Filters(request.Context);
+        if (loaders.Count > 0)
+        {
+            facets.Add(loaders.Select(l => "categories:" + l).ToArray());
+        }
+
+        if (gameVersion is not null)
+        {
+            facets.Add(["versions:" + gameVersion]);
+        }
+
+        var url = $"{Api}/search?query={Uri.EscapeDataString(request.Query)}&limit={Math.Clamp(request.Limit, 1, 100)}&index=relevance&facets={Uri.EscapeDataString(JsonSerializer.Serialize(facets))}";
+        var result = await GetAsync<SearchResponse>(url, cancellationToken);
+        var hits = result.Hits ?? [];
+
+        // The hit's "latest_version" ignores filters; show the newest compatible version number when we can get it cheaply.
+        var latestIds = hits.Select(h => h.LatestVersion).Where(v => v is not null).Distinct().ToList();
+        var numbers = latestIds.Count == 0 ? [] : (await GetAsync<List<MrVersion>>($"{Api}/versions?ids={Uri.EscapeDataString(JsonSerializer.Serialize(latestIds))}", cancellationToken))
+            .ToDictionary(v => v.Id, v => v.VersionNumber);
+
+        return new SourceSearchResult(hits.Select(h => new SourcePackageDto
+        {
+            PackageId = h.Slug ?? h.ProjectId,
+            Name = h.Title ?? h.Slug ?? h.ProjectId,
+            Owner = h.Author ?? "",
+            Summary = h.Description,
+            LatestVersion = h.LatestVersion is not null && numbers.TryGetValue(h.LatestVersion, out var n) ? n : "",
+            Downloads = h.Downloads,
+            Categories = h.Categories ?? [],
+            WebsiteUrl = $"https://modrinth.com/mod/{h.Slug ?? h.ProjectId}",
+        }).ToList());
+    }
+
+    public override async Task<SourceReleaseDto> ResolveAsync(SourceResolveParams request, CancellationToken cancellationToken)
+    {
+        Require(request.GameKey);
+        var version = await FindVersionAsync(request.PackageId, request.Version, request.Context, cancellationToken);
+
+        // Required dependencies, named by slug. Some name only a version; look up its project.
+        var required = version.Dependencies.Where(d => d.DependencyType == "required").ToList();
+        var pinned = required.Where(d => d.VersionId is not null).Select(d => d.VersionId!).Distinct().ToList();
+        var pinnedVersions = pinned.Count == 0 ? [] : await GetAsync<List<MrVersion>>($"{Api}/versions?ids={Uri.EscapeDataString(JsonSerializer.Serialize(pinned))}", cancellationToken);
+        var projectIds = required.Select(d => d.ProjectId ?? pinnedVersions.FirstOrDefault(v => v.Id == d.VersionId)?.ProjectId)
+            .Where(p => p is not null).Append(version.ProjectId).Distinct().ToList();
+        var slugs = (await GetAsync<List<MrProject>>($"{Api}/projects?ids={Uri.EscapeDataString(JsonSerializer.Serialize(projectIds))}", cancellationToken))
+            .ToDictionary(p => p.Id, p => p.Slug ?? p.Id);
+
+        var deps = new List<DependencyDto>();
+        foreach (var d in required)
+        {
+            var projectId = d.ProjectId ?? pinnedVersions.FirstOrDefault(v => v.Id == d.VersionId)?.ProjectId;
+            if (projectId is null || projectId == version.ProjectId)
+            {
+                continue;
+            }
+
+            // A pinned build names an exact version; otherwise any version compatible with the instance will do.
+            var pinnedNumber = pinnedVersions.FirstOrDefault(v => v.Id == d.VersionId)?.VersionNumber;
+            deps.Add(new DependencyDto(slugs.GetValueOrDefault(projectId, projectId), pinnedNumber ?? ""));
+        }
+
+        return new SourceReleaseDto(slugs.GetValueOrDefault(version.ProjectId, request.PackageId), version.VersionNumber, deps, Primary(version)?.Size);
+    }
+
+    public override async Task<DownloadTicket> DownloadAsync(SourceDownloadParams request, CancellationToken cancellationToken)
+    {
+        Require(request.GameKey);
+        var version = await FindVersionAsync(request.PackageId, request.Version, request.Context, cancellationToken);
+        var file = Primary(version) ?? throw new RpcErrorException(RpcErrorCodes.ApplicationError, $"Modrinth lists no file for {request.PackageId} {request.Version}.");
+        if (!Uri.TryCreate(file.Url, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new RpcErrorException(RpcErrorCodes.ApplicationError, $"Modrinth listed no valid download for {request.PackageId} {request.Version}.");
+        }
+
+        return new DownloadTicket(url.AbsoluteUri, file.Filename ?? $"{request.PackageId}-{request.Version}.jar", file.Size)
+        {
+            Sha512 = file.Hashes?.GetValueOrDefault("sha512"),
+        };
+    }
+
+    /// <summary>Reads modrinth.index.json from an extracted .mrpack (Modrinth's modpack format, version 1).</summary>
+    public override async Task<SourceReadProfileResult> ReadProfileAsync(SourceReadProfileParams request, CancellationToken cancellationToken)
+    {
+        var entries = await Host.ListAsync(request.Handle, "", cancellationToken);
+        if (!entries.Contains("modrinth.index.json", StringComparer.OrdinalIgnoreCase))
+        {
+            throw new RpcErrorException(RpcErrorCodes.InvalidParams, "Not a Modrinth modpack (no modrinth.index.json).");
+        }
+
+        var text = await Host.ReadTextAsync(request.Handle, "modrinth.index.json", 8 * 1024 * 1024, cancellationToken);
+        var overrides = entries.Any(e => e.Equals("overrides", StringComparison.OrdinalIgnoreCase) || e.Equals("client-overrides", StringComparison.OrdinalIgnoreCase));
+        return ParseIndex(text.Text, overrides);
+    }
+
+    public static SourceReadProfileResult ParseIndex(string json, bool hasOverrides)
+    {
+        var index = JsonSerializer.Deserialize<MrPackIndex>(json, PackJson) ?? throw new RpcErrorException(RpcErrorCodes.InvalidParams, "The modpack index is empty.");
+        if (index.FormatVersion != 1 || index.Game != "minecraft")
+        {
+            throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"Unsupported modpack (format {index.FormatVersion}, game '{index.Game}').");
+        }
+
+        var mods = new List<ForeignModDto>();
+        var notes = new List<string>();
+        if (index.Dependencies is { Count: > 0 } deps)
+        {
+            notes.Add("The pack is made for " + string.Join(", ", deps.Select(d => $"{d.Key} {d.Value}")) + ". Check that this instance's settings match.");
+        }
+
+        foreach (var file in index.Files ?? [])
+        {
+            if (file.Env?.GetValueOrDefault("client") == "unsupported")
+            {
+                continue; // server-only file
+            }
+
+            var match = file.Downloads?.Select(d => CdnPattern().Match(d)).FirstOrDefault(m => m.Success);
+            if (match is null)
+            {
+                notes.Add($"{file.Path} is hosted outside Modrinth, so ModIt can't download it; add it yourself if you need it.");
+                continue;
+            }
+
+            mods.Add(new ForeignModDto(match.Groups["project"].Value, match.Groups["version"].Value, true));
+        }
+
+        if (hasOverrides)
+        {
+            notes.Add("The pack's overrides (configuration files and other extras) were not imported; that isn't supported yet.");
+        }
+
+        return new SourceReadProfileResult(index.Name, mods, "Modrinth modpack (.mrpack)") { Notes = notes };
+    }
+
+    [GeneratedRegex(@"^https://cdn\.modrinth\.com/data/(?<project>[A-Za-z0-9]{8})/versions/(?<version>[A-Za-z0-9]{8})/[^/]+$")]
+    private static partial Regex CdnPattern();
+
+    /// <summary>
+    /// A version of a project: the given version number or id among builds for this instance's loader and game version,
+    /// else among all builds (a modpack may pin a specific build), else by id. With no version: the newest compatible
+    /// release (or newest compatible pre-release when there is no release).
+    /// </summary>
+    private async Task<MrVersion> FindVersionAsync(string project, string? version, IReadOnlyDictionary<string, string>? context, CancellationToken cancellationToken)
+    {
+        var (loaders, gameVersion) = Filters(context);
+        var query = new List<string>();
+        if (loaders.Count > 0)
+        {
+            query.Add("loaders=" + Uri.EscapeDataString(JsonSerializer.Serialize(loaders)));
+        }
+
+        if (gameVersion is not null)
+        {
+            query.Add("game_versions=" + Uri.EscapeDataString(JsonSerializer.Serialize(new[] { gameVersion })));
+        }
+
+        var baseUrl = $"{Api}/project/{Uri.EscapeDataString(project)}/version";
+        var compatible = await GetAsync<List<MrVersion>>(query.Count == 0 ? baseUrl : baseUrl + "?" + string.Join('&', query), cancellationToken, notFound: $"'{project}' was not found on Modrinth.");
+        if (version is null)
+        {
+            return compatible.FirstOrDefault(v => v.VersionType == "release") ?? compatible.FirstOrDefault()
+                ?? throw new RpcErrorException(RpcErrorCodes.ApplicationError,
+                    $"{project} has no version on Modrinth for {DescribeFilter(loaders, gameVersion)}.", "MIT-SOURCE-NOT-FOUND");
+        }
+
+        bool Matches(MrVersion v) => v.Id == version || v.VersionNumber == version;
+        if (compatible.FirstOrDefault(Matches) is { } exact)
+        {
+            return exact;
+        }
+
+        if (query.Count > 0 && (await GetAsync<List<MrVersion>>(baseUrl, cancellationToken)).FirstOrDefault(Matches) is { } any)
+        {
+            return any;
+        }
+
+        if (IdPattern().IsMatch(version))
+        {
+            var byId = await GetAsync<MrVersion>($"{Api}/version/{version}", cancellationToken, notFound: $"{project} has no version {version} on Modrinth.");
+            return byId;
+        }
+
+        throw new RpcErrorException(RpcErrorCodes.ApplicationError, $"{project} has no version {version} on Modrinth.", "MIT-SOURCE-NOT-FOUND");
+    }
+
+    [GeneratedRegex("^[A-Za-z0-9]{8}$")]
+    private static partial Regex IdPattern();
+
+    private static string DescribeFilter(List<string> loaders, string? gameVersion) =>
+        string.Join(" ", new[] { loaders.FirstOrDefault(), gameVersion }.Where(s => s is not null)) is { Length: > 0 } s ? s : "this game";
+
+    /// <summary>Quilt instances also accept Fabric mods.</summary>
+    private static (List<string> Loaders, string? GameVersion) Filters(IReadOnlyDictionary<string, string>? context)
+    {
+        var loader = context?.GetValueOrDefault("loader");
+        var loaders = loader switch
+        {
+            null or "" => new List<string>(),
+            "quilt" => ["quilt", "fabric"],
+            _ => [loader],
+        };
+        var gameVersion = context?.GetValueOrDefault("gameVersion") is { Length: > 0 } g ? g : null;
+        return (loaders, gameVersion);
+    }
+
+    private static MrFile? Primary(MrVersion v) => v.Files?.FirstOrDefault(f => f.Primary) ?? v.Files?.FirstOrDefault();
+
+    private static void Require(string gameKey)
+    {
+        if (gameKey != GameKey)
+        {
+            throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"Modrinth isn't set up for '{gameKey}'.", ErrorCodes.NotSupported);
+        }
+    }
+
+    private async Task<T> GetAsync<T>(string url, CancellationToken cancellationToken, string? notFound = null)
+    {
+        string body;
+        if (_cache.TryGetValue(url, out var cached) && DateTimeOffset.UtcNow - cached.At < CacheAge)
+        {
+            body = cached.Body;
+        }
+        else
+        {
+            var result = await Host.NetFetchAsync(url, null, 4 * 1024 * 1024, cancellationToken);
+            if (result.Status == 404)
+            {
+                throw new RpcErrorException(RpcErrorCodes.ApplicationError, notFound ?? "Not found on Modrinth.", "MIT-SOURCE-NOT-FOUND");
+            }
+
+            if (result.Status == 429)
+            {
+                throw new RpcErrorException(RpcErrorCodes.ApplicationError, "Modrinth is rate-limiting requests; try again in a minute.", "MIT-SOURCE-RATE-LIMITED");
+            }
+
+            if (result.Status is < 200 or > 299 || result.Text is null)
+            {
+                throw new RpcErrorException(RpcErrorCodes.ApplicationError, $"Modrinth answered {result.Status}.", "MIT-NET-ERROR");
+            }
+
+            body = result.Text;
+            if (_cache.Count > 500)
+            {
+                _cache.Clear();
+            }
+
+            _cache[url] = (DateTimeOffset.UtcNow, body);
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(body, Json) ?? throw new JsonException("empty");
+        }
+        catch (JsonException)
+        {
+            throw new RpcErrorException(RpcErrorCodes.ApplicationError, "Unexpected response from Modrinth.", "MIT-NET-ERROR");
+        }
+    }
+}
+
+internal sealed class SearchResponse
+{
+    public List<MrHit>? Hits { get; set; }
+}
+
+internal sealed class MrHit
+{
+    public string ProjectId { get; set; } = "";
+
+    public string? Slug { get; set; }
+
+    public string? Title { get; set; }
+
+    public string? Description { get; set; }
+
+    public string? Author { get; set; }
+
+    public long Downloads { get; set; }
+
+    public List<string>? Categories { get; set; }
+
+    public string? LatestVersion { get; set; }
+}
+
+internal sealed class MrProject
+{
+    public string Id { get; set; } = "";
+
+    public string? Slug { get; set; }
+}
+
+internal sealed class MrVersion
+{
+    public string Id { get; set; } = "";
+
+    public string ProjectId { get; set; } = "";
+
+    public string VersionNumber { get; set; } = "";
+
+    public string? VersionType { get; set; }
+
+    public List<MrDependency> Dependencies { get; set; } = [];
+
+    public List<MrFile>? Files { get; set; }
+}
+
+internal sealed class MrDependency
+{
+    public string? VersionId { get; set; }
+
+    public string? ProjectId { get; set; }
+
+    public string? DependencyType { get; set; }
+}
+
+internal sealed class MrFile
+{
+    public Dictionary<string, string>? Hashes { get; set; }
+
+    public string? Url { get; set; }
+
+    public string? Filename { get; set; }
+
+    public bool Primary { get; set; }
+
+    public long Size { get; set; }
+}
+
+internal sealed class MrPackIndex
+{
+    public int FormatVersion { get; set; }
+
+    public string? Game { get; set; }
+
+    public string? Name { get; set; }
+
+    public List<MrPackFile>? Files { get; set; }
+
+    public Dictionary<string, string>? Dependencies { get; set; }
+}
+
+internal sealed class MrPackFile
+{
+    public string Path { get; set; } = "";
+
+    public Dictionary<string, string>? Env { get; set; }
+
+    public List<string>? Downloads { get; set; }
+
+    public long FileSize { get; set; }
+}

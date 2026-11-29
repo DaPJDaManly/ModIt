@@ -38,13 +38,13 @@ public interface IModSources
 {
     IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey);
 
-    IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken);
+    IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null);
 
     /// <summary>Resolves a package to a release (the given version, or the latest when null).</summary>
-    PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken);
+    PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null);
 
     /// <summary>Downloads a release into <paramref name="targetDirectory"/> and returns the file path.</summary>
-    string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken);
+    string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null);
 
     /// <summary>Reads another mod manager's profile from the files in <paramref name="folder"/> (copied there by the core).</summary>
     ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken);
@@ -52,7 +52,11 @@ public interface IModSources
 
 public sealed record ForeignMod(string PackageId, string Version, bool Enabled);
 
-public sealed record ForeignProfile(string? Name, string Format, IReadOnlyList<ForeignMod> Mods);
+public sealed record ForeignProfile(string? Name, string Format, IReadOnlyList<ForeignMod> Mods)
+{
+    /// <summary>What the source couldn't import or wants the user to know.</summary>
+    public IReadOnlyList<string> Notes { get; init; } = [];
+}
 
 public sealed class NoModSources : IModSources
 {
@@ -60,12 +64,12 @@ public sealed class NoModSources : IModSources
 
     public IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey) => [];
 
-    public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken) => [];
+    public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) => [];
 
-    public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken) =>
+    public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
         throw new ModItException($"The mod source '{sourcePluginId}' is not available.");
 
-    public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken) =>
+    public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
         throw new ModItException($"The mod source '{sourcePluginId}' is not available.");
 
     public ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken) =>

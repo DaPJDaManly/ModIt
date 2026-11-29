@@ -173,6 +173,57 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     public bool CanPlay => LaunchUri is not null;
 
+    // ------------------------------------------------------------------ settings (declared by the game plugin)
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSettings))]
+    public partial string? SettingsSummary { get; set; }
+
+    public bool HasSettings => SettingsSummary is not null;
+
+    private GameTypeDescriptor? GameType()
+    {
+        var game = Services.Core.ResolveGame(_gameId);
+        var gameType = GameDefinition.FromJson(game.DefinitionJson).GameType;
+        return Services.Core.Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == gameType);
+    }
+
+    private void RefreshSettings()
+    {
+        var type = GameType();
+        var values = Services.Core.SettingsOf(_gameId);
+        SettingsSummary = type is { Settings.Count: > 0 }
+            ? string.Join(" · ", type.Settings.Select(s => $"{s.Label}: {values.GetValueOrDefault(s.Key, "not set")}"))
+            : null;
+    }
+
+    [RelayCommand]
+    private async Task ChangeSettings()
+    {
+        if (GameType() is not { } type)
+        {
+            return;
+        }
+
+        var settings = await GamesViewModel.AskSettingsAsync(Services, type, Services.Core.SettingsOf(_gameId));
+        if (settings is null)
+        {
+            return;
+        }
+
+        var outcome = await Services.Jobs.Run("Change game settings", (core, _, _) =>
+        {
+            core.UpdateGameSettings(_gameId, settings);
+            return true;
+        });
+        if (outcome.Succeeded)
+        {
+            RefreshSettings();
+            BrowseResults.Clear();
+            Services.Notifications.Show(NotificationLevel.Success, "Settings saved", "New searches and installs use the new settings. Mods you already have aren't changed.");
+        }
+    }
+
     [RelayCommand]
     private async Task Play()
     {
@@ -237,7 +288,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         {
             var (packages, installed) = await Task.Run(() =>
             {
-                var found = Services.Core.Sources.Search(source.PluginId, gameKey, query, 100, CancellationToken.None);
+                var found = Services.Core.Sources.Search(source.PluginId, gameKey, query, 100, CancellationToken.None, Services.Core.SettingsOf(_gameId));
                 var game = Services.Core.ResolveGame(_gameId);
                 var names = Services.Core.Library.ListMods(game.Id).Select(m => m.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 return (found, names);
@@ -385,6 +436,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         };
         DeployedProfileName = data.deployedName;
         LaunchUri = Services.Core.LaunchUriFor(_gameId);
+        RefreshSettings();
 
         // Sections contributed by available mod sources.
         _source = Services.Core.GameKey(_gameId) is { } key ? Services.Core.Sources.SourcesFor(key).FirstOrDefault() : null;

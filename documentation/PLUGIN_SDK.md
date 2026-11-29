@@ -20,6 +20,14 @@
 >
 > **Added in Milestone 6:** the optional `game/generateFiles` (set `generatesFiles` in the game type), with merged **view handles** for each deploy root (`view:` handles need `fs.game.read`), and `host/fs.readBytes` (≤ 1 MiB) and `host/fs.readBytesMany` (the same range from ≤ 500 files, ≤ 64 KiB each, missing files as `null`). All host calls count against a 200 requests/second limit, so batch reads. `plugins/games/ModIt.Game.SkyrimSE` is the reference.
 >
+> **Added in Milestone 7:**
+> - **Game settings:** `settings` in a game type (`{key, label, options, default, description}`). They are passed as `settings` in `game/planInstall` and as `context` in `source/search`, `source/resolve` and `source/download`.
+> - **Whole-archive installs:** `keepArchive {root, path}` in `game/planInstall` results deploys the archive file itself.
+> - **Download integrity:** `sha512` on download tickets is verified by the host.
+> - **Unpinned dependencies:** `""` as a dependency version means any compatible version.
+> - **Import notes:** `notes` in `source/readProfile` results.
+> - **Reference plugins:** `plugins/games/ModIt.Game.Minecraft` and `plugins/sources/ModIt.Source.Modrinth`.
+>
 > **Not implemented yet:** UI contribution, intents, secrets, processes, signing and the registry. The C# SDK is `src/ModIt.Plugins.Sdk`. Reference plugins are `plugins/games/ModIt.Game.Generic`, `plugins/games/ModIt.Game.Repo` and `plugins/sources/ModIt.Source.Thunderstore`.
 
 ## 1. Plugin model

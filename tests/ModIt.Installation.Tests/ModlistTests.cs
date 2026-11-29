@@ -201,16 +201,16 @@ public sealed class ModlistTests : IDisposable
 
         public IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey) => [new ModSourceInfo(Id, "Shared", gameKey)];
 
-        public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken) => [];
+        public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) => [];
 
-        public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken) => packageId switch
+        public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) => packageId switch
         {
             "Team-Cool" => new PackageRelease("Team-Cool", "1.0.0", [new PackageDependency("Team-Lib", "2.0.0")], null),
             "Team-Lib" => new PackageRelease("Team-Lib", "2.0.0", [], null),
             _ => throw new ModItException($"'{packageId}' not found"),
         };
 
-        public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken)
+        public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
         {
             Downloads++;
             var path = Path.Combine(targetDirectory, $"{release.PackageId}-{release.Version}.zip");

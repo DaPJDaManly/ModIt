@@ -90,6 +90,19 @@ public sealed class ContentStore(ModItPaths paths)
         {
             var extracted = SafeArchiveExtractor.Extract(archivePath, raw, limits, cancellationToken);
             var plan = planFor(raw, extracted.Files.Select(f => f.RelativePath).ToList());
+            if (plan.KeepArchive is { } keep)
+            {
+                // Extracted only so the plan could look inside; the archive itself is what gets deployed.
+                var target = ArchivePathValidator.Normalize(keep.Path);
+                var to = Path.Combine(output, keep.Root, ModItPaths.ToOs(target));
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.Copy(archivePath, to);
+                File.SetAttributes(to, FileAttributes.Normal);
+                var row = new StagingFileRow(0, keep.Root, PathKeys.For(target), target, new FileInfo(to).Length, Hashing.Xxh128File(to));
+                Directory.Move(output, Paths.StagingPath(uid));
+                return (new StagedContent(uid, [row], []), plan);
+            }
+
             var result = plan.Apply(extracted.Files.Select(f => f.RelativePath));
             if (result.Mappings.Count == 0)
             {

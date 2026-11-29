@@ -23,9 +23,15 @@ public sealed record GameTypeDescriptor(
     /// <summary>The integration writes files at deploy time (e.g. a plugin load-order file).</summary>
     public bool GeneratesFiles { get; init; }
 
+    /// <summary>Settings the user picks when adding the game (e.g. mod loader, game version).</summary>
+    public IReadOnlyList<GameSetting> Settings { get; init; } = [];
+
     /// <summary>Key identifying this game type across plugins ("pluginId:gameType").</summary>
     public string Key => $"{PluginId}:{GameType}";
 }
+
+/// <summary>A per-game setting: free text when <see cref="Options"/> is empty, otherwise one of them.</summary>
+public sealed record GameSetting(string Key, string Label, IReadOnlyList<string> Options, string? Default, string? Description);
 
 /// <summary>A file the profile deploys: where it goes, where its staged copy is, and which mod provides it.</summary>
 public sealed record GenerationFile(string RootId, string RelPath, string StagedPath, string ModName);
@@ -62,7 +68,8 @@ public interface IGameIntegrations
     /// (through the integration's own brokered access) only for the duration of the call.
     /// <paramref name="packageHint"/> identifies the package when it came from a mod source (e.g. "Owner-Name-1.0.0").
     /// </summary>
-    InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint, CancellationToken cancellationToken);
+    InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint,
+        IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken);
 
     /// <summary>Files the integration wants written at deploy time, with diagnostics. Null when it has none.</summary>
     GeneratedFiles? GenerateFiles(string pluginId, string gameType, GenerationContext context, CancellationToken cancellationToken) => null;
@@ -76,6 +83,7 @@ public sealed class NoGameIntegrations : IGameIntegrations
 
     public bool IsAvailable(string pluginId) => false;
 
-    public InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint, CancellationToken cancellationToken) =>
+    public InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint,
+        IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) =>
         throw new ModItException($"The game integration '{pluginId}' is not available.");
 }

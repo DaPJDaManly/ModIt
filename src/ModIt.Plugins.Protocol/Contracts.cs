@@ -84,7 +84,19 @@ public sealed record GameTypeInfo
 
     /// <summary>The plugin implements game/generateFiles (e.g. a plugin load-order file written at deploy time).</summary>
     public bool GeneratesFiles { get; init; }
+
+    /// <summary>
+    /// Per-game settings the user chooses when adding the game (e.g. a mod loader and game version). They are passed to
+    /// game/planInstall and, as context, to mod sources so they can filter to compatible releases.
+    /// </summary>
+    public IReadOnlyList<GameSettingDto> Settings { get; init; } = [];
 }
+
+/// <summary>A setting: free text when Options is empty, otherwise one of Options.</summary>
+public sealed record GameSettingDto(string Key, string Label, IReadOnlyList<string> Options, string? Default = null, string? Description = null);
+
+/// <summary>Deploy the whole archive file (not extracted) at Path under Root, e.g. a .jar the game loads directly.</summary>
+public sealed record WholeArchiveDto(string Root, string Path);
 
 /// <summary>A deploy root as it will look after deployment: game files on disk, plus staged mods, minus mods being removed.</summary>
 public sealed record RootViewDto(string RootId, string Handle);
@@ -148,6 +160,9 @@ public sealed record PlanInstallParams
 
     /// <summary>Package identity when the archive came from a mod source (e.g. "Owner-Name-1.0.0").</summary>
     public string? PackageHint { get; init; }
+
+    /// <summary>The game's settings (see GameTypeInfo.Settings).</summary>
+    public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
 }
 
 public sealed record MappingRuleDto(string From, string Root, string To);
@@ -163,6 +178,9 @@ public sealed record PlanInstallResult
     public string? Version { get; init; }
 
     public IReadOnlyList<string> Notes { get; init; } = [];
+
+    /// <summary>When set, Rules are ignored and the archive file itself is deployed here.</summary>
+    public WholeArchiveDto? KeepArchive { get; init; }
 }
 
 // ---------------------------------------------------------------- source contract (MOD_SOURCE_INTEGRATION_SPEC.md §3)
@@ -178,7 +196,11 @@ public sealed record SourceDescribeResult(string DisplayName, IReadOnlyList<Sour
 
 public sealed record ProfileImportDto(string Label, IReadOnlyList<string> FilePatterns);
 
-public sealed record SourceSearchParams(string GameKey, string Query, int Limit = 50);
+/// <summary>Context: the game's settings (e.g. loader, gameVersion), so sources can filter to compatible releases.</summary>
+public sealed record SourceSearchParams(string GameKey, string Query, int Limit = 50)
+{
+    public IReadOnlyDictionary<string, string>? Context { get; init; }
+}
 
 public sealed record SourcePackageDto
 {
@@ -205,26 +227,41 @@ public sealed record SourcePackageDto
 
 public sealed record SourceSearchResult(IReadOnlyList<SourcePackageDto> Packages);
 
-public sealed record SourceResolveParams(string GameKey, string PackageId, string? Version);
+public sealed record SourceResolveParams(string GameKey, string PackageId, string? Version)
+{
+    public IReadOnlyDictionary<string, string>? Context { get; init; }
+}
 
+/// <summary>Version is the pinned/minimum version, or "" when any compatible version will do.</summary>
 public sealed record DependencyDto(string PackageId, string Version);
 
 public sealed record SourceReleaseDto(string PackageId, string Version, IReadOnlyList<DependencyDto> Dependencies, long? FileSize);
 
-public sealed record SourceDownloadParams(string GameKey, string PackageId, string Version);
+public sealed record SourceDownloadParams(string GameKey, string PackageId, string Version)
+{
+    public IReadOnlyDictionary<string, string>? Context { get; init; }
+}
 
 /// <summary>
 /// Where the host may download a release from. The host performs the download itself, only from hosts in the
 /// plugin's declared net.http scope, and checks the size.
 /// </summary>
-public sealed record DownloadTicket(string Url, string FileName, long? ExpectedSize);
+public sealed record DownloadTicket(string Url, string FileName, long? ExpectedSize)
+{
+    /// <summary>When the source publishes a SHA-512 (hex), the host verifies the downloaded file against it.</summary>
+    public string? Sha512 { get; init; }
+}
 
 /// <summary>Reads another mod manager's profile export, made available through a read-only handle.</summary>
 public sealed record SourceReadProfileParams(string GameKey, string Handle);
 
 public sealed record ForeignModDto(string PackageId, string Version, bool Enabled);
 
-public sealed record SourceReadProfileResult(string? ProfileName, IReadOnlyList<ForeignModDto> Mods, string Format);
+public sealed record SourceReadProfileResult(string? ProfileName, IReadOnlyList<ForeignModDto> Mods, string Format)
+{
+    /// <summary>What couldn't be imported or needs attention (shown to the user).</summary>
+    public IReadOnlyList<string> Notes { get; init; } = [];
+}
 
 // ---------------------------------------------------------------- host API
 

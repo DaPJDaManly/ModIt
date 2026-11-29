@@ -4,9 +4,11 @@
     <Project Path="plugins/games/ModIt.Game.Generic/ModIt.Game.Generic.csproj" />
     <Project Path="plugins/games/ModIt.Game.Repo/ModIt.Game.Repo.csproj" />
     <Project Path="plugins/games/ModIt.Game.SkyrimSE/ModIt.Game.SkyrimSE.csproj" />
+    <Project Path="plugins/games/ModIt.Game.Minecraft/ModIt.Game.Minecraft.csproj" />
   </Folder>
   <Folder Name="/plugins/sources/">
     <Project Path="plugins/sources/ModIt.Source.Thunderstore/ModIt.Source.Thunderstore.csproj" />
+    <Project Path="plugins/sources/ModIt.Source.Modrinth/ModIt.Source.Modrinth.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/ModIt.Archives/ModIt.Archives.csproj" />

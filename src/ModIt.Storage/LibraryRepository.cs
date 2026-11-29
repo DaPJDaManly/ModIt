@@ -37,6 +37,12 @@ public sealed class LibraryRepository(SqliteDatabase db)
         return FindGame(c, gameId)!;
     }
 
+    public void UpdateGameDefinition(long gameDbId, string definitionJson)
+    {
+        using var c = Database.Open();
+        c.Execute("UPDATE games SET definition_json = $j WHERE id = $id;", ("$j", definitionJson), ("$id", gameDbId));
+    }
+
     public GameRow? FindGame(string gameId)
     {
         using var c = Database.Open();

@@ -114,7 +114,7 @@ public sealed class ModItApp
         new(new ModItPaths(home), platform, crash ?? NoCrashInjector.Instance, integrations ?? NoGameIntegrations.Instance, services ?? new ModItServices());
 
     /// <summary>Adds a game through an integration's game type and registers its installation folder.</summary>
-    public GameRow AddGame(GameTypeDescriptor type, string displayName, string installationRoot, string gameId)
+    public GameRow AddGame(GameTypeDescriptor type, string displayName, string installationRoot, string gameId, IReadOnlyDictionary<string, string>? settings = null)
     {
         var missing = type.RequiredFiles.Where(f => !File.Exists(Path.Combine(installationRoot, f))).ToList();
         if (missing.Count > 0)
@@ -128,6 +128,7 @@ public sealed class ModItApp
             DefaultInstallPlan = InstallPlan.Everything(type.Roots.Keys.First()),
             GameType = type.GameType,
             LaunchUri = type.LaunchUri,
+            Settings = CheckSettings(type, settings),
         };
         var game = RegisterGame(gameId, displayName, type.PluginId, definition);
         AddInstallation(gameId, installationRoot, type.SteamAppId is null ? null : "steam", type.SteamAppId);
@@ -140,6 +141,56 @@ public sealed class ModItApp
         var game = ResolveGame(gameId);
         var type = GameDefinition.FromJson(game.DefinitionJson).GameType;
         return type is null ? null : $"{game.PluginId}:{type}";
+    }
+
+    /// <summary>The game's settings (e.g. mod loader and game version), passed to its plugin and to mod sources.</summary>
+    public IReadOnlyDictionary<string, string> SettingsOf(string gameId) => GameDefinition.FromJson(ResolveGame(gameId).DefinitionJson).Settings;
+
+    /// <summary>Changes the game's settings. Already-installed mods aren't re-checked; new installs and searches use the new values.</summary>
+    public void UpdateGameSettings(string gameId, IReadOnlyDictionary<string, string> settings)
+    {
+        var game = ResolveGame(gameId);
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        var type = Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType)
+                   ?? throw new ModItException("The game's plugin isn't available, so its settings can't be changed right now.");
+        var updated = new GameDefinition
+        {
+            Roots = definition.Roots,
+            DefaultInstallPlan = definition.DefaultInstallPlan,
+            GameType = definition.GameType,
+            LaunchUri = definition.LaunchUri,
+            Settings = CheckSettings(type, settings),
+        };
+        Library.UpdateGameDefinition(game.Id, updated.ToJson());
+    }
+
+    /// <summary>Only declared settings are kept; choices must be one of the options; missing values take their default.</summary>
+    private static Dictionary<string, string> CheckSettings(GameTypeDescriptor type, IReadOnlyDictionary<string, string>? settings)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var s in type.Settings)
+        {
+            var value = settings is not null && settings.TryGetValue(s.Key, out var v) ? v.Trim() : s.Default;
+            if (string.IsNullOrEmpty(value))
+            {
+                continue;
+            }
+
+            if (value.Length > 60 || (s.Options.Count > 0 && !s.Options.Contains(value, StringComparer.Ordinal)))
+            {
+                throw new ModItException($"'{value}' isn't a valid {s.Label}.");
+            }
+
+            result[s.Key] = value;
+        }
+
+        var unknown = settings?.Keys.Where(k => type.Settings.All(s => s.Key != k)).ToList() ?? [];
+        if (unknown.Count > 0)
+        {
+            throw new ModItException($"Unknown setting(s) for {type.DisplayName}: {string.Join(", ", unknown)}.");
+        }
+
+        return result;
     }
 
     public string? LaunchUriFor(string gameId) => GameDefinition.FromJson(ResolveGame(gameId).DefinitionJson).LaunchUri;
@@ -221,7 +272,7 @@ public sealed class ModItApp
             }
             else if (useIntegration)
             {
-                proposal = Integrations.PlanInstall(game.PluginId, definition.GameType!, root, files, fileName, packageHint, cancellationToken);
+                proposal = Integrations.PlanInstall(game.PluginId, definition.GameType!, root, files, fileName, packageHint, definition.Settings, cancellationToken);
                 chosen = proposal.Plan;
             }
             else
@@ -258,6 +309,7 @@ public sealed class ModItApp
     {
         var game = ResolveGame(gameId);
         var gameKey = GameKey(gameId) ?? throw new ModItException("This game wasn't added through a game plugin, so it has no mod sources.");
+        var context = SettingsOf(gameId);
 
         // 1. Resolve the dependency closure (depth-first, dependencies before dependents).
         var order = new List<(PackageRelease Release, string? InstalledVersion, bool Dependency)>();
@@ -278,9 +330,18 @@ public sealed class ModItApp
 
             cancellationToken.ThrowIfCancellationRequested();
             var installed = InstalledVersions(game.Id, id);
-            var satisfied = isDependency && wantedVersion is not null
-                ? installed.FirstOrDefault(v => LooseVersion.Compare(v, wantedVersion) >= 0)
-                : installed.FirstOrDefault(v => wantedVersion is not null && LooseVersion.Compare(v, wantedVersion) == 0);
+            string? satisfied;
+            if (isDependency && wantedVersion is "")
+            {
+                satisfied = installed.FirstOrDefault(); // "any compatible version": whatever is installed will do
+                wantedVersion = null;
+            }
+            else
+            {
+                satisfied = isDependency && wantedVersion is not null
+                    ? installed.FirstOrDefault(v => LooseVersion.Compare(v, wantedVersion) >= 0)
+                    : installed.FirstOrDefault(v => wantedVersion is not null && LooseVersion.Compare(v, wantedVersion) == 0);
+            }
 
             if (satisfied is not null)
             {
@@ -289,7 +350,20 @@ public sealed class ModItApp
             else
             {
                 progress?.Report(new JobProgress("resolve", order.Count, 0, id));
-                var release = Sources.Resolve(sourcePluginId, gameKey, id, wantedVersion, cancellationToken);
+                var release = Sources.Resolve(sourcePluginId, gameKey, id, wantedVersion, cancellationToken, context);
+                if (!string.Equals(release.PackageId, id, StringComparison.OrdinalIgnoreCase))
+                {
+                    // The source knows the package by another id (e.g. a stable project id vs. its readable name).
+                    done.Add(id);
+                    if (done.Contains(release.PackageId))
+                    {
+                        visiting.Remove(id);
+                        return;
+                    }
+
+                    installed = InstalledVersions(game.Id, release.PackageId);
+                }
+
                 foreach (var dep in release.Dependencies)
                 {
                     Visit(dep.PackageId, dep.Version, isDependency: true);
@@ -301,6 +375,7 @@ public sealed class ModItApp
 
             visiting.Remove(id);
             done.Add(id);
+            done.Add(order[^1].Release.PackageId);
         }
 
         Visit(packageId, version, isDependency: false);
@@ -318,7 +393,7 @@ public sealed class ModItApp
                 progress?.Report(new JobProgress("install", ++i, order.Count, release.PackageId));
                 if (installedVersion is null)
                 {
-                    var file = Sources.Download(sourcePluginId, gameKey, release, downloadDir, null, cancellationToken);
+                    var file = Sources.Download(sourcePluginId, gameKey, release, downloadDir, null, cancellationToken, context);
                     var origin = new ArchiveOrigin(sourcePluginId,
                         JsonSerializer.Serialize(new { package = release.PackageId, version = release.Version }), "direct");
                     InstallMod(gameId, file, release.PackageId, release.Version, null, cancellationToken, $"{release.PackageId}-{release.Version}", origin);

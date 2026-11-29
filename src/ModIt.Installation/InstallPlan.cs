@@ -12,6 +12,9 @@ namespace ModIt.Installation;
 /// </summary>
 public sealed record MappingRule(string From, string Root, string To);
 
+/// <summary>Deploy the whole archive file, unextracted, at <see cref="Path"/> under deploy root <see cref="Root"/>.</summary>
+public sealed record WholeArchiveTarget(string Root, string Path);
+
 public sealed record PlannedMapping(string SourceRelPath, string RootId, string TargetRelPath);
 
 public sealed record InstallPlanResult(IReadOnlyList<PlannedMapping> Mappings, IReadOnlyList<string> Unmapped);
@@ -34,6 +37,13 @@ public sealed partial record InstallPlan
     /// <summary>If every file sits under one top-level folder, strip it (common "ModName/..." packaging).</summary>
     public bool StripSingleTopFolder { get; init; } = true;
 
+    /// <summary>
+    /// When set, the archive is deployed as one file (not extracted) at this location, e.g. a .jar mod or a
+    /// resource-pack zip the game reads directly. Omitted from the canonical JSON when null, so existing plan hashes are unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WholeArchiveTarget? KeepArchive { get; init; }
+
     public static InstallPlan Everything(string rootId) => new() { Rules = [new MappingRule("", rootId, "")] };
 
     public string ToCanonicalJson() => JsonSerializer.Serialize(this, JsonOptions);
@@ -45,7 +55,16 @@ public sealed partial record InstallPlan
 
     public void Validate(IReadOnlyCollection<string> knownRoots)
     {
-        if (Rules.Count == 0)
+        if (KeepArchive is { } keep)
+        {
+            if (!knownRoots.Contains(keep.Root))
+            {
+                throw new InvalidDataException($"Install plan targets unknown root '{keep.Root}'.");
+            }
+
+            ArchivePathValidator.Normalize(keep.Path);
+        }
+        else if (Rules.Count == 0)
         {
             throw new InvalidDataException("An install plan needs at least one mapping rule.");
         }

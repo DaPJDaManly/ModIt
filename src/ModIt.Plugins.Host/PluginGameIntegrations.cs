@@ -38,6 +38,9 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         RequiredFiles = g.RequiredFiles.Where(f => !f.Contains("..", StringComparison.Ordinal) && !Path.IsPathRooted(f)).ToList(),
                         LaunchUri = launch,
                         GeneratesFiles = g.GeneratesFiles,
+                        Settings = g.Settings.Where(s => System.Text.RegularExpressions.Regex.IsMatch(s.Key, "^[A-Za-z][A-Za-z0-9_]{0,31}$")).Take(16)
+                            .Select(s => new GameSetting(s.Key, Clip(s.Label, 60), s.Options.Take(200).Select(o => Clip(o, 60)).ToList(), s.Default is null ? null : Clip(s.Default, 60), s.Description is null ? null : Clip(s.Description, 300)))
+                            .ToList(),
                     });
                 }
             }
@@ -108,12 +111,15 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
         }
     }
 
-    public InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint, CancellationToken cancellationToken)
+    private static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
+
+    public InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint,
+        IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken)
     {
         var handle = manager.Handles.Register(pluginId, extractedRoot);
         try
         {
-            var request = new PlanInstallParams { GameType = gameType, Files = files, ArchiveHandle = handle, ArchiveFileName = archiveFileName, PackageHint = packageHint };
+            var request = new PlanInstallParams { GameType = gameType, Files = files, ArchiveHandle = handle, ArchiveFileName = archiveFileName, PackageHint = packageHint, Settings = settings };
             var node = manager.RequestAsync(pluginId, Methods.GamePlanInstall, request, TimeSpan.FromSeconds(60), cancellationToken)
                 .GetAwaiter().GetResult(); // called on a background job thread, never the UI thread
             var result = node.Deserialize<PlanInstallResult>(JsonRpcConnection.JsonOptions)
@@ -122,6 +128,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
             {
                 Rules = result.Rules.Select(r => new MappingRule(r.From, r.Root, r.To)).ToList(),
                 StripSingleTopFolder = result.StripSingleTopFolder,
+                KeepArchive = result.KeepArchive is { } keep ? new WholeArchiveTarget(keep.Root, keep.Path) : null,
             };
             return new InstallPlanProposal(plan, result.ModName, result.Version, result.Notes);
         }

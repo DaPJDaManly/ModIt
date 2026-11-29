@@ -228,15 +228,15 @@ public sealed class ModlistService(ModItApp app)
                     PackageRelease release;
                     try
                     {
-                        release = app.Sources.Resolve(item.SourcePluginId!, gameKey, package, mod.Version, cancellationToken);
+                        release = app.Sources.Resolve(item.SourcePluginId!, gameKey, package, mod.Version, cancellationToken, app.SettingsOf(gameId));
                     }
                     catch (ModItException) when (!exact)
                     {
-                        release = app.Sources.Resolve(item.SourcePluginId!, gameKey, package, null, cancellationToken);
+                        release = app.Sources.Resolve(item.SourcePluginId!, gameKey, package, null, cancellationToken, app.SettingsOf(gameId));
                         note = $"version {mod.Version} is no longer available; installed {release.Version}";
                     }
 
-                    archivePath = app.Sources.Download(item.SourcePluginId!, gameKey, release, downloadDir, null, cancellationToken);
+                    archivePath = app.Sources.Download(item.SourcePluginId!, gameKey, release, downloadDir, null, cancellationToken, app.SettingsOf(gameId));
                     version = release.Version;
                     if (release.Version == mod.Version && !HashMatches(archivePath, expected))
                     {
@@ -330,13 +330,14 @@ public sealed class ModlistService(ModItApp app)
             progress?.Report(new JobProgress("import", ++n, profile.Mods.Count, mod.PackageId));
             try
             {
-                app.InstallFromSource(gameId, sourcePluginId, mod.PackageId, mod.Version, profileName, null, cancellationToken);
+                var installed = app.InstallFromSource(gameId, sourcePluginId, mod.PackageId, mod.Version, profileName, null, cancellationToken);
+                var top = installed.Steps.LastOrDefault(s => !s.Dependency) ?? installed.Steps[^1]; // the source may name it differently
                 if (!mod.Enabled)
                 {
-                    app.SetModEnabled(gameId, profileName, mod.PackageId, false);
+                    app.SetModEnabled(gameId, profileName, top.PackageId, false);
                 }
 
-                results.Add(new ImportItemResult(mod.PackageId, mod.Version, ImportOutcome.Installed, null));
+                results.Add(new ImportItemResult(top.PackageId, top.Version, ImportOutcome.Installed, null));
             }
             catch (ModItException ex)
             {

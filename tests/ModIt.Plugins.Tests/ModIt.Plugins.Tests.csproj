@@ -22,6 +22,8 @@
     <BundledPlugin Include="..\..\plugins\games\ModIt.Game.Repo\ModIt.Game.Repo.csproj" />
     <BundledPlugin Include="..\..\plugins\games\ModIt.Game.SkyrimSE\ModIt.Game.SkyrimSE.csproj" />
     <BundledPlugin Include="..\..\plugins\sources\ModIt.Source.Thunderstore\ModIt.Source.Thunderstore.csproj" />
+    <BundledPlugin Include="..\..\plugins\games\ModIt.Game.Minecraft\ModIt.Game.Minecraft.csproj" />
+    <BundledPlugin Include="..\..\plugins\sources\ModIt.Source.Modrinth\ModIt.Source.Modrinth.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

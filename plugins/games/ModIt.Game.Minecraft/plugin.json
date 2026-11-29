@@ -1,0 +1,15 @@
+{
+  "id": "modit.game.minecraft",
+  "kind": "game",
+  "name": "Minecraft: Java Edition",
+  "version": "1.0.0",
+  "publisher": { "id": "modit", "name": "ModIt" },
+  "license": "MPL-2.0",
+  "description": "Manages Minecraft: Java Edition instance folders: mods (Fabric, Quilt, NeoForge, Forge), resource packs and shader packs. Use the instance folder as the game directory of an installation in the official launcher.",
+  "api": { "version": "^1.0" },
+  "entry": { "runtime": "dotnet", "path": "ModIt.Game.Minecraft.dll" },
+  "permissions": [
+    { "name": "fs.archive.read", "reason": "Read a mod's metadata (fabric.mod.json, mods.toml) to identify it and check it matches your mod loader" }
+  ],
+  "platforms": [ "windows-x64" ]
+}

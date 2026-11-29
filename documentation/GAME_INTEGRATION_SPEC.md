@@ -172,6 +172,19 @@ Declared in the manifest (`contributes.ui`). The plugin answers `ui/*` data requ
 | UI sections | *Instances* (grid with version and loader badges), and per instance: *Overview*, *Mods*, *Resource packs*, *Shaders*, *Worlds & datapacks*, *Config*, *Java & launch*, *Export*. |
 | Diagnostics | Missing dependencies, wrong loader, mod for the wrong Minecraft version, duplicate mod IDs, client-only mod in a server pack, Java version mismatch, crash-report parsing (`crash-reports/*.txt`). |
 
+**M7 implementation (`plugins/games/ModIt.Game.Minecraft`):**
+- **Instances:** an instance is a folder the user picks, with one root `instance`. Its settings are `loader` (fabric/quilt/neoforge/forge) and `gameVersion`.
+- **What goes where:**
+  - **Mods:** `.jar` files are identified from `fabric.mod.json`, `quilt.mod.json`, `META-INF/neoforge.mods.toml` or `mods.toml` (with a `MANIFEST.MF` version fallback), then deployed **whole** (`keepArchive`) into `mods/`. A mod for a different loader gets a warning note.
+  - **Resource packs:** zips with `pack.mcmeta` and `assets/` go to `resourcepacks/`.
+  - **Shader packs:** zips with `shaders/` go to `shaderpacks/`.
+  - **Data packs:** refused, because they belong to a single world.
+  - **Bundles:** archives of jars or instance folders (mods/, config/, …) are mapped folder by folder.
+- **Not done yet:**
+  - **Loader and Java:** loader installation, Java management, and launcher profile integration. The user points an official-launcher installation's game directory at the instance folder. Writing `launcher_profiles.json` would change a file the launcher owns, so it waits for the owner's decision.
+  - **Diagnostics:** dependency and version checks.
+  - **Export and import:** server packs, `.mrpack` export and CurseForge zips.
+
 ## 6. Adding a new game: checklist
 
 1. Classify the game against the §1 survey. Pick roots, strategies, and load-order needs.

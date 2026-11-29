@@ -159,10 +159,10 @@ public sealed class BrowseAndPlayTests : IDisposable
 
         public IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey) => gameKey == "test.game:tg" ? [new ModSourceInfo("test.source", "Fake Source", gameKey)] : [];
 
-        public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken) =>
+        public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
             Packages.Where(p => query.Length == 0 || p.PackageId.Contains(query, StringComparison.OrdinalIgnoreCase)).OrderByDescending(p => p.Downloads).ToList();
 
-        public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken) =>
+        public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
             packageId == "Test-Main"
                 ? new PackageRelease("Test-Main", "1.0.0", [new PackageDependency("Test-Lib", "2.0.0")], null)
                 : new PackageRelease("Test-Lib", "2.0.0", [], null);
@@ -170,7 +170,7 @@ public sealed class BrowseAndPlayTests : IDisposable
         public ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken) =>
             new("Imported", "test", [new ForeignMod("Test-Main", "1.0.0", true)]);
 
-        public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken)
+        public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
         {
             var path = Path.Combine(targetDirectory, release.PackageId + ".zip");
             using var zip = ZipFile.Open(path, ZipArchiveMode.Create);

@@ -43,21 +43,21 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
     public IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey) =>
         _sources.Where(s => s.GameKey == gameKey && manager.IsUsable(s.PluginId)).ToList();
 
-    public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken)
+    public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
     {
-        var result = Call<SourceSearchResult>(sourcePluginId, Methods.SourceSearch, new SourceSearchParams(gameKey, query, Math.Clamp(limit, 1, 200)), SearchTimeout, cancellationToken);
+        var result = Call<SourceSearchResult>(sourcePluginId, Methods.SourceSearch, new SourceSearchParams(gameKey, query, Math.Clamp(limit, 1, 200)) { Context = context }, SearchTimeout, cancellationToken);
         return result.Packages.Select(p => new SourcePackage(p.PackageId, p.Name, p.Owner, p.Summary, p.LatestVersion, p.Downloads, p.Categories, p.Deprecated, p.Nsfw, p.WebsiteUrl)).ToList();
     }
 
-    public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken)
+    public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
     {
-        var r = Call<SourceReleaseDto>(sourcePluginId, Methods.SourceResolve, new SourceResolveParams(gameKey, packageId, version), SearchTimeout, cancellationToken);
+        var r = Call<SourceReleaseDto>(sourcePluginId, Methods.SourceResolve, new SourceResolveParams(gameKey, packageId, version) { Context = context }, SearchTimeout, cancellationToken);
         return new PackageRelease(r.PackageId, r.Version, r.Dependencies.Select(d => new PackageDependency(d.PackageId, d.Version)).ToList(), r.FileSize);
     }
 
-    public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken)
+    public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
     {
-        var ticket = Call<DownloadTicket>(sourcePluginId, Methods.SourceDownload, new SourceDownloadParams(gameKey, release.PackageId, release.Version), TimeSpan.FromSeconds(30), cancellationToken);
+        var ticket = Call<DownloadTicket>(sourcePluginId, Methods.SourceDownload, new SourceDownloadParams(gameKey, release.PackageId, release.Version) { Context = context }, TimeSpan.FromSeconds(30), cancellationToken);
         var scope = manager.NetScope(sourcePluginId);
         if (scope.Count == 0)
         {
@@ -65,7 +65,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
         }
 
         // The host performs the download; the plugin only says from where. File name is ours, not the plugin's.
-        var safeName = string.Concat(Path.GetFileName(ticket.FileName).Select(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_'));
+        var safeName = string.Concat(Path.GetFileName(ticket.FileName).Select(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or '+' ? c : '_'));
         var path = Path.Combine(targetDirectory, string.IsNullOrEmpty(safeName) ? "download.zip" : safeName);
         var limit = Math.Min(manager.Options.MaxDownloadBytes, (ticket.ExpectedSize ?? release.FileSize ?? manager.Options.MaxDownloadBytes) * 2 + 1024 * 1024);
         try
@@ -78,6 +78,18 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
             {
                 File.Delete(path);
                 throw new ModItException($"Download of {release.PackageId} {release.Version} was {bytes:N0} bytes, expected {expected:N0}. Discarded.");
+            }
+
+            if (ticket.Sha512 is { Length: 128 } sha512)
+            {
+                using var stream = File.OpenRead(path);
+                var actual = Convert.ToHexStringLower(System.Security.Cryptography.SHA512.HashData(stream));
+                stream.Dispose();
+                if (!string.Equals(actual, sha512, StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Delete(path);
+                    throw new ModItException($"Download of {release.PackageId} {release.Version} doesn't match the SHA-512 the source published. Discarded.");
+                }
             }
 
             manager.Audit.Record(sourcePluginId, "download", "allowed", $"{release.PackageId} {release.Version} ({bytes:N0} bytes)");
@@ -100,7 +112,10 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
         try
         {
             var r = Call<SourceReadProfileResult>(sourcePluginId, Methods.SourceReadProfile, new SourceReadProfileParams(gameKey, handle), TimeSpan.FromSeconds(30), cancellationToken);
-            return new ForeignProfile(r.ProfileName, r.Format, r.Mods.Select(m => new ForeignMod(m.PackageId, m.Version, m.Enabled)).ToList());
+            return new ForeignProfile(r.ProfileName, r.Format, r.Mods.Select(m => new ForeignMod(m.PackageId, m.Version, m.Enabled)).ToList())
+            {
+                Notes = r.Notes.Take(200).Select(n => n.Length > 300 ? n[..300] : n).ToList(),
+            };
         }
         finally
         {

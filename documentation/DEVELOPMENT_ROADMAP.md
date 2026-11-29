@@ -238,6 +238,25 @@ See the detailed proposal at the end of this document.
 
 **Exit:** create a Fabric instance with 50 Modrinth mods, export it as `.mrpack` and `.mwlist`, and launch it through the official launcher.
 
+### M7 status (2026-11-29): Minecraft instances and Modrinth implemented; loader installation and launch deferred
+
+- **Done and tested:**
+  - **Core: whole-archive installs.** A plan's `keepArchive` deploys the archive file itself (a .jar or pack zip) instead of its contents. It's left out of the canonical plan JSON when unused, so existing plan hashes are unchanged.
+  - **Core: game settings.** Game types declare settings (`GameTypeInfo.settings`); the user picks them when adding the game and can change them on the Overview. They're validated against the declared options and passed to `game/planInstall` and, as `context`, to `source/search|resolve|download`.
+  - **Core: dependency handling.** Unpinned dependencies (`""`) are satisfied by any installed version. A source may name a package differently from the requested id (project id → slug).
+  - **Core: download integrity.** The host verifies a download against the source's published SHA-512, when there is one.
+  - **Core: import notes.** Foreign profiles carry notes about what wasn't imported.
+  - **`modit.game.minecraft`:** instance folders; Fabric/Quilt/NeoForge/Forge jar metadata; loader-mismatch notes; resource and shader packs; data packs refused with an explanation; bundles.
+  - **`modit.source.modrinth`:** filtered search with compatible version numbers; resolve with required dependencies (by slug); downloads from the CDN with SHA-512 checks; `.mrpack` import.
+  - **Desktop:** settings prompts when adding a game, and a **Game settings** card with **Change…** on the Overview. Search uses the game's settings.
+  - **Tests:** 5 end-to-end tests through the real sandboxed plugins against a fake Modrinth (filtering, dependencies, whole-jar hardlink deploy, purge, Quilt→Fabric builds, missing-version message, SHA-512 mismatch rejection, local jars, resource packs, data packs, `.mrpack` import). Also a desktop settings test and an opt-in read-only live Modrinth check, which passed against the real API.
+- **Not done yet (some need the owner's decision):**
+  - **Loader installation and launch:** Fabric/Quilt/NeoForge/Forge installation, Java runtime management, and launching through the official launcher. These need writing to `.minecraft/versions` and `launcher_profiles.json` (files the launcher owns), so they need the owner's go-ahead. For now the user points a launcher installation at the instance folder.
+  - **Export, import and diagnostics:** `.mrpack` export, server packs, applying `.mrpack` overrides, CurseForge zips, and dependency/version diagnostics.
+  - **CurseForge:** deferred by the owner. It needs an approved API key and a terms review (MOD_SOURCE_INTEGRATION_SPEC.md §5.4).
+  - **Modrinth requirements before public release:** a public User-Agent with a project URL or contact, and honoring `X-Ratelimit-*` headers.
+  - **Exit criterion:** the 50-mod launch criterion hasn't been demonstrated on a real launcher. No Minecraft instance on this PC was touched.
+
 ## M8 — Public alpha hardening (≈ 4 weeks)
 
 - Code signing, Velopack (or an equivalent) signed updater, installer.

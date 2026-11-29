@@ -156,12 +156,22 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
             return;
         }
 
+        IReadOnlyDictionary<string, string>? settings = null;
+        if (type is { Settings.Count: > 0 })
+        {
+            settings = await AskSettingsAsync(Services, type, null);
+            if (settings is null)
+            {
+                return;
+            }
+        }
+
         var outcome = await Services.Jobs.Run($"Add {name}", (core, _, _) =>
         {
             var id = UniqueGameId(core, name);
             if (type is not null)
             {
-                core.AddGame(type, name, folder, id);
+                core.AddGame(type, name, folder, id, settings);
             }
             else
             {
@@ -181,6 +191,39 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
             Services.Notifications.Show(NotificationLevel.Success, "Game added", $"{name} is ready. Install mods from archives on your computer.");
             await LoadAsync();
         }
+    }
+
+    /// <summary>Asks for each setting the game's plugin declares (a choice, or text). Null when the user cancels.</summary>
+    internal static async Task<IReadOnlyDictionary<string, string>?> AskSettingsAsync(AppServices services, GameTypeDescriptor type, IReadOnlyDictionary<string, string>? current)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var s in type.Settings)
+        {
+            var now = current?.GetValueOrDefault(s.Key) ?? s.Default;
+            if (s.Options.Count > 0)
+            {
+                var labels = s.Options.Select(o => o == now ? $"{o} (current)" : o).ToList();
+                var choice = await services.Dialogs.ChooseAsync(type.DisplayName, s.Description is null ? s.Label : $"{s.Label}: {s.Description}", labels);
+                if (choice is null)
+                {
+                    return null;
+                }
+
+                result[s.Key] = s.Options[choice.Value];
+            }
+            else
+            {
+                var text = await services.Dialogs.PromptAsync(type.DisplayName, s.Description is null ? s.Label : $"{s.Label} ({s.Description})", now ?? "");
+                if (text is null)
+                {
+                    return null;
+                }
+
+                result[s.Key] = text.Trim();
+            }
+        }
+
+        return result;
     }
 
     internal static string UniqueGameId(ModItApp core, string name)
