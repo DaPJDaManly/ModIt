@@ -1,0 +1,335 @@
+using System.Text;
+using ModIt.Plugins.Protocol;
+using ModIt.Plugins.Sdk;
+
+namespace ModIt.Game.SkyrimSE;
+
+/// <summary>
+/// Skyrim Special Edition / Anniversary Edition (Steam 489830). GAME_INTEGRATION_SPEC.md §4.
+/// Roots: "game" (install folder, SKSE), "data" (Data), "local" (%LOCALAPPDATA%\Skyrim Special Edition, Plugins.txt).
+/// </summary>
+public sealed class SkyrimSEGame : GamePlugin
+{
+    public const string SteamAppId = "489830";
+    public const int MaxFullPlugins = 254;
+    public const int MaxLightPlugins = 4096;
+
+    /// <summary>Always loaded by the engine, in this order, before anything in Plugins.txt.</summary>
+    public static readonly string[] OfficialMasters = ["Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"];
+
+    private static readonly string[] PluginExtensions = [".esm", ".esp", ".esl"];
+
+    /// <summary>Top-level names that mean "this archive's root is the Data folder".</summary>
+    private static readonly HashSet<string> DataFolderNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "meshes", "textures", "scripts", "interface", "sound", "music", "seq", "skse", "strings", "video", "lodsettings", "grass",
+        "shadersfx", "source", "materials", "dialogueviews", "calientetools", "platform", "netscriptframework",
+    };
+
+    public override Task<GameDescribeResult> DescribeAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(new GameDescribeResult(
+        [
+            new GameTypeInfo
+            {
+                GameType = "skyrimse",
+                DisplayName = "Skyrim Special Edition",
+                Description = "Data mods, SKSE, automatic plugin load order",
+                Roots = new Dictionary<string, string>
+                {
+                    ["game"] = "",
+                    ["data"] = "Data",
+                    ["local"] = "${known:LocalAppData}/Skyrim Special Edition",
+                },
+                AddMode = "detect",
+                SteamAppId = SteamAppId,
+                RequiredFiles = ["SkyrimSE.exe"],
+                LaunchUri = $"steam://rungameid/{SteamAppId}",
+                GeneratesFiles = true,
+            },
+        ]));
+
+    // ------------------------------------------------------------------ installing
+
+    public override Task<PlanInstallResult> PlanInstallAsync(PlanInstallParams request, CancellationToken cancellationToken)
+    {
+        var files = request.Files;
+        if (files.Any(f => f.EndsWith("fomod/ModuleConfig.xml", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new RpcErrorException(RpcErrorCodes.ApplicationError,
+                "This mod uses a FOMOD installer (a step-by-step options wizard), which ModIt doesn't support yet. " +
+                "Its files can't be placed correctly without your choices, so it wasn't installed.", ErrorCodes.NotSupported);
+        }
+
+        var prefix = WrapperPrefix(files);
+        string Strip(string f) => f[prefix.Length..];
+        var inner = files.Select(Strip).ToList();
+        var notes = new List<string>();
+        List<MappingRuleDto> rules;
+
+        if (inner.Any(f => f.Equals("skse64_loader.exe", StringComparison.OrdinalIgnoreCase)))
+        {
+            // Script extender: loader and DLLs go next to SkyrimSE.exe; its Data folder (scripts) into Data.
+            rules = [new MappingRuleDto(prefix + "Data", "data", ""), new MappingRuleDto(prefix.TrimEnd('/'), "game", "")];
+            notes.Add("Script extender: start the game with skse64_loader.exe for it to take effect (ModIt's Play button starts the game through Steam, without it).");
+        }
+        else if (inner.Any(f => f.StartsWith("Data/", StringComparison.OrdinalIgnoreCase)))
+        {
+            rules = [new MappingRuleDto(prefix + "Data", "data", "")];
+            var outside = inner.Count(f => !f.StartsWith("Data/", StringComparison.OrdinalIgnoreCase));
+            if (outside > 0)
+            {
+                notes.Add($"{outside} file(s) outside the Data folder (such as readmes) were not installed.");
+            }
+        }
+        else
+        {
+            rules = [new MappingRuleDto(prefix.TrimEnd('/'), "data", "")];
+        }
+
+        if (prefix.Length > 0)
+        {
+            notes.Insert(0, $"Removed the wrapper folder '{prefix.TrimEnd('/')}'.");
+        }
+
+        if (inner.Any(f => f.Contains('/') == false && f.EndsWith(".bsa", StringComparison.OrdinalIgnoreCase)) &&
+            !inner.Any(f => PluginExtensions.Any(e => f.EndsWith(e, StringComparison.OrdinalIgnoreCase))))
+        {
+            notes.Add("This mod has a .bsa archive but no plugin to load it; it may need another mod's plugin.");
+        }
+
+        return Task.FromResult(new PlanInstallResult
+        {
+            Rules = rules,
+            StripSingleTopFolder = false, // a top-level "Data" folder must never be stripped
+            Notes = notes,
+        });
+    }
+
+    /// <summary>A single top-level folder that isn't itself Data content (e.g. "SkyUI_5_2/…") is a wrapper.</summary>
+    private static string WrapperPrefix(IReadOnlyList<string> files)
+    {
+        string? top = null;
+        foreach (var f in files)
+        {
+            var slash = f.IndexOf('/', StringComparison.Ordinal);
+            if (slash < 0)
+            {
+                return "";
+            }
+
+            var first = f[..slash];
+            if (top is null)
+            {
+                top = first;
+            }
+            else if (!top.Equals(first, StringComparison.OrdinalIgnoreCase))
+            {
+                return "";
+            }
+        }
+
+        return top is null || top.Equals("Data", StringComparison.OrdinalIgnoreCase) || DataFolderNames.Contains(top) ? "" : top + "/";
+    }
+
+    // ------------------------------------------------------------------ deploy: load order + Plugins.txt
+
+    public override async Task<GenerateFilesResult> GenerateFilesAsync(GenerateFilesParams request, CancellationToken cancellationToken)
+    {
+        var data = request.Roots.Single(r => r.RootId == "data").Handle;
+        var game = request.Roots.Single(r => r.RootId == "game").Handle;
+        var diagnostics = new List<DiagnosticDto>();
+
+        // Plugins present after deployment (Data folder top level only).
+        var present = (await Host.ListAsync(data, "", cancellationToken))
+            .Where(n => PluginExtensions.Any(e => n.EndsWith(e, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        var byName = present.ToDictionary(n => n, n => n, StringComparer.OrdinalIgnoreCase);
+
+        // Implicitly loaded: official masters, then Creation Club content listed in Skyrim.ccc (if present).
+        var implicitOrder = OfficialMasters.Where(byName.ContainsKey).Select(n => byName[n]).ToList();
+        var gameRoot = await Host.ListAsync(game, "", cancellationToken);
+        if (gameRoot.Contains("Skyrim.ccc", StringComparer.OrdinalIgnoreCase))
+        {
+            var ccc = await Host.ReadTextAsync(game, "Skyrim.ccc", 256 * 1024, cancellationToken);
+            foreach (var line in ccc.Text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0))
+            {
+                if (byName.TryGetValue(line, out var actual) && !implicitOrder.Contains(actual, StringComparer.OrdinalIgnoreCase))
+                {
+                    implicitOrder.Add(actual);
+                }
+            }
+        }
+
+        // Which mod provides each plugin, and that mod's priority.
+        var priorityOf = request.Mods.ToDictionary(m => m.Name, m => m.Priority, StringComparer.OrdinalIgnoreCase);
+        var providedBy = request.Files.Where(f => f.RootId == "data" && !f.RelPath.Contains('/'))
+            .GroupBy(f => f.RelPath, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Last().ModName, StringComparer.OrdinalIgnoreCase);
+
+        var headers = new Dictionary<string, PluginHeader>(StringComparer.OrdinalIgnoreCase);
+        var read = await ReadHeadersAsync(data, present.ToList(), cancellationToken);
+        foreach (var (name, header) in read)
+        {
+            if (header is null)
+            {
+                diagnostics.Add(new DiagnosticDto("error", "SKY-BAD-PLUGIN", $"{name} is not a valid plugin file; it was left out of the load order."));
+                continue;
+            }
+
+            headers[name] = header;
+        }
+
+        bool IsMaster(string n) => headers[n].IsMasterFlagged || n.EndsWith(".esm", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".esl", StringComparison.OrdinalIgnoreCase);
+        bool IsLight(string n) => headers[n].IsLightFlagged || n.EndsWith(".esl", StringComparison.OrdinalIgnoreCase);
+        int Priority(string n) => providedBy.TryGetValue(n, out var mod) && priorityOf.TryGetValue(mod, out var p) ? p : -1;
+
+        // Others: masters before regular plugins; within each group by mod priority; masters of a plugin before it.
+        var implicitSet = implicitOrder.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var candidates = headers.Keys.Where(n => !implicitSet.Contains(n))
+            .OrderBy(n => IsMaster(n) ? 0 : 1).ThenBy(Priority).ThenBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        var ordered = new List<string>();
+        var placed = new HashSet<string>(implicitSet, StringComparer.OrdinalIgnoreCase);
+        var visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Place(string plugin)
+        {
+            if (placed.Contains(plugin) || !visiting.Add(plugin))
+            {
+                return;
+            }
+
+            foreach (var master in headers[plugin].Masters)
+            {
+                if (headers.ContainsKey(master) && !placed.Contains(master) && IsMaster(master) == IsMaster(plugin))
+                {
+                    Place(byName[master]);
+                }
+            }
+
+            placed.Add(plugin);
+            ordered.Add(plugin);
+        }
+
+        foreach (var plugin in candidates)
+        {
+            Place(plugin);
+        }
+
+        var loadOrder = implicitOrder.Where(headers.ContainsKey).Concat(ordered).ToList();
+        Diagnose(loadOrder, headers, IsLight, diagnostics);
+
+        var unmanaged = ordered.Where(n => !providedBy.ContainsKey(n)).ToList();
+        if (unmanaged.Count > 0)
+        {
+            diagnostics.Add(new DiagnosticDto("info", "SKY-UNMANAGED", $"{unmanaged.Count} plugin(s) in Data weren't installed by ModIt ({string.Join(", ", unmanaged.Take(5))}{(unmanaged.Count > 5 ? ", …" : "")}); they were kept active."));
+        }
+
+        var skseDlls = (await SafeList(data, "SKSE/Plugins", cancellationToken)).Count(n => n.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
+        var hasLoader = gameRoot.Contains("skse64_loader.exe", StringComparer.OrdinalIgnoreCase) ||
+                        request.Files.Any(f => f.RootId == "game" && f.RelPath.Equals("skse64_loader.exe", StringComparison.OrdinalIgnoreCase));
+        if (skseDlls > 0 && !hasLoader)
+        {
+            diagnostics.Add(new DiagnosticDto("warning", "SKY-SKSE-MISSING", $"{skseDlls} SKSE plugin(s) are installed but the Skyrim Script Extender (skse64_loader.exe) isn't; they won't load."));
+        }
+        else if (hasLoader)
+        {
+            diagnostics.Add(new DiagnosticDto("info", "SKY-SKSE-LAUNCH", "SKSE is installed. Start the game with skse64_loader.exe; ModIt's Play button starts it through Steam, without SKSE."));
+        }
+
+        var text = new StringBuilder("# This file is used by Skyrim to keep track of your downloaded content.\r\n# Please do not modify this file.\r\n");
+        foreach (var plugin in ordered)
+        {
+            text.Append('*').Append(plugin).Append("\r\n");
+        }
+
+        return new GenerateFilesResult
+        {
+            Files = [new GeneratedFileDto("local", "Plugins.txt", text.ToString())],
+            Diagnostics = diagnostics,
+            Order = loadOrder,
+        };
+    }
+
+    private static void Diagnose(List<string> loadOrder, Dictionary<string, PluginHeader> headers, Func<string, bool> isLight, List<DiagnosticDto> diagnostics)
+    {
+        var loaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var plugin in loadOrder)
+        {
+            foreach (var master in headers[plugin].Masters)
+            {
+                if (!headers.ContainsKey(master))
+                {
+                    diagnostics.Add(new DiagnosticDto("error", "SKY-MISSING-MASTER", $"{plugin} needs {master}, which isn't installed. The game will crash on start."));
+                }
+                else if (!loaded.Contains(master))
+                {
+                    diagnostics.Add(new DiagnosticDto("error", "SKY-MASTER-ORDER", $"{plugin} loads before its master {master} (a master-flagged plugin depends on a regular one)."));
+                }
+            }
+
+            loaded.Add(plugin);
+        }
+
+        var light = loadOrder.Count(isLight);
+        var full = loadOrder.Count - light;
+        if (full > MaxFullPlugins)
+        {
+            diagnostics.Add(new DiagnosticDto("error", "SKY-TOO-MANY", $"{full} full plugins are active; Skyrim supports at most {MaxFullPlugins}. Disable some, or use light (ESL) versions."));
+        }
+
+        if (light > MaxLightPlugins)
+        {
+            diagnostics.Add(new DiagnosticDto("error", "SKY-TOO-MANY-LIGHT", $"{light} light plugins are active; Skyrim supports at most {MaxLightPlugins}."));
+        }
+    }
+
+    /// <summary>
+    /// Reads plugin headers in batches (one host call per 500 plugins): the first 16 KiB of each file covers almost
+    /// every TES4 header; the rare larger one (huge master lists) gets a follow-up read.
+    /// </summary>
+    private async Task<List<(string Name, PluginHeader? Header)>> ReadHeadersAsync(string handle, List<string> names, CancellationToken cancellationToken)
+    {
+        const int Prefix = 16 * 1024;
+        var results = new List<(string, PluginHeader?)>(names.Count);
+        foreach (var batch in names.Chunk(500))
+        {
+            var reads = await Host.ReadBytesManyAsync(handle, batch, 0, Prefix, cancellationToken);
+            for (var i = 0; i < batch.Length; i++)
+            {
+                var bytes = reads[i]?.Data;
+                if (bytes is null || PluginHeader.DataSize(bytes) is not uint size || size > 4 * 1024 * 1024)
+                {
+                    results.Add((batch[i], null));
+                    continue;
+                }
+
+                var body = bytes.AsSpan(PluginHeader.HeaderSize).ToArray();
+                if (body.Length < size && reads[i]!.FileLength > bytes.Length)
+                {
+                    var rest = await Host.ReadBytesAsync(handle, batch[i], PluginHeader.HeaderSize, (int)Math.Min(size, 1024 * 1024), cancellationToken);
+                    body = rest.Data;
+                }
+                else if (body.Length > size)
+                {
+                    body = body[..(int)size];
+                }
+
+                results.Add((batch[i], PluginHeader.Parse(bytes[..PluginHeader.HeaderSize], body)));
+            }
+        }
+
+        return results;
+    }
+
+    private async Task<IReadOnlyList<string>> SafeList(string handle, string path, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await Host.ListAsync(handle, path, cancellationToken);
+        }
+        catch (RemoteRpcException)
+        {
+            return [];
+        }
+    }
+}

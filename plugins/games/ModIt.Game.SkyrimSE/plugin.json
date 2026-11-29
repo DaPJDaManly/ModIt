@@ -1,0 +1,17 @@
+{
+  "id": "modit.game.skyrimse",
+  "kind": "game",
+  "name": "The Elder Scrolls V: Skyrim Special Edition",
+  "version": "1.0.0",
+  "publisher": { "id": "modit", "name": "ModIt" },
+  "license": "MPL-2.0",
+  "description": "Skyrim Special Edition / Anniversary Edition (Steam): installs mods into Data and SKSE into the game folder, orders plugins (masters first, dependencies respected) and writes Plugins.txt, and checks for missing masters and plugin limits.",
+  "api": { "version": "^1.0" },
+  "entry": { "runtime": "dotnet", "path": "ModIt.Game.SkyrimSE.dll" },
+  "permissions": [
+    { "name": "fs.archive.read", "reason": "Look inside mod archives to decide where files go" },
+    { "name": "fs.game.read", "reason": "Read plugin headers (masters, ESM/ESL flags) to work out a valid load order" },
+    { "name": "fs.game.deploy", "reason": "Have ModIt write Plugins.txt (the list of active plugins) when deploying" }
+  ],
+  "platforms": [ "windows-x64" ]
+}

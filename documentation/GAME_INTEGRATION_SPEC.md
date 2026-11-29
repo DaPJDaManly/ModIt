@@ -80,6 +80,8 @@ Each staged file is mapped to `root + relativePath` by the install plan. The cor
 | `game/generateFiles {profileId, desiredStateSummary}` | Generated outputs (e.g., `plugins.txt`, `mod_order.txt`, `doorstop_config.ini`, Minecraft `options.txt` defaults). The core writes them transactionally. |
 | `game/preDeploy` / `game/postDeploy` | Hooks for validation and warnings. They can't write files directly. |
 
+**Implemented in M6:** `game/generateFiles {gameType, profileName, roots:[{rootId, handle}], mods:[{name, priority}], files:[{rootId, relPath, modName}]}` → `{files:[{rootId, relPath, content}], diagnostics:[{severity, code, message}], order:[…]}`. Each root handle is a read-only **merged view**: the deploy root as it will look after this deploy (disk, plus staged files, minus files of mods being removed). The core packs the generated files into a deterministic `[generated]` mod and deploys it through the normal journal, always as copies. Errors from the plugin fail the preview and the deploy with a clear message. Diagnostics are shown, not enforced.
+
 ### 2.5 Load order (optional)
 
 | Method | Purpose |
@@ -147,6 +149,8 @@ Declared in the manifest (`contributes.ui`). The plugin answers `ui/*` data requ
 | Scale | Must stay responsive with 2,000 mods / 3,500 plugins / 1.5 M files: virtualized lists, server-side (plugin-side) filtering, and incremental conflict recomputation. |
 | UI sections | *Mods* (priority list with categories, separators, and search), *Plugins* (load order), *Conflicts*, *Data* (merged virtual tree view of what the game will see), *INI*, *Diagnostics*, *Tools* (SSEEdit, BodySlide, etc. as registered tools), *Saves* (optional, per-profile save folders through the `SLocalSavePath` INI setting). |
 | Diagnostics | Missing masters, plugin limit, SKSE mismatch, Address Library missing, BSA/plugin version mismatch (form 43 vs 44), "dirty edits" info via LOOT messages, unmanaged files in `Data/`. |
+
+**M6 implementation:** see `plugins/games/ModIt.Game.SkyrimSE`. Detection uses Steam only. The roots are `game`, `data` and `local` (`${known:LocalAppData}/Skyrim Special Edition`). Load order is computed automatically and isn't editable yet. FOMOD archives are refused. INI overlays, BSA indexing, conflicts, LOOT, SKSE launch and GOG come later (DEVELOPMENT_ROADMAP.md, M6 status).
 
 ## 5. Reference design: Minecraft (Java Edition)
 

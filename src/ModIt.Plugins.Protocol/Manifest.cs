@@ -86,7 +86,7 @@ public static class Permissions
         [ArchiveRead] = "Read the files of mod archives it is asked to install",
         [Storage] = "Keep its own small settings and cache",
         [GameRead] = "Read files in installations of its own games",
-        [GameDeploy] = "Propose how mods are installed into its games (ModIt performs every write)",
+        [GameDeploy] = "Propose how mods are installed into its games and files to write there (ModIt performs every write)",
     };
 }
 

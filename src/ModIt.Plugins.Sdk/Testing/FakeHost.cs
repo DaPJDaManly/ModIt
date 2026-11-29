@@ -34,6 +34,38 @@ public sealed class FakeHost : IHostApi
         return Task.FromResult(new FsReadTextResult(text.Length > maxBytes ? text[..maxBytes] : text, text.Length > maxBytes));
     }
 
+    public Task<FsReadBytesResult> ReadBytesAsync(string handle, string path, long offset, int length, CancellationToken cancellationToken = default)
+    {
+        Require(Permissions.ArchiveRead);
+        var files = Resolve(handle);
+        if (!files.TryGetValue(path.Replace('\\', '/'), out var text))
+        {
+            throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"No file '{path}' in {handle}.", ErrorCodes.InvalidHandle);
+        }
+
+        var bytes = System.Text.Encoding.Latin1.GetBytes(text);
+        var start = (int)Math.Clamp(offset, 0, bytes.Length);
+        return Task.FromResult(new FsReadBytesResult(bytes[start..Math.Min(bytes.Length, start + length)], bytes.Length));
+    }
+
+    public async Task<IReadOnlyList<FsReadBytesResult?>> ReadBytesManyAsync(string handle, IReadOnlyList<string> paths, long offset, int length, CancellationToken cancellationToken = default)
+    {
+        var results = new List<FsReadBytesResult?>();
+        foreach (var path in paths)
+        {
+            try
+            {
+                results.Add(await ReadBytesAsync(handle, path, offset, length, cancellationToken));
+            }
+            catch (RpcErrorException ex) when (ex.ModItCode == ErrorCodes.InvalidHandle)
+            {
+                results.Add(null);
+            }
+        }
+
+        return results;
+    }
+
     public Task<IReadOnlyList<string>> ListAsync(string handle, string path = "", CancellationToken cancellationToken = default)
     {
         Require(Permissions.ArchiveRead);

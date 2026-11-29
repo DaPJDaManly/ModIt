@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ModIt.Desktop.ViewModels"
              xmlns:st="using:ModIt.Storage"
+             xmlns:svc="using:ModIt.Desktop.Services"
              xmlns:v="using:ModIt.Desktop.Views"
              x:Class="ModIt.Desktop.Views.GameWorkspaceView"
              x:DataType="vm:GameWorkspaceViewModel">
@@ -115,6 +116,15 @@
           <Border Classes="callout" Classes.warning="{Binding HasPendingChanges}">
             <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" />
           </Border>
+          <ItemsControl ItemsSource="{Binding Diagnostics}" IsVisible="{Binding HasDiagnostics}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="svc:NotificationItem">
+                <Border Classes="callout" Classes.danger="{Binding IsError}" Classes.warning="{Binding IsWarning}" Margin="0,0,0,8">
+                  <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
           <WrapPanel>
             <Border Classes="card" Width="210" Margin="0,0,14,14">
               <StackPanel Spacing="2">
@@ -234,6 +244,22 @@
           </DockPanel>
         </Border>
       </Grid>
+
+      <!-- Load order (from the game plugin) -->
+      <DockPanel IsVisible="{Binding IsLoadOrder}">
+        <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,12">
+          <TextBlock Classes="heading" Text="Load order" />
+          <TextBlock Classes="caption" TextWrapping="Wrap"
+                     Text="Worked out automatically by the game plugin: the game's own files first, then masters, then other plugins by mod priority, with each plugin's masters before it. Written to the game when you deploy. Manual reordering comes later." />
+        </StackPanel>
+        <Border Classes="card" Padding="6">
+          <ListBox Classes="rows" ItemsSource="{Binding LoadOrder}" AutomationProperties.Name="Load order">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="x:String"><TextBlock Classes="mono" Text="{Binding}" /></DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Border>
+      </DockPanel>
 
       <!-- Browse (contributed by a mod source plugin) -->
       <DockPanel IsVisible="{Binding IsBrowse}">

@@ -77,6 +77,8 @@ request → identify plugin (by pipe; unforgeable) → method → required permi
 
 Path checks canonicalize first (resolve `..`, reject reparse points escaping the root, compare on `path_key`) and then compare against the allowed root. Handles (`game://…`) are resolved by the host. Plugins never see or supply raw absolute paths for writes.
 
+**View handles (M6).** For `game/generateFiles` the host issues `view:` handles, one per deploy root. They are read-only and revoked when the call returns, and they need `fs.game.read`. Reads resolve staged files first and hide files of mods being removed. Otherwise they go through the same path canonicalization and reparse-point checks as other handles. Generated content never goes into the game folder directly: the core stages it and deploys it through the journal, and that path also needs `fs.game.deploy`. Every plugin call counts against a fixed 200 requests/second limit.
+
 ### 2.3 Permission catalog (v1)
 
 | Permission | Grants | Risk | Default prompt |

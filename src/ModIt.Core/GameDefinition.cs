@@ -46,19 +46,20 @@ public sealed class GameDefinition
         DefaultInstallPlan.Validate(Roots.Keys);
     }
 
-    public Dictionary<string, string> ResolveRoots(string installationRoot)
+    /// <param name="knownFolderOverrides">Test hook: replaces known folders (e.g. "LocalAppData") so tests never touch the user's real ones.</param>
+    public Dictionary<string, string> ResolveRoots(string installationRoot, IReadOnlyDictionary<string, string>? knownFolderOverrides = null)
     {
         var install = Path.GetFullPath(installationRoot);
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (id, template) in Roots)
         {
-            result[id] = ResolveRoot(install, template);
+            result[id] = ResolveRoot(install, template, knownFolderOverrides);
         }
 
         return result;
     }
 
-    private static string ResolveRoot(string install, string template)
+    private static string ResolveRoot(string install, string template, IReadOnlyDictionary<string, string>? overrides)
     {
         const string knownPrefix = "${known:";
         if (template.StartsWith(knownPrefix, StringComparison.Ordinal))
@@ -66,7 +67,7 @@ public sealed class GameDefinition
             var end = template.IndexOf('}', StringComparison.Ordinal);
             var name = template[knownPrefix.Length..end];
             var rest = template[(end + 1)..].TrimStart('/', '\\');
-            var basePath = name switch
+            var basePath = overrides is not null && overrides.TryGetValue(name, out var overridden) ? overridden : name switch
             {
                 "Documents" => KnownFolders.Documents,
                 "LocalAppData" => KnownFolders.LocalAppData,

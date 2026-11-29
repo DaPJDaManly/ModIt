@@ -12,30 +12,50 @@ namespace ModIt.Plugins.Host;
 /// </summary>
 public sealed class HandleRegistry
 {
-    private readonly ConcurrentDictionary<string, (string PluginId, string Root)> _handles = new();
+    private readonly ConcurrentDictionary<string, (string PluginId, string Root, MergedView? View)> _handles = new();
 
     public string Register(string pluginId, string root, string kind = "archive")
     {
-        var token = $"{kind}:{Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16))}";
-        _handles[token] = (pluginId, Path.GetFullPath(root));
+        var token = NewToken(kind);
+        _handles[token] = (pluginId, Path.GetFullPath(root), null);
         return token;
     }
+
+    /// <summary>A read-only "what it will look like after deployment" view of a deploy root.</summary>
+    public string RegisterView(string pluginId, MergedView view)
+    {
+        var token = NewToken("view");
+        _handles[token] = (pluginId, Path.GetFullPath(view.DiskRoot), view);
+        return token;
+    }
+
+    private static string NewToken(string kind) => $"{kind}:{Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16))}";
 
     public void Revoke(string token) => _handles.TryRemove(token, out _);
 
     /// <summary>Handles are bound to the plugin they were issued to.</summary>
-    public bool TryResolve(string pluginId, string token, out string root)
+    public bool TryResolve(string pluginId, string token, out string root) => TryResolve(pluginId, token, out root, out _);
+
+    public bool TryResolve(string pluginId, string token, out string root, out MergedView? view)
     {
         if (_handles.TryGetValue(token, out var h) && h.PluginId == pluginId)
         {
             root = h.Root;
+            view = h.View;
             return true;
         }
 
         root = "";
+        view = null;
         return false;
     }
 }
+
+/// <summary>
+/// Disk folder overlaid with staged files (keys: case-folded relative paths with '/'), minus hidden paths
+/// (deployed files that are about to be removed).
+/// </summary>
+public sealed record MergedView(string DiskRoot, IReadOnlyDictionary<string, string> Overlay, IReadOnlySet<string> Hidden);
 
 /// <summary>
 /// Executes plugin → host requests after checking the plugin's granted permissions (SECURITY_MODEL.md §2.2).
@@ -86,6 +106,8 @@ internal sealed class HostBroker
         return method switch
         {
             Methods.HostFsReadText => ReadText(Parse<FsReadTextParams>(parameters)),
+            Methods.HostFsReadBytes => ReadBytes(Parse<FsReadBytesParams>(parameters)),
+            Methods.HostFsReadBytesMany => ReadBytesMany(Parse<FsReadBytesManyParams>(parameters)),
             Methods.HostFsList => List(Parse<FsListParams>(parameters)),
             Methods.HostKvGet => KvGet(Parse<KvGetParams>(parameters)),
             Methods.HostKvSet => KvSet(Parse<KvSetParams>(parameters)),
@@ -206,15 +228,41 @@ internal sealed class HostBroker
         return full;
     }
 
-    private JsonNode? ReadText(FsReadTextParams p)
+    /// <summary>Archive/import handles need fs.archive.read; deploy-root views need fs.game.read.</summary>
+    private void RequireFor(string handle, string method) =>
+        Require(handle.StartsWith("view:", StringComparison.Ordinal) ? Permissions.GameRead : Permissions.ArchiveRead, method);
+
+    /// <summary>Resolves a file for reading: through a merged view (overlay first, hidden paths excluded) or a plain folder handle.</summary>
+    private string ResolveFile(string method, string handle, string relative)
     {
-        Require(Permissions.ArchiveRead, Methods.HostFsReadText);
-        var full = ResolvePath(Methods.HostFsReadText, p.Handle, p.Path);
-        if (!File.Exists(full))
+        var disk = ResolvePath(method, handle, relative); // validates handle and path for both kinds
+        _handles.TryResolve(_pluginId, handle, out _, out var view);
+        if (view is not null)
         {
-            throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"No file '{p.Path}'.", ErrorCodes.InvalidHandle);
+            var key = relative.Replace('\\', '/').Trim('/').ToLowerInvariant();
+            if (view.Overlay.TryGetValue(key, out var staged))
+            {
+                return staged;
+            }
+
+            if (view.Hidden.Contains(key))
+            {
+                throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"No file '{relative}'.", ErrorCodes.InvalidHandle);
+            }
         }
 
+        if (!File.Exists(disk))
+        {
+            throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"No file '{relative}'.", ErrorCodes.InvalidHandle);
+        }
+
+        return disk;
+    }
+
+    private JsonNode? ReadText(FsReadTextParams p)
+    {
+        RequireFor(p.Handle, Methods.HostFsReadText);
+        var full = ResolveFile(Methods.HostFsReadText, p.Handle, p.Path);
         var max = Math.Clamp(p.MaxBytes, 1, MaxReadBytes);
         using var stream = File.OpenRead(full);
         var buffer = new byte[Math.Min(max, stream.Length)];
@@ -223,18 +271,91 @@ internal sealed class HostBroker
         return JsonSerializer.SerializeToNode(new FsReadTextResult(Encoding.UTF8.GetString(buffer), stream.Length > max), JsonRpcConnection.JsonOptions);
     }
 
+    private const int MaxReadBytesChunk = 1024 * 1024;
+
+    private JsonNode? ReadBytes(FsReadBytesParams p)
+    {
+        RequireFor(p.Handle, Methods.HostFsReadBytes);
+        var full = ResolveFile(Methods.HostFsReadBytes, p.Handle, p.Path);
+        using var stream = File.OpenRead(full);
+        var offset = Math.Clamp(p.Offset, 0, stream.Length);
+        var length = (int)Math.Min(Math.Clamp(p.Length, 0, MaxReadBytesChunk), stream.Length - offset);
+        var buffer = new byte[length];
+        stream.Seek(offset, SeekOrigin.Begin);
+        stream.ReadExactly(buffer);
+        return JsonSerializer.SerializeToNode(new FsReadBytesResult(buffer, stream.Length), JsonRpcConnection.JsonOptions);
+    }
+
+    private JsonNode? ReadBytesMany(FsReadBytesManyParams p)
+    {
+        RequireFor(p.Handle, Methods.HostFsReadBytesMany);
+        if (p.Paths.Count > 500)
+        {
+            Deny(Methods.HostFsReadBytesMany, "too many paths in one call", RpcErrorCodes.InvalidParams, ErrorCodes.LimitExceeded);
+        }
+
+        // ≤ 64 KiB per file and ≤ 8 MiB per response (base64 must fit the 16 MiB message limit).
+        var length = Math.Clamp(p.Length, 0, Math.Min(64 * 1024, 8 * 1024 * 1024 / Math.Max(1, p.Paths.Count)));
+        var results = new List<FsReadBytesResult?>(p.Paths.Count);
+        foreach (var path in p.Paths)
+        {
+            try
+            {
+                var full = ResolveFile(Methods.HostFsReadBytesMany, p.Handle, path);
+                using var stream = File.OpenRead(full);
+                var offset = Math.Clamp(p.Offset, 0, stream.Length);
+                var buffer = new byte[(int)Math.Min(length, stream.Length - offset)];
+                stream.Seek(offset, SeekOrigin.Begin);
+                stream.ReadExactly(buffer);
+                results.Add(new FsReadBytesResult(buffer, stream.Length));
+            }
+            catch (RpcErrorException ex) when (ex.ModItCode == ErrorCodes.InvalidHandle && !ex.Message.StartsWith("Denied", StringComparison.Ordinal))
+            {
+                results.Add(null); // missing file: reported per entry, not as a failure of the batch
+            }
+        }
+
+        return JsonSerializer.SerializeToNode(new FsReadBytesManyResult(results), JsonRpcConnection.JsonOptions);
+    }
+
     private JsonNode? List(FsListParams p)
     {
-        Require(Permissions.ArchiveRead, Methods.HostFsList);
+        RequireFor(p.Handle, Methods.HostFsList);
         var full = ResolvePath(Methods.HostFsList, p.Handle, p.Path);
-        if (!Directory.Exists(full))
+        _handles.TryResolve(_pluginId, p.Handle, out _, out var view);
+        var entries = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (Directory.Exists(full))
+        {
+            var prefix = p.Path.Replace('\\', '/').Trim('/');
+            foreach (var e in Directory.EnumerateFileSystemEntries(full).Take(MaxListEntries))
+            {
+                var name = Path.GetFileName(e);
+                var key = (prefix.Length == 0 ? name : prefix + "/" + name).ToLowerInvariant();
+                if (view is null || !view.Hidden.Contains(key))
+                {
+                    entries.Add(name);
+                }
+            }
+        }
+
+        if (view is not null)
+        {
+            // Immediate children of the folder that come from staged (to-be-deployed) files.
+            var folder = p.Path.Replace('\\', '/').Trim('/').ToLowerInvariant();
+            var folderPrefix = folder.Length == 0 ? "" : folder + "/";
+            foreach (var key in view.Overlay.Keys.Where(k => k.StartsWith(folderPrefix, StringComparison.Ordinal)).Take(MaxListEntries))
+            {
+                var rest = key[folderPrefix.Length..];
+                var slash = rest.IndexOf('/', StringComparison.Ordinal);
+                entries.Add(slash < 0 ? Path.GetFileName(view.Overlay[key]) : rest[..slash]);
+            }
+        }
+        else if (!Directory.Exists(full))
         {
             throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"No folder '{p.Path}'.", ErrorCodes.InvalidHandle);
         }
 
-        var entries = Directory.EnumerateFileSystemEntries(full).Take(MaxListEntries)
-            .Select(e => Path.GetRelativePath(full, e).Replace('\\', '/')).Order(StringComparer.Ordinal).ToList();
-        return JsonSerializer.SerializeToNode(new FsListResult(entries), JsonRpcConnection.JsonOptions);
+        return JsonSerializer.SerializeToNode(new FsListResult(entries.Take(MaxListEntries).ToList()), JsonRpcConnection.JsonOptions);
     }
 
     private Dictionary<string, string> LoadKv() =>

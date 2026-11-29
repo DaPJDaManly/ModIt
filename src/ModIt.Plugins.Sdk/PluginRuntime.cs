@@ -14,6 +14,12 @@ public interface IHostApi
 
     Task<IReadOnlyList<string>> ListAsync(string handle, string path = "", CancellationToken cancellationToken = default);
 
+    /// <summary>Reads part of a binary file (≤ 1 MiB per call) through a host-issued handle.</summary>
+    Task<FsReadBytesResult> ReadBytesAsync(string handle, string path, long offset, int length, CancellationToken cancellationToken = default);
+
+    /// <summary>Reads the same range from up to 500 files in one call; null entries are files that don't exist.</summary>
+    Task<IReadOnlyList<FsReadBytesResult?>> ReadBytesManyAsync(string handle, IReadOnlyList<string> paths, long offset, int length, CancellationToken cancellationToken = default);
+
     Task<string?> KvGetAsync(string key, CancellationToken cancellationToken = default);
 
     Task KvSetAsync(string key, string value, CancellationToken cancellationToken = default);
@@ -64,6 +70,10 @@ public abstract class GamePlugin : PluginBase
     public abstract Task<GameDescribeResult> DescribeAsync(CancellationToken cancellationToken);
 
     public abstract Task<PlanInstallResult> PlanInstallAsync(PlanInstallParams request, CancellationToken cancellationToken);
+
+    /// <summary>Optional: files to write at deploy time (set GameTypeInfo.GeneratesFiles). Default: none.</summary>
+    public virtual Task<GenerateFilesResult> GenerateFilesAsync(GenerateFilesParams request, CancellationToken cancellationToken) =>
+        Task.FromResult(new GenerateFilesResult());
 }
 
 /// <summary>Base class for mod source plugins (MOD_SOURCE_INTEGRATION_SPEC.md §3).</summary>
@@ -136,6 +146,8 @@ public static class PluginRuntime
                 return Serialize(await game.DescribeAsync(ct).ConfigureAwait(false));
             case Methods.GamePlanInstall when plugin is GamePlugin game:
                 return Serialize(await game.PlanInstallAsync(Deserialize<PlanInstallParams>(parameters), ct).ConfigureAwait(false));
+            case Methods.GameGenerateFiles when plugin is GamePlugin game:
+                return Serialize(await game.GenerateFilesAsync(Deserialize<GenerateFilesParams>(parameters), ct).ConfigureAwait(false));
             case Methods.SourceDescribe when plugin is SourcePlugin source:
                 return Serialize(await source.DescribeAsync(ct).ConfigureAwait(false));
             case Methods.SourceSearch when plugin is SourcePlugin source:
@@ -165,6 +177,12 @@ public static class PluginRuntime
 
         public async Task<FsReadTextResult> ReadTextAsync(string handle, string path, int maxBytes = 1024 * 1024, CancellationToken cancellationToken = default) =>
             (await connection.RequestAsync<FsReadTextResult>(Methods.HostFsReadText, new FsReadTextParams(handle, path, maxBytes), Timeout, cancellationToken).ConfigureAwait(false))!;
+
+        public async Task<FsReadBytesResult> ReadBytesAsync(string handle, string path, long offset, int length, CancellationToken cancellationToken = default) =>
+            (await connection.RequestAsync<FsReadBytesResult>(Methods.HostFsReadBytes, new FsReadBytesParams(handle, path, offset, length), Timeout, cancellationToken).ConfigureAwait(false))!;
+
+        public async Task<IReadOnlyList<FsReadBytesResult?>> ReadBytesManyAsync(string handle, IReadOnlyList<string> paths, long offset, int length, CancellationToken cancellationToken = default) =>
+            (await connection.RequestAsync<FsReadBytesManyResult>(Methods.HostFsReadBytesMany, new FsReadBytesManyParams(handle, paths, offset, length), Timeout, cancellationToken).ConfigureAwait(false))!.Results;
 
         public async Task<IReadOnlyList<string>> ListAsync(string handle, string path = "", CancellationToken cancellationToken = default) =>
             (await connection.RequestAsync<FsListResult>(Methods.HostFsList, new FsListParams(handle, path), Timeout, cancellationToken).ConfigureAwait(false))!.Entries;

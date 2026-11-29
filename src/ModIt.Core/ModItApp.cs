@@ -16,6 +16,9 @@ public sealed record ModItServices
     public IGameStoreLocator? Stores { get; init; }
 
     public IUriLauncher? Launcher { get; init; }
+
+    /// <summary>Test hook: known folders ("LocalAppData", "Documents") used when resolving deploy roots.</summary>
+    public IReadOnlyDictionary<string, string>? KnownFolderOverrides { get; init; }
 }
 
 public sealed class RecoveryRequiredException(IReadOnlyList<TxnRow> interrupted)
@@ -29,7 +32,11 @@ public sealed record ArchiveOrigin(string Source, string SourceRef, string Metho
 
 public sealed record InstallResult(ModRow Mod, ModVersionRow Version, StagingRow Staging, bool ReusedExistingStaging, IReadOnlyList<string> UnmappedFiles, IReadOnlyList<string> Notes);
 
-public sealed record DeploymentPreview(DeploymentPlan Plan, IReadOnlyList<FileConflict> Conflicts);
+public sealed record DeploymentPreview(DeploymentPlan Plan, IReadOnlyList<FileConflict> Conflicts)
+{
+    /// <summary>Files and diagnostics from the game integration (e.g. load order), when it generates any.</summary>
+    public GeneratedFiles? Generated { get; init; }
+}
 
 public sealed record VerifyReport(
     IReadOnlyList<TxnRow> InterruptedTransactions,
@@ -63,6 +70,7 @@ public sealed class ModItApp
         Sources = services.Sources ?? NoModSources.Instance;
         Stores = services.Stores ?? NoGameStores.Instance;
         _launcher = services.Launcher;
+        _knownFolderOverrides = services.KnownFolderOverrides;
         paths.EnsureCreated();
 
         var libraryDb = new SqliteDatabase(paths.LibraryDb, DatabaseKind.Library);
@@ -100,6 +108,7 @@ public sealed class ModItApp
     public IGameStoreLocator Stores { get; }
 
     private readonly IUriLauncher? _launcher;
+    private readonly IReadOnlyDictionary<string, string>? _knownFolderOverrides;
 
     public static ModItApp Open(string home, IPlatform platform, ICrashInjector? crash = null, IGameIntegrations? integrations = null, ModItServices? services = null) =>
         new(new ModItPaths(home), platform, crash ?? NoCrashInjector.Instance, integrations ?? NoGameIntegrations.Instance, services ?? new ModItServices());
@@ -166,7 +175,7 @@ public sealed class ModItApp
             throw new ModItException($"Installation folder '{root}' does not exist.");
         }
 
-        var roots = GameDefinition.FromJson(game.DefinitionJson).ResolveRoots(root);
+        var roots = GameDefinition.FromJson(game.DefinitionJson).ResolveRoots(root, _knownFolderOverrides);
         return Library.InsertInstallation(game.Id, root, JsonSerializer.Serialize(roots), store, storeRef, version);
     }
 
@@ -432,9 +441,136 @@ public sealed class ModItApp
     {
         var p = ResolveProfile(gameId, profile);
         var installation = Library.GetInstallation(p.InstallationId);
-        var resolution = ConflictResolver.Resolve(Library.GetProfileFiles(p.Id));
-        var plan = _planner.Plan(BuildInput(installation, "preview", resolution.Desired, p.Strategy), DiskProbe.Instance);
-        return new DeploymentPreview(plan, resolution.Conflicts);
+        var (desired, conflicts, generated) = BuildDesired(gameId, installation, p, stageGenerated: false, CancellationToken.None);
+        var plan = _planner.Plan(BuildInput(installation, "preview", desired, p.Strategy), DiskProbe.Instance);
+        return new DeploymentPreview(plan, conflicts) { Generated = generated };
+    }
+
+    public const string GeneratedModName = "[generated]";
+
+    /// <summary>
+    /// The profile's files after conflict resolution, plus any files the game integration generates for it
+    /// (always copied; they override mod files at the same path). Generated content is staged like any mod
+    /// (as a deterministic archive) so deployment, verification and rollback treat it the same way.
+    /// </summary>
+    private (IReadOnlyList<DesiredFile> Desired, IReadOnlyList<FileConflict> Conflicts, GeneratedFiles? Generated) BuildDesired(
+        string gameId, InstallationRow installation, ProfileRow profile, bool stageGenerated, CancellationToken cancellationToken)
+    {
+        var resolution = ConflictResolver.Resolve(Library.GetProfileFiles(profile.Id));
+        var game = Library.GetGame(installation.GameId);
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        var type = definition.GameType is null ? null : Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType);
+        if (type is not { GeneratesFiles: true } || !Integrations.IsAvailable(game.PluginId))
+        {
+            return (resolution.Desired, resolution.Conflicts, null);
+        }
+
+        var mods = Library.ListProfileMods(profile.Id).Where(m => m.Enabled).ToList();
+        var modByStaging = mods.ToDictionary(m => m.StagingId, m => m.ModName);
+        var desiredKeys = resolution.Desired.Select(d => (d.RootId, d.PathKey)).ToHashSet();
+        var removed = Library.GetDeployedFiles(installation.Id).Select(f => (f.RootId, f.PathKey)).Where(k => !desiredKeys.Contains(k)).ToHashSet();
+        var context = new GenerationContext(
+            profile.Name,
+            RootsOf(installation),
+            resolution.Desired.Select(d => new GenerationFile(d.RootId, d.RelPath, Paths.StagingFile(d.StagingUid, d.RootId, d.RelPath),
+                modByStaging.GetValueOrDefault(d.StagingId, "?"))).ToList(),
+            removed,
+            mods.Select(m => (m.ModName, (int)m.Priority)).ToList());
+
+        var generated = Integrations.GenerateFiles(game.PluginId, definition.GameType!, context, cancellationToken);
+        if (generated is null || generated.Files.Count == 0)
+        {
+            return (resolution.Desired, resolution.Conflicts, generated);
+        }
+
+        var extra = GeneratedDesired(gameId, definition, generated.Files, stageGenerated);
+        var overridden = extra.Select(e => (e.RootId, e.PathKey)).ToHashSet();
+        var combined = resolution.Desired.Where(d => !overridden.Contains((d.RootId, d.PathKey))).Concat(extra).ToList();
+        return (combined, resolution.Conflicts, generated);
+    }
+
+    private List<DesiredFile> GeneratedDesired(string gameId, GameDefinition definition, IReadOnlyList<GeneratedFile> files, bool stage)
+    {
+        if (files.Count > 32)
+        {
+            throw new ModItException("The game plugin tried to generate too many files.");
+        }
+
+        // Deterministic archive: sorted entries, fixed timestamps, no compression → same content, same hash.
+        var entries = new SortedDictionary<string, (string Root, string Rel, byte[] Bytes)>(StringComparer.Ordinal);
+        foreach (var f in files)
+        {
+            if (!definition.Roots.ContainsKey(f.RootId))
+            {
+                throw new ModItException($"The game plugin tried to write to an unknown location '{f.RootId}'.");
+            }
+
+            var rel = Archives.ArchivePathValidator.Normalize(f.RelPath);
+            var bytes = System.Text.Encoding.UTF8.GetBytes(f.Content);
+            if (bytes.Length > 1024 * 1024)
+            {
+                throw new ModItException("A generated file is larger than 1 MB.");
+            }
+
+            entries[$"{f.RootId}/{rel}"] = (f.RootId, rel, bytes);
+        }
+
+        using var ms = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (name, e) in entries)
+            {
+                var entry = zip.CreateEntry(name, System.IO.Compression.CompressionLevel.NoCompression);
+                entry.LastWriteTime = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+                using var s = entry.Open();
+                s.Write(e.Bytes);
+            }
+        }
+
+        var zipBytes = ms.ToArray();
+        var version = Hashing.Hex(Hashing.Sha256(zipBytes))[..12];
+        var plan = new InstallPlan
+        {
+            Rules = entries.Values.Select(e => e.Root).Distinct().Select(r => new MappingRule(r, r, "")).ToList(),
+            StripSingleTopFolder = false,
+        };
+
+        var game = ResolveGame(gameId);
+        var existing = Library.FindMod(game.Id, GeneratedModName) is { } mod
+            ? Library.ListModVersions(mod.Id).FirstOrDefault(v => v.Version == version) is { } v
+                ? Library.ListStagingsForMod(mod.Id).FirstOrDefault(s => s.ModVersionId == v.Id)
+                : null
+            : null;
+
+        if (existing is null && stage)
+        {
+            var temp = Path.Combine(Paths.TempDir, $"generated-{Ids.New()}.zip");
+            File.WriteAllBytes(temp, zipBytes);
+            try
+            {
+                existing = InstallMod(gameId, temp, GeneratedModName, version, plan,
+                    origin: new ArchiveOrigin("modit", "{\"generated\":true}", "generated")).Staging;
+            }
+            finally
+            {
+                File.Delete(temp);
+            }
+        }
+
+        if (existing is not null)
+        {
+            return Library.GetStagingFiles(existing.Id)
+                .Select(f => new DesiredFile(f.RootId, f.PathKey, f.RelPath, existing.Id, existing.Uid, f.Xxh128, f.Size) { ForceCopy = true })
+                .ToList();
+        }
+
+        // Preview of content not staged yet: it will certainly be (re)written.
+        return entries.Values.Select(e =>
+        {
+            var h = new System.IO.Hashing.XxHash128();
+            h.Append(e.Bytes);
+            return new DesiredFile(e.Root, PathKeys.For(e.Rel), e.Rel, -1, "", h.GetHashAndReset(), e.Bytes.Length) { ForceCopy = true };
+        }).ToList();
     }
 
     public DeploymentReport Deploy(string gameId, string profile, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
@@ -451,8 +587,14 @@ public sealed class ModItApp
             throw new ModItException($"{corrupt.Count} staged mod(s) are marked corrupt; run 'modit verify --repair' first.");
         }
 
-        var resolution = ConflictResolver.Resolve(files);
-        return Run(installation, p, "deploy", resolution.Desired, p.Strategy, null, progress, cancellationToken);
+        var (desired, _, generated) = BuildDesired(gameId, installation, p, stageGenerated: true, cancellationToken);
+        var report = Run(installation, p, "deploy", desired, p.Strategy, null, progress, cancellationToken);
+        foreach (var d in generated?.Diagnostics ?? [])
+        {
+            report.Warnings.Add($"[{d.Severity}] {d.Message}");
+        }
+
+        return report;
     }
 
     /// <summary>Removes every deployed file and restores every displaced original: the game returns to its baseline.</summary>
@@ -523,8 +665,8 @@ public sealed class ModItApp
             {
                 var p = Library.GetProfile(profileId);
                 using var _ = InstallationLock.Acquire(Paths, installation.Uid, LockTimeout);
-                var resolution = ConflictResolver.Resolve(Library.GetProfileFiles(p.Id));
-                var report = Run(installation, p, "deploy", resolution.Desired, p.Strategy, force, progress, cancellationToken);
+                var (desired, _, _) = BuildDesired(gameId, installation, p, stageGenerated: true, cancellationToken);
+                var report = Run(installation, p, "deploy", desired, p.Strategy, force, progress, cancellationToken);
                 actions.Add($"redeployed {force.Count} file(s); {report.Quarantined.Count} modified file(s) moved to the overwrite folder");
             }
         }

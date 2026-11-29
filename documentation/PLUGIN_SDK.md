@@ -18,6 +18,8 @@
 >
 > **Added in Milestone 5:** the optional `source/readProfile` (read another manager's profile through a host handle), and `profileImport` (label and file patterns) in `source/describe`, so the app's wording comes from the plugin.
 >
+> **Added in Milestone 6:** the optional `game/generateFiles` (set `generatesFiles` in the game type), with merged **view handles** for each deploy root (`view:` handles need `fs.game.read`), and `host/fs.readBytes` (≤ 1 MiB) and `host/fs.readBytesMany` (the same range from ≤ 500 files, ≤ 64 KiB each, missing files as `null`). All host calls count against a 200 requests/second limit, so batch reads. `plugins/games/ModIt.Game.SkyrimSE` is the reference.
+>
 > **Not implemented yet:** UI contribution, intents, secrets, processes, signing and the registry. The C# SDK is `src/ModIt.Plugins.Sdk`. Reference plugins are `plugins/games/ModIt.Game.Generic`, `plugins/games/ModIt.Game.Repo` and `plugins/sources/ModIt.Source.Thunderstore`.
 
 ## 1. Plugin model
@@ -174,6 +176,7 @@ All host methods are checked against granted permissions. A denial returns `MIT-
 | `host/fs.stat {handle}` | same | size, mtime, hashes (computed on request) |
 | `host/fs.readText {handle, maxBytes}` | same | ≤ 4 MiB, UTF-8/UTF-16 detection |
 | `host/fs.readBytes {handle, offset, length}` | same | ≤ 1 MiB per call, for header parsing (e.g., ESP flags) |
+| `host/fs.readBytesMany {handle, paths, offset, length}` | same | ≤ 500 paths, ≤ 64 KiB each, ≤ 8 MiB total; missing files are `null` (implemented in M6) |
 | `host/fs.writeText {handle, content}` | `plugindata` only, or a generated file through the deploy engine | Direct writes into game folders are not allowed. Use `game.deployRules` / generated files. |
 | `host/fs.hash {handle, algo}` | read on root | sha256, sha1, md5, xxh128 |
 

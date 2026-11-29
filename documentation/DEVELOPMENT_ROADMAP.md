@@ -207,6 +207,29 @@ See the detailed proposal at the end of this document.
 
 **Exit:** a 300+ mod real Skyrim setup can be imported from MO2 or Vortex, managed, and purged safely. Load order validation and conflict views are correct against fixtures.
 
+### M6 status (2026-11-29): Skyrim SE game plugin implemented; Nexus and the heavy tooling deferred
+
+- **Done and tested:**
+  - **`modit.game.skyrimse`** (sandboxed, permissions `fs.archive.read`, `fs.game.read`, `fs.game.deploy`):
+    - Found through Steam (489830); `SkyrimSE.exe` required; launch through `steam://rungameid/489830`.
+    - Three deploy roots: the game folder, `Data`, and `%LOCALAPPDATA%\Skyrim Special Edition` (via `${known:LocalAppData}`).
+    - **Install mapping:** a `Data/` folder maps into Data, and wrapper folders (`MyMod_v2/Data/…`) are recognized. SKSE archives send their `Data` contents into Data and the loader and DLLs next to the game executable. Loose archives map into Data.
+    - **FOMOD:** installers are refused with an explanation rather than installed wrongly.
+  - **Load order:** TES4 headers (ESM `0x1`, light `0x200`, `MAST`, `XXXX`) are read through the host. Implicit masters (Skyrim.esm, Update.esm, the DLC, and `Skyrim.ccc` entries that are present) come first, then masters, then other plugins by mod priority, with every plugin's masters moved before it.
+  - **`Plugins.txt`** is generated at deploy time, always copied and never linked, so the game rewriting it can't change a staged file. It is deterministic (redeploying is a no-op), and purge restores the user's original file.
+  - **Diagnostics:** missing master, master loaded after dependent, more than 254 full or 4,096 light plugins, unmanaged plugins, SKSE files missing or not used by the Steam launch, unreadable plugin. They appear in the deploy preview, as deploy warnings, and on the game Overview.
+  - **New host contract:** `game/generateFiles` with **merged view handles** (the deploy root as it will look: disk + staged mods − removed mods), and `host/fs.readBytes` / `host/fs.readBytesMany`. The core stages generated files as a `[generated]` mod (a deterministic zip) through the normal journal, so they get crash recovery, verify and purge for free. `DesiredFile.ForceCopy` marks files that must not be hardlinked.
+  - **Desktop:** a Load order section with indexes and diagnostics callouts on the Overview.
+  - **Tests:** a full deploy, order, `Plugins.txt` and purge round trip through the real sandboxed plugin (fake game folder and fake LocalAppData), FOMOD refusal, and the 254-plugin limit with 255 plugins (this exposed the host's 200 req/s rate limit, hence the batched `fs.readBytesMany`).
+- **Not done yet:**
+  - **Nexus Mods source:** this needs the owner to register an application with Nexus, or to use a personal API key in development mode. Either way ModIt never automates premium-only downloads; free users go through `nxm://` and the browser, and registering that handler needs the owner's go-ahead.
+  - **FOMOD wizard:** this needs declarative plugin UI (the wizard is host-rendered), which isn't built yet.
+  - **Load order editing:** manual reordering in the app, and LOOT (a GPL review is pending).
+  - **Other Skyrim tooling:** BSA/BA2 indexing, the conflict matrix and Data tree, INI overlays, GOG detection, and executable-version checks for SKSE and Address Library.
+  - **Launch:** SKSE launch (the host only allows `steam://` today) and MO2/Vortex import.
+  - **Real-install validation:** no real Skyrim install has been tested yet. That would write to a real Data folder and Plugins.txt, so it waits for the owner's approval.
+  - **Performance budget:** the 2,000-mod / 3,500-plugin budget is unverified.
+
 ## M7 — Minecraft + Modrinth (≈ 5–6 weeks)
 
 - `modit.source.modrinth` (User-Agent, rate limits, hash lookup).

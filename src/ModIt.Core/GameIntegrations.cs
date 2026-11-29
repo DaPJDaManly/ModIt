@@ -20,9 +20,29 @@ public sealed record GameTypeDescriptor(
     /// <summary>URI that starts the game (e.g. steam://rungameid/…), if the game can be launched.</summary>
     public string? LaunchUri { get; init; }
 
+    /// <summary>The integration writes files at deploy time (e.g. a plugin load-order file).</summary>
+    public bool GeneratesFiles { get; init; }
+
     /// <summary>Key identifying this game type across plugins ("pluginId:gameType").</summary>
     public string Key => $"{PluginId}:{GameType}";
 }
+
+/// <summary>A file the profile deploys: where it goes, where its staged copy is, and which mod provides it.</summary>
+public sealed record GenerationFile(string RootId, string RelPath, string StagedPath, string ModName);
+
+/// <summary>What a game integration sees when generating files: each root as it will look after deployment.</summary>
+public sealed record GenerationContext(
+    string ProfileName,
+    IReadOnlyDictionary<string, string> Roots,
+    IReadOnlyList<GenerationFile> Files,
+    IReadOnlySet<(string RootId, string PathKey)> Removed,
+    IReadOnlyList<(string Name, int Priority)> Mods);
+
+public sealed record GameDiagnostic(string Severity, string Code, string Message);
+
+public sealed record GeneratedFile(string RootId, string RelPath, string Content);
+
+public sealed record GeneratedFiles(IReadOnlyList<GeneratedFile> Files, IReadOnlyList<GameDiagnostic> Diagnostics, IReadOnlyList<string> Order);
 
 /// <summary>A game integration's decision about how an archive is installed.</summary>
 public sealed record InstallPlanProposal(InstallPlan Plan, string? ModName, string? Version, IReadOnlyList<string> Notes);
@@ -43,6 +63,9 @@ public interface IGameIntegrations
     /// <paramref name="packageHint"/> identifies the package when it came from a mod source (e.g. "Owner-Name-1.0.0").
     /// </summary>
     InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint, CancellationToken cancellationToken);
+
+    /// <summary>Files the integration wants written at deploy time, with diagnostics. Null when it has none.</summary>
+    GeneratedFiles? GenerateFiles(string pluginId, string gameType, GenerationContext context, CancellationToken cancellationToken) => null;
 }
 
 public sealed class NoGameIntegrations : IGameIntegrations

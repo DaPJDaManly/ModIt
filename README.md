@@ -2,12 +2,13 @@
 
 A universal, extensible, user-controlled mod manager for PC games. Licensed under the [Mozilla Public License 2.0](LICENSE).
 
-**Status: Milestones 1–5 (M3–M5 partially).** Implemented so far:
+**Status: Milestones 1–6 (M3–M6 partially).** Implemented so far:
 - **Core engine:** content store, safe archive extraction, transactional deployment with crash recovery, and profiles.
 - **Desktop app.**
 - **Sandboxed plugin platform.**
 - **First real game:** **R.E.P.O.** (found through Steam, BepInEx layout, launch through Steam) with **Thunderstore** browsing and installation, dependencies included.
 - **Modlists:** share profiles as `.mwlist` files, import them (hash-verified, mods fetched from their original sources), and compare. You can also import r2modman / Thunderstore Mod Manager profiles.
+- **Skyrim Special Edition:** found through Steam. Mods go into Data or next to the game (SKSE). The plugin load order is computed from plugin headers and `Plugins.txt` is written at deploy, with diagnostics such as missing masters and plugin limits. Not yet: Nexus Mods, FOMOD installers, or manual load-order editing.
 
 See [documentation/DEVELOPMENT_ROADMAP.md](documentation/DEVELOPMENT_ROADMAP.md).
 

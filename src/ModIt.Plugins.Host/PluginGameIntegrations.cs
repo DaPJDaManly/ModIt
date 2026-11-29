@@ -37,6 +37,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         SteamAppId = g.SteamAppId is not null && g.SteamAppId.All(char.IsAsciiDigit) ? g.SteamAppId : null,
                         RequiredFiles = g.RequiredFiles.Where(f => !f.Contains("..", StringComparison.Ordinal) && !Path.IsPathRooted(f)).ToList(),
                         LaunchUri = launch,
+                        GeneratesFiles = g.GeneratesFiles,
                     });
                 }
             }
@@ -50,6 +51,62 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
     }
 
     public bool IsAvailable(string pluginId) => manager.IsUsable(pluginId);
+
+    public GeneratedFiles? GenerateFiles(string pluginId, string gameType, GenerationContext context, CancellationToken cancellationToken)
+    {
+        var granted = manager.Get(pluginId)?.Permissions.Where(p => p.Granted).Select(p => p.Name).ToHashSet() ?? [];
+        if (!granted.Contains(Permissions.GameDeploy) || !granted.Contains(Permissions.GameRead))
+        {
+            return new GeneratedFiles([], [new GameDiagnostic("warning", "MIT-PERMISSION",
+                "The game plugin isn't allowed to read the game folder or write generated files, so files it would normally create (such as a load order) were skipped.")], []);
+        }
+
+        var handles = new List<string>();
+        try
+        {
+            var roots = new List<RootViewDto>();
+            foreach (var (rootId, path) in context.Roots)
+            {
+                var overlay = context.Files.Where(f => f.RootId == rootId)
+                    .GroupBy(f => f.RelPath.Replace('\\', '/').ToLowerInvariant())
+                    .ToDictionary(g => g.Key, g => g.Last().StagedPath);
+                var hidden = context.Removed.Where(r => r.RootId == rootId).Select(r => r.PathKey).ToHashSet();
+                var handle = manager.Handles.RegisterView(pluginId, new MergedView(path, overlay, hidden));
+                handles.Add(handle);
+                roots.Add(new RootViewDto(rootId, handle));
+            }
+
+            var request = new GenerateFilesParams
+            {
+                GameType = gameType,
+                ProfileName = context.ProfileName,
+                Roots = roots,
+                Mods = context.Mods.Select(m => new DeployedModDto(m.Name, m.Priority)).ToList(),
+                Files = context.Files.Select(f => new DeployedFileDto(f.RootId, f.RelPath, f.ModName)).ToList(),
+            };
+            var node = manager.RequestAsync(pluginId, Methods.GameGenerateFiles, request, TimeSpan.FromSeconds(60), cancellationToken).GetAwaiter().GetResult();
+            var result = node.Deserialize<GenerateFilesResult>(JsonRpcConnection.JsonOptions) ?? new GenerateFilesResult();
+            return new GeneratedFiles(
+                result.Files.Select(f => new GeneratedFile(f.RootId, f.RelPath, f.Content)).ToList(),
+                result.Diagnostics.Take(200).Select(d => new GameDiagnostic(d.Severity, d.Code, d.Message.Length > 500 ? d.Message[..500] : d.Message)).ToList(),
+                result.Order.Take(10_000).ToList());
+        }
+        catch (PluginUnavailableException ex)
+        {
+            throw new ModItException(ex.Message);
+        }
+        catch (RemoteRpcException ex)
+        {
+            throw new ModItException($"The game plugin '{pluginId}' couldn't prepare the deployment: {ex.Message}");
+        }
+        finally
+        {
+            foreach (var h in handles)
+            {
+                manager.Handles.Revoke(h);
+            }
+        }
+    }
 
     public InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint, CancellationToken cancellationToken)
     {

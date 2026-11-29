@@ -21,6 +21,7 @@ public static class Methods
     // game contract (host → plugin)
     public const string GameDescribe = "game/describe";
     public const string GamePlanInstall = "game/planInstall";
+    public const string GameGenerateFiles = "game/generateFiles";
 
     // source contract (host → plugin)
     public const string SourceDescribe = "source/describe";
@@ -34,6 +35,8 @@ public static class Methods
     public const string HostNetFetch = "host/net.fetch";
     public const string HostFsReadText = "host/fs.readText";
     public const string HostFsList = "host/fs.list";
+    public const string HostFsReadBytes = "host/fs.readBytes";
+    public const string HostFsReadBytesMany = "host/fs.readBytesMany";
     public const string HostKvGet = "host/kv.get";
     public const string HostKvSet = "host/kv.set";
     public const string HostKvDelete = "host/kv.delete";
@@ -78,7 +81,56 @@ public sealed record GameTypeInfo
 
     /// <summary>How to start the game (only steam:// URIs are accepted by the host today).</summary>
     public string? LaunchUri { get; init; }
+
+    /// <summary>The plugin implements game/generateFiles (e.g. a plugin load-order file written at deploy time).</summary>
+    public bool GeneratesFiles { get; init; }
 }
+
+/// <summary>A deploy root as it will look after deployment: game files on disk, plus staged mods, minus mods being removed.</summary>
+public sealed record RootViewDto(string RootId, string Handle);
+
+public sealed record DeployedModDto(string Name, int Priority);
+
+/// <summary>A file the profile deploys, and which mod provides it.</summary>
+public sealed record DeployedFileDto(string RootId, string RelPath, string ModName);
+
+public sealed record GenerateFilesParams
+{
+    public required string GameType { get; init; }
+
+    public required string ProfileName { get; init; }
+
+    public required IReadOnlyList<RootViewDto> Roots { get; init; }
+
+    /// <summary>Enabled mods, lowest priority first.</summary>
+    public required IReadOnlyList<DeployedModDto> Mods { get; init; }
+
+    public required IReadOnlyList<DeployedFileDto> Files { get; init; }
+}
+
+public sealed record GeneratedFileDto(string RootId, string RelPath, string Content);
+
+/// <summary>Severity: "error" | "warning" | "info".</summary>
+public sealed record DiagnosticDto(string Severity, string Code, string Message);
+
+public sealed record GenerateFilesResult
+{
+    public IReadOnlyList<GeneratedFileDto> Files { get; init; } = [];
+
+    public IReadOnlyList<DiagnosticDto> Diagnostics { get; init; } = [];
+
+    /// <summary>Optional human-readable ordering the plugin decided (e.g. the plugin load order), for display.</summary>
+    public IReadOnlyList<string> Order { get; init; } = [];
+}
+
+public sealed record FsReadBytesParams(string Handle, string Path, long Offset, int Length);
+
+public sealed record FsReadBytesResult(byte[] Data, long FileLength);
+
+/// <summary>Reads the same byte range from many files in one call (e.g. plugin headers). ≤ 500 paths, ≤ 64 KiB each.</summary>
+public sealed record FsReadBytesManyParams(string Handle, IReadOnlyList<string> Paths, long Offset, int Length);
+
+public sealed record FsReadBytesManyResult(IReadOnlyList<FsReadBytesResult?> Results);
 
 public sealed record GameDescribeResult(IReadOnlyList<GameTypeInfo> Games);
 

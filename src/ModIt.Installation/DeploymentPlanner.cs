@@ -29,7 +29,11 @@ public static class Strategies
 }
 
 /// <summary>A file the profile wants deployed (after conflict resolution).</summary>
-public sealed record DesiredFile(string RootId, string PathKey, string RelPath, long StagingId, string StagingUid, byte[] Xxh128, long Size);
+public sealed record DesiredFile(string RootId, string PathKey, string RelPath, long StagingId, string StagingUid, byte[] Xxh128, long Size)
+{
+    /// <summary>Always copied, never hard-linked (files the game itself rewrites, such as generated load-order files).</summary>
+    public bool ForceCopy { get; init; }
+}
 
 /// <summary>A path provided by more than one enabled mod.</summary>
 public sealed record FileConflict(string RootId, string RelPath, string WinnerStagingUid, IReadOnlyList<string> LoserStagingUids);
@@ -128,7 +132,7 @@ public sealed class DeploymentPlanner(ModItPaths paths)
         bool IsUnchanged(DeployedFileRow cur, DesiredFile d) =>
             !(input.ForceRedeploy?.Contains((cur.RootId, cur.PathKey)) ?? false) &&
             cur.StagingId == d.StagingId && Hashing.Equal(cur.Xxh128, d.Xxh128) &&
-            (cur.Method == input.Strategy || input.Strategy == Strategies.Hardlink);
+            (d.ForceCopy ? cur.Method == Strategies.Copy : cur.Method == input.Strategy || input.Strategy == Strategies.Hardlink);
 
         // Phase 1: remove deployed files that are no longer wanted or must change; restore originals.
         foreach (var cur in input.CurrentFiles.OrderBy(f => f.RootId, StringComparer.Ordinal).ThenBy(f => f.PathKey, StringComparer.Ordinal))
@@ -226,7 +230,7 @@ public sealed class DeploymentPlanner(ModItPaths paths)
                 }
             }
 
-            ops.Add(NewOp(input, ops.Count, input.Strategy == Strategies.Hardlink ? OpKinds.Link : OpKinds.Copy, target, d.RootId, d.RelPath,
+            ops.Add(NewOp(input, ops.Count, input.Strategy == Strategies.Hardlink && !d.ForceCopy ? OpKinds.Link : OpKinds.Copy, target, d.RootId, d.RelPath,
                 paths.StagingFile(d.StagingUid, d.RootId, d.RelPath), d.StagingId, d.Xxh128, d.Size));
         }
 

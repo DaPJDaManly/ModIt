@@ -129,6 +129,9 @@ public sealed class DeploymentReport
 
     public List<string> DirsKeptNotEmpty { get; } = [];
 
+    /// <summary>Warnings from the game integration (e.g. missing masters), shown with the result.</summary>
+    public List<string> Warnings { get; } = [];
+
     /// <summary>Wall-clock time per phase (plan, journal, operations, commit), for diagnostics.</summary>
     public Dictionary<string, TimeSpan> Timings { get; } = [];
 

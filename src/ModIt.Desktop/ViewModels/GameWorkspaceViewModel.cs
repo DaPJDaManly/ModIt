@@ -134,7 +134,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     ];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsMods), nameof(IsFiles), nameof(IsBrowse))]
+    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsMods), nameof(IsFiles), nameof(IsBrowse), nameof(IsLoadOrder))]
     public partial WorkspaceSection SelectedSection { get; set; }
 
     public bool IsOverview => SelectedSection.Id == "overview";
@@ -144,6 +144,18 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public bool IsFiles => SelectedSection.Id == "files";
 
     public bool IsBrowse => SelectedSection.Id == "browse";
+
+    public bool IsLoadOrder => SelectedSection.Id == "loadorder";
+
+    private static readonly WorkspaceSection LoadOrderSection = new("loadorder", "Load order", "IconLayers");
+
+    /// <summary>Load order decided by the game plugin (for games that have one), lowest first.</summary>
+    public ObservableCollection<string> LoadOrder { get; } = [];
+
+    /// <summary>Problems and notes reported by the game plugin for the selected profile.</summary>
+    public ObservableCollection<Services.NotificationItem> Diagnostics { get; } = [];
+
+    public bool HasDiagnostics => Diagnostics.Count > 0;
 
     partial void OnSelectedSectionChanged(WorkspaceSection value)
     {
@@ -416,7 +428,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             var rows = profile is null ? [] : core.Library.ListProfileMods(profile.Id);
             var inProfile = rows.Select(r => r.ModId).ToHashSet();
             var available = core.Library.ListMods(game.Id)
-                .Where(m => !inProfile.Contains(m.Id))
+                .Where(m => !inProfile.Contains(m.Id) && m.Name != ModIt.Core.ModItApp.GeneratedModName)
                 .Select(m => new AvailableMod(m.Name, string.Join(", ", core.Library.ListModVersions(m.Id).Select(v => v.Version))))
                 .ToList();
             DeploymentPreview? preview = profile is null ? null : core.PreviewDeploy(_gameId, profile.Name);
@@ -469,6 +481,26 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         {
             PendingCount = 0;
             UnchangedCount = 0;
+        }
+
+        // Game-plugin output: load order (as its own section) and diagnostics (on the overview).
+        LoadOrder.Clear();
+        Diagnostics.Clear();
+        foreach (var (plugin, index) in (data.preview?.Generated?.Order ?? []).Select((p, i) => (p, i)))
+        {
+            LoadOrder.Add($"{index:X2}  {plugin}");
+        }
+
+        foreach (var d in data.preview?.Generated?.Diagnostics ?? [])
+        {
+            var level = d.Severity switch { "error" => NotificationLevel.Error, "warning" => NotificationLevel.Warning, _ => NotificationLevel.Info };
+            Diagnostics.Add(new NotificationItem(level, d.Code, d.Message, DateTimeOffset.Now));
+        }
+
+        OnPropertyChanged(nameof(HasDiagnostics));
+        if (LoadOrder.Count > 0 && !Sections.Contains(LoadOrderSection))
+        {
+            Sections.Insert(Math.Min(2, Sections.Count), LoadOrderSection);
         }
 
         OnPropertyChanged(nameof(StatusText));
@@ -705,6 +737,12 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         {
             Services.Notifications.Show(NotificationLevel.Warning, "Some files were copied",
                 $"{r.HardlinkFallbacks.Count:N0} file(s) couldn't be hard-linked and were copied instead (e.g. different drive).");
+        }
+
+        foreach (var warning in r.Warnings.Where(w => !w.StartsWith("[info]", StringComparison.Ordinal)).Take(5))
+        {
+            Services.Notifications.Show(warning.StartsWith("[error]", StringComparison.Ordinal) ? NotificationLevel.Error : NotificationLevel.Warning,
+                $"{DisplayName} reports a problem", warning[(warning.IndexOf(']') + 2)..]);
         }
 
         if (r.Quarantined.Count > 0)

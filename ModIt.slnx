@@ -3,6 +3,7 @@
   <Folder Name="/plugins/games/">
     <Project Path="plugins/games/ModIt.Game.Generic/ModIt.Game.Generic.csproj" />
     <Project Path="plugins/games/ModIt.Game.Repo/ModIt.Game.Repo.csproj" />
+    <Project Path="plugins/games/ModIt.Game.SkyrimSE/ModIt.Game.SkyrimSE.csproj" />
   </Folder>
   <Folder Name="/plugins/sources/">
     <Project Path="plugins/sources/ModIt.Source.Thunderstore/ModIt.Source.Thunderstore.csproj" />
