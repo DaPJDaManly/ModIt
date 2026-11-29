@@ -1,0 +1,105 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ModIt.Desktop.ViewModels"
+             x:Class="ModIt.Desktop.Views.PluginsView"
+             x:DataType="vm:PluginsViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PagePadding}" Spacing="18" MaxWidth="1000" HorizontalAlignment="Left">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="title" Text="Plugins" />
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Plugins teach ModIt about games and mod sites. Each runs in its own sandbox with no access to your files or the network; ModIt does everything on its behalf, and only what you allow." />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="subtle" Content="Refresh" Command="{Binding RefreshCommand}" VerticalAlignment="Top" />
+      </Grid>
+
+      <Border Classes="callout warning" IsVisible="{Binding PluginsUnavailable}">
+        <TextBlock TextWrapping="Wrap" Text="Plugins are not available in this session." />
+      </Border>
+
+      <ItemsControl ItemsSource="{Binding Plugins}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:PluginItemViewModel">
+            <Border Classes="card" Margin="0,0,0,14">
+              <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <Border Width="40" Height="40" CornerRadius="10" Background="{DynamicResource AccentSubtleBrush}" Margin="0,0,14,0">
+                    <PathIcon Data="{StaticResource IconPlugins}" Foreground="{DynamicResource AccentBrush}" />
+                  </Border>
+                  <StackPanel Grid.Column="1" Spacing="2">
+                    <TextBlock Classes="heading" Text="{Binding Name}" />
+                    <TextBlock Classes="caption">
+                      <Run Text="{Binding KindLabel}" />
+                      <Run Text=" · " />
+                      <Run Text="{Binding Publisher}" />
+                      <Run Text=" · v" />
+                      <Run Text="{Binding Version}" />
+                      <Run Text=" · " />
+                      <Run Text="{Binding Id}" />
+                    </TextBlock>
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="2" IsChecked="{Binding Enabled}" OnContent="On" OffContent="Off"
+                                IsEnabled="{Binding !HasProblems}" AutomationProperties.Name="{Binding Name, StringFormat='Turn {0} on or off'}" />
+                </Grid>
+
+                <TextBlock Classes="muted" Text="{Binding Description}" TextWrapping="Wrap"
+                           IsVisible="{Binding Description, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+                <WrapPanel>
+                  <Border Classes="pill" Margin="0,0,8,0"><TextBlock Classes="caption" Text="{Binding StateText}" /></Border>
+                  <Border Classes="pill success" IsVisible="{Binding !IsUnsandboxed}">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                      <PathIcon Data="{StaticResource IconShield}" Width="11" Height="11" Foreground="{DynamicResource SuccessBrush}" />
+                      <TextBlock Classes="caption" Text="{Binding IsolationText}" Foreground="{DynamicResource SuccessBrush}" />
+                    </StackPanel>
+                  </Border>
+                  <Border Classes="pill warning" IsVisible="{Binding IsUnsandboxed}">
+                    <TextBlock Classes="caption" Text="{Binding IsolationText}" Foreground="{DynamicResource WarningBrush}" />
+                  </Border>
+                </WrapPanel>
+
+                <Border Classes="callout danger" IsVisible="{Binding HasError}">
+                  <TextBlock TextWrapping="Wrap" Text="{Binding LastError, StringFormat='Last problem: {0}'}" />
+                </Border>
+                <Border Classes="callout danger" IsVisible="{Binding HasProblems}">
+                  <ItemsControl ItemsSource="{Binding Problems}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="x:String"><TextBlock TextWrapping="Wrap" Text="{Binding}" /></DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Border>
+
+                <StackPanel Spacing="6">
+                  <TextBlock Classes="overline" Text="PERMISSIONS" />
+                  <TextBlock Classes="caption" Text="This plugin asks for no permissions." IsVisible="{Binding !Permissions.Count}" />
+                  <ItemsControl ItemsSource="{Binding Permissions}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:PermissionItemViewModel">
+                        <Grid ColumnDefinitions="Auto,*" Margin="0,2">
+                          <CheckBox IsChecked="{Binding Granted}" AutomationProperties.Name="{Binding Description}" VerticalAlignment="Top" />
+                          <StackPanel Grid.Column="1" Margin="4,0,0,0">
+                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasReason}" Text="{Binding Reason, StringFormat='Why: {0}'}" />
+                          </StackPanel>
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+
+                <Expander Header="Recent activity" IsVisible="{Binding HasActivity}" HorizontalAlignment="Stretch">
+                  <ItemsControl ItemsSource="{Binding RecentActivity}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="x:String"><TextBlock Classes="mono" Text="{Binding}" TextTrimming="CharacterEllipsis" /></DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Expander>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>ModIt.Plugins.Tests</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ModIt.Platform.Windows\ModIt.Platform.Windows.csproj" />
+    <ProjectReference Include="..\..\src\ModIt.Plugins.Host\ModIt.Plugins.Host.csproj" />
+    <ProjectReference Include="..\..\src\ModIt.Plugins.Sdk\ModIt.Plugins.Sdk.csproj" />
+    <ProjectReference Include="..\ModIt.TestPlugins.Probe\ModIt.TestPlugins.Probe.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <BundledPlugin Include="..\..\plugins\games\ModIt.Game.Generic\ModIt.Game.Generic.csproj" />
+    <BundledPlugin Include="..\ModIt.TestPlugins.Chaos\ModIt.TestPlugins.Chaos.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

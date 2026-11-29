@@ -26,9 +26,16 @@ public interface IThemeService
 }
 
 /// <summary>Shared services handed to every page view model.</summary>
-public sealed class AppServices(ModItApp core, IDialogService dialogs, IThemeService theme, NotificationsViewModel? notifications = null)
+public sealed class AppServices(ModItApp core, IDialogService dialogs, IThemeService theme, NotificationsViewModel? notifications = null,
+    ModIt.Plugins.Host.PluginManager? plugins = null, ModIt.Plugins.Host.PluginGameIntegrations? gameIntegrations = null)
 {
     public ModItApp Core { get; } = core;
+
+    /// <summary>The plugin host, when plugins are enabled for this session.</summary>
+    public ModIt.Plugins.Host.PluginManager? Plugins { get; } = plugins;
+
+    /// <summary>Re-asks game plugins for their game types (after plugins are enabled/disabled).</summary>
+    public Task RefreshGameTypesAsync() => gameIntegrations?.RefreshAsync() ?? Task.CompletedTask;
 
     public IDialogService Dialogs { get; } = dialogs;
 

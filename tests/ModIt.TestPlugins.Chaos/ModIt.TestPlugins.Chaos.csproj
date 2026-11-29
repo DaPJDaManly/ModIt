@@ -1,0 +1,11 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Test-only plugin that misbehaves on request (hangs, crashes, floods, tries to escape). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ModIt.TestPlugins.Chaos</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ModIt.Plugins.Sdk\ModIt.Plugins.Sdk.csproj" />
+  </ItemGroup>
+</Project>

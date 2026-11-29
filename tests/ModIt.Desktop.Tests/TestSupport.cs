@@ -105,6 +105,10 @@ public sealed class FakeDialogs : IDialogService
     }
 
     public Task<string?> PromptAsync(string title, string label, string initialValue = "") => Task.FromResult(Prompts.Dequeue());
+
+    public Queue<int?> Choices { get; } = new();
+
+    public Task<int?> ChooseAsync(string title, string message, IReadOnlyList<string> options) => Task.FromResult(Choices.Dequeue());
 }
 
 public sealed class FakeTheme : IThemeService
@@ -117,15 +121,34 @@ public sealed class FakeTheme : IThemeService
 /// <summary>Temp data directory, fake game folder, and archives for UI tests.</summary>
 public sealed class DesktopTestEnv : IDisposable
 {
-    public DesktopTestEnv()
+    public DesktopTestEnv(bool withPlugins = false)
     {
         Root = Path.Combine(Path.GetTempPath(), "modit-tests", "desktop-" + Guid.NewGuid().ToString("N")[..10]);
         GameDir = Path.Combine(Root, "game");
         Directory.CreateDirectory(GameDir);
         Directory.CreateDirectory(Path.Combine(Root, "archives"));
-        Core = ModItApp.Open(Path.Combine(Root, "home"), PlatformFactory.CreateForCurrentOs());
-        Services = new AppServices(Core, Dialogs, new FakeTheme(), new NotificationsViewModel(TimeSpan.FromMilliseconds(50)));
+        var home = Path.Combine(Root, "home");
+        ModIt.Plugins.Host.PluginGameIntegrations? integrations = null;
+        if (withPlugins && OperatingSystem.IsWindows())
+        {
+            Plugins = new ModIt.Plugins.Host.PluginManager(new ModIt.Plugins.Host.PluginHostOptions
+            {
+                PluginsRoot = Path.Combine(home, "plugins"),
+                DataRoot = Path.Combine(home, "plugin-data"),
+                LogsRoot = Path.Combine(home, "logs", "plugins"),
+                BundledDirectories = [Path.Combine(AppContext.BaseDirectory, "plugins")],
+                Sandbox = new AppContainerSandbox(),
+            });
+            Plugins.InstallBundledAndDiscover();
+            integrations = new ModIt.Plugins.Host.PluginGameIntegrations(Plugins);
+            integrations.RefreshAsync().GetAwaiter().GetResult();
+        }
+
+        Core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), integrations: integrations);
+        Services = new AppServices(Core, Dialogs, new FakeTheme(), new NotificationsViewModel(TimeSpan.FromMilliseconds(50)), Plugins, integrations);
     }
+
+    public ModIt.Plugins.Host.PluginManager? Plugins { get; }
 
     public string Root { get; }
 
@@ -152,6 +175,7 @@ public sealed class DesktopTestEnv : IDisposable
 
     public void Dispose()
     {
+        Plugins?.DisposeAsync().AsTask().GetAwaiter().GetResult();
         SqliteDatabase.ClearAllPools();
         try
         {

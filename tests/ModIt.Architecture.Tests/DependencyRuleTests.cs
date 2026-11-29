@@ -16,9 +16,13 @@ public sealed partial class DependencyRuleTests
         { "ModIt.Installation", ["ModIt.Platform", "ModIt.Storage", "ModIt.Archives"] },
         { "ModIt.Core", ["ModIt.Platform", "ModIt.Storage", "ModIt.Archives", "ModIt.Installation"] },
         { "ModIt.UI", [] }, // design system: no app logic
-        // Desktop composes Core + UI. It reads Storage/Installation records (rows, op kinds) for display;
+        { "ModIt.Plugins.Protocol", [] }, // wire contracts: BCL only
+        { "ModIt.Plugins.Sdk", ["ModIt.Plugins.Protocol"] }, // plugin authors get nothing of the app
+        // The host adapts plugins to the core's IGameIntegrations seam; the core never references plugins.
+        { "ModIt.Plugins.Host", ["ModIt.Plugins.Protocol", "ModIt.Platform", "ModIt.Core", "ModIt.Installation"] },
+        // Desktop composes Core + UI + plugin host. It reads Storage/Installation records (rows, op kinds) for display;
         // writes always go through ModIt.Core. ModIt.Archives must not be used directly by the UI.
-        { "ModIt", ["ModIt.Core", "ModIt.UI", "ModIt.Platform", "ModIt.Platform.Windows", "ModIt.Storage", "ModIt.Installation"] },
+        { "ModIt", ["ModIt.Core", "ModIt.UI", "ModIt.Platform", "ModIt.Platform.Windows", "ModIt.Storage", "ModIt.Installation", "ModIt.Plugins.Host"] },
     };
 
     [Theory]

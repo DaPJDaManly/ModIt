@@ -191,7 +191,13 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         DisplayName = data.game.DisplayName;
         OnPropertyChanged(nameof(Title));
         InstallPath = data.inst.RootPath;
-        Kind = data.game.PluginId == GamesViewModel.FolderGamePluginId ? "Custom folder · files are copied 1:1" : data.game.PluginId;
+        Kind = data.game.PluginId switch
+        {
+            GamesViewModel.FolderGamePluginId => "Custom folder (built-in) · files are copied 1:1",
+            var pluginId when !Services.Core.Integrations.IsAvailable(pluginId) =>
+                $"{Services.Plugins?.Get(pluginId)?.Name ?? pluginId} · plugin unavailable, using saved install rules",
+            var pluginId => Services.Plugins?.Get(pluginId)?.Name ?? pluginId,
+        };
         DeployedProfileName = data.deployedName;
 
         var keep = SelectedProfile?.Name ?? data.deployedName;

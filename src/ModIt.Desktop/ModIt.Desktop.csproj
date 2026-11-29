@@ -17,6 +17,10 @@
     <ProjectReference Include="..\ModIt.Core\ModIt.Core.csproj" />
     <ProjectReference Include="..\ModIt.UI\ModIt.UI.csproj" />
     <ProjectReference Include="..\ModIt.Platform.Windows\ModIt.Platform.Windows.csproj" />
+    <ProjectReference Include="..\ModIt.Plugins.Host\ModIt.Plugins.Host.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <BundledPlugin Include="..\..\plugins\games\ModIt.Game.Generic\ModIt.Game.Generic.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ModIt.Desktop.Tests" />

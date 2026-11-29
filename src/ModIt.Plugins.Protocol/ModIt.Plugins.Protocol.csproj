@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Wire contracts shared by the plugin host and the SDK. No dependencies beyond the BCL. -->
+  <PropertyGroup>
+    <RootNamespace>ModIt.Plugins.Protocol</RootNamespace>
+  </PropertyGroup>
+</Project>

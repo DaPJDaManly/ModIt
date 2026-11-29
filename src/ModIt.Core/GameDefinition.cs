@@ -19,7 +19,14 @@ public sealed class GameDefinition
     /// </summary>
     public required Dictionary<string, string> Roots { get; init; }
 
+    /// <summary>
+    /// Used when the game's integration plugin is unavailable (not installed, disabled, crashed), so installed
+    /// content stays manageable without it.
+    /// </summary>
     public required InstallPlan DefaultInstallPlan { get; init; }
+
+    /// <summary>The integration's game type (e.g. "folder"), when the game was added through a plugin.</summary>
+    public string? GameType { get; init; }
 
     public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
 

@@ -11,17 +11,17 @@
           <TextBlock Classes="title" Text="My Games" />
           <TextBlock Classes="muted" Text="Each game gets its own management environment." />
         </StackPanel>
-        <Button Grid.Column="1" Classes="primary" VerticalAlignment="Center" Command="{Binding AddFolderGameCommand}">
+        <Button Grid.Column="1" Classes="primary" VerticalAlignment="Center" Command="{Binding AddGameCommand}">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <PathIcon Data="{StaticResource IconPlus}" />
-            <TextBlock Text="Add custom folder" />
+            <TextBlock Text="Add game" />
           </StackPanel>
         </Button>
       </Grid>
 
       <Border Classes="callout">
         <TextBlock TextWrapping="Wrap"
-                   Text="Automatic detection and game-specific support (load orders, correct install locations, launching) come with game plugins in Milestone 3. A custom folder copies archive contents 1:1 into the folder you choose, so don't point it at an installed game yet." />
+                   Text="Game support comes from game plugins (see Plugins). The only one so far is 'Custom folder', which copies archive contents 1:1 into the folder you choose, so don't point it at an installed game yet. Plugins for specific games (with detection, load orders and launching) come in later milestones." />
       </Border>
 
       <TextBlock Classes="muted" Text="No games yet." IsVisible="{Binding !HasGames}" />

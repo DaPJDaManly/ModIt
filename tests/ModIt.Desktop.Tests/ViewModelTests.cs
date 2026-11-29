@@ -1,4 +1,4 @@
-using ModIt.Desktop.Services;
+﻿using ModIt.Desktop.Services;
 using ModIt.Desktop.ViewModels;
 using ModIt.Installation;
 
@@ -15,7 +15,7 @@ public sealed class ViewModelTests : IDisposable
         var games = new GamesViewModel(_env.Services);
         _env.Dialogs.Folders.Enqueue(_env.GameDir);
         _env.Dialogs.Prompts.Enqueue(name);
-        await games.AddFolderGameCommand.ExecuteAsync(null);
+        await games.AddGameCommand.ExecuteAsync(null);
         return Assert.Single(games.Games).GameId;
     }
 
@@ -33,7 +33,7 @@ public sealed class ViewModelTests : IDisposable
     {
         var games = new GamesViewModel(_env.Services);
         _env.Dialogs.Folders.Enqueue(null);
-        await games.AddFolderGameCommand.ExecuteAsync(null);
+        await games.AddGameCommand.ExecuteAsync(null);
         Assert.Empty(_env.Core.Library.ListGames());
     }
 
@@ -67,7 +67,7 @@ public sealed class ViewModelTests : IDisposable
         Assert.True(ws.SelectedProfileIsDeployed);
         Assert.Equal(1, ws.OriginalsBackedUp);
 
-        // Reorder: ModB to the top (lowest priority) → ModA wins after deploy.
+        // Reorder: ModB to the top (lowest priority) â†’ ModA wins after deploy.
         await ws.MoveUpCommand.ExecuteAsync(ws.Mods.Single(m => m.Name == "ModB"));
         Assert.Equal(["ModB", "ModA"], ws.Mods.Select(m => m.Name));
         Assert.True(ws.HasPendingChanges);

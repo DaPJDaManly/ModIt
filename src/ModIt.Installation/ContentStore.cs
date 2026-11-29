@@ -72,7 +72,15 @@ public sealed class ContentStore(ModItPaths paths)
     /// Extracts an archive (with validation and limits) and lays its files out according to the plan.
     /// The staging folder appears atomically (directory rename) only when complete.
     /// </summary>
-    public StagedContent Stage(string archivePath, InstallPlan plan, ExtractionLimits? limits = null, CancellationToken cancellationToken = default)
+    public StagedContent Stage(string archivePath, InstallPlan plan, ExtractionLimits? limits = null, CancellationToken cancellationToken = default) =>
+        Stage(archivePath, (_, _) => plan, limits, cancellationToken).Content;
+
+    /// <summary>
+    /// Extracts, then asks <paramref name="planFor"/> (given the extraction folder and the file list) how to map the
+    /// files. Used when a game plugin decides the plan after looking inside the archive.
+    /// </summary>
+    public (StagedContent Content, InstallPlan Plan) Stage(string archivePath, Func<string, IReadOnlyList<string>, InstallPlan> planFor,
+        ExtractionLimits? limits = null, CancellationToken cancellationToken = default)
     {
         var uid = Ids.New();
         var work = Path.Combine(Paths.StagingDir, $".tmp-{uid}");
@@ -81,6 +89,7 @@ public sealed class ContentStore(ModItPaths paths)
         try
         {
             var extracted = SafeArchiveExtractor.Extract(archivePath, raw, limits, cancellationToken);
+            var plan = planFor(raw, extracted.Files.Select(f => f.RelativePath).ToList());
             var result = plan.Apply(extracted.Files.Select(f => f.RelativePath));
             if (result.Mappings.Count == 0)
             {
@@ -101,7 +110,7 @@ public sealed class ContentStore(ModItPaths paths)
 
             Directory.CreateDirectory(output);
             Directory.Move(output, Paths.StagingPath(uid));
-            return new StagedContent(uid, files, result.Unmapped);
+            return (new StagedContent(uid, files, result.Unmapped), plan);
         }
         finally
         {
@@ -158,6 +167,9 @@ public sealed class ContentStore(ModItPaths paths)
         Directory.Move(rebuiltPath, oldPath);
         DeleteDirectory(trash);
     }
+
+    /// <summary>Removes a staging folder that was created but turned out to be redundant.</summary>
+    public void DiscardStaging(string stagingUid) => DeleteDirectory(Paths.StagingPath(stagingUid));
 
     internal static void DeleteDirectory(string path)
     {

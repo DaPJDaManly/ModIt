@@ -17,5 +17,6 @@
     <DataTemplate DataType="vm:DownloadsViewModel"><views:DownloadsView /></DataTemplate>
     <DataTemplate DataType="vm:SettingsViewModel"><views:SettingsView /></DataTemplate>
     <DataTemplate DataType="vm:PlaceholderViewModel"><views:PlaceholderView /></DataTemplate>
+    <DataTemplate DataType="vm:PluginsViewModel"><views:PluginsView /></DataTemplate>
   </Application.DataTemplates>
 </Application>

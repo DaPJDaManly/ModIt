@@ -54,6 +54,15 @@ ModIt (medium integrity, user)
 - **Fallback** when AppContainer can't run the plugin's runtime (to be validated in Milestone 3): a restricted token with low integrity level plus a Job Object. This is weaker (low integrity can still *read* most user files), and plugins running that way are marked "reduced isolation" in the UI.
 - `.NET in AppContainer` must be validated early (Milestone 3 spike): the runtime needs read access to its own folder (`runtime\`, granted via ACL to the `ALL APPLICATION PACKAGES` or per-plugin SID) and must not depend on `%USERPROFILE%` writes.
 
+### 2.1.1 Implementation notes from Milestone 3 (verified on Windows 11 26200)
+
+- **Working configuration:** AppContainer (no capabilities) + `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` (only the three stdio pipe ends) + `PROCESS_CREATION_CHILD_PROCESS_RESTRICTED` + a Job Object (kill-on-close, active process limit 1, memory limit, die-on-unhandled-exception, all UI restrictions). The process is created suspended, assigned to the job, then resumed.
+- **`DETACHED_PROCESS`, not `CREATE_NO_WINDOW`:** a console process otherwise spawns `conhost.exe`, which the child-process restriction blocks, and the plugin dies with `STATUS_DLL_INIT_FAILED` (0xC0000142).
+- **The environment block must contain `LOCALAPPDATA`:** without it, `CreateProcess` fails for AppContainer launches with error 203. Everything else from the user's environment is left out (PATH, USERPROFILE, tokens). Only SystemRoot, windir, processor info, `TEMP`/`TMP` (pointing to the plugin's data folder) and the plugin id are set.
+- **Folder access:** granted by ACL entries for the plugin's AppContainer SID. That's read/execute on its installed package (a copy in ModIt's data folder, never the application folder) and modify on its data folder. The .NET runtime in `Program Files` is readable through the default `ALL APPLICATION PACKAGES` ACE.
+- **Mitigation policies not yet applied:** CFG enforcement, image-load restrictions and win32k lockdown are still open (tracked in DEVELOPMENT_ROADMAP.md, M3 status).
+- **Grant storage:** grants live in `plugins/state.json`, not in the library database. The effective grant set is (user-granted ∩ manifest-declared ∩ known catalog) and is evaluated on every brokered call.
+
 ### 2.2 Brokered operations
 
 Every privileged action is a host API call evaluated by the **PermissionService**:

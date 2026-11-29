@@ -13,7 +13,7 @@ Every third-party package must be listed here before it's added to `Directory.Pa
 | Avalonia, Avalonia.Desktop, Avalonia.Themes.Fluent, Avalonia.Fonts.Inter | 12.1.6 | MIT | ModIt.UI, ModIt.Desktop | Cross-platform desktop UI (TECHNICAL_DESIGN.md §2.2) | Pinned to 12.1.6 (released 2026-11-09) rather than 12.2.0, which was 5 days old at adoption. Inter font is OFL-1.1. |
 | CommunityToolkit.Mvvm | 8.4.2 | MIT | ModIt.Desktop | Source-generated observable properties and commands | Microsoft / .NET Foundation. Uses C# partial properties. |
 
-Not yet adopted, still candidates from TECHNICAL_DESIGN.md: Microsoft.Extensions.Hosting/Logging, Serilog, JsonSchema.Net, StreamJsonRpc. Each gets reviewed when its milestone starts.
+Not yet adopted, still candidates from TECHNICAL_DESIGN.md: Microsoft.Extensions.Hosting/Logging, Serilog, JsonSchema.Net. Each gets reviewed when its milestone starts.
 
 ## Test and development only (not shipped)
 
@@ -36,3 +36,4 @@ Not yet adopted, still candidates from TECHNICAL_DESIGN.md: Microsoft.Extensions
 | Avalonia.Controls.TreeDataGrid | The 12.x NuGet package carries no license metadata (it appears to have moved to Avalonia's commercial offerings). Large lists use the built-in virtualizing `ListBox` instead; revisit for Skyrim-scale views in M6. |
 | Avalonia.Headless.XUnit | Built against xUnit v3 3.x and fails at test discovery with our xUnit v3 4.x (`MissingMethodException`). Tests drive `HeadlessUnitTestSession` directly instead. |
 | Avalonia.Diagnostics | Still 11.x only. The 12.x dev tools are a separate commercial product. |
+| StreamJsonRpc | Planned in TECHNICAL_DESIGN.md §2.4, replaced in M3 by a ~350-line in-house JSON-RPC 2.0 peer (`ModIt.Plugins.Protocol`). StreamJsonRpc pulls MessagePack, Nerdbank.Streams and Newtonsoft.Json into the most security-sensitive boundary (parsing input from untrusted plugin processes), and the protocol needs only framing, request/response, notifications, cancellation and timeouts. The in-house version uses only System.Text.Json and is covered by protocol tests. |

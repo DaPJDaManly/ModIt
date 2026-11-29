@@ -7,6 +7,9 @@ internal static class Program
     /// <summary>Data directory from --home (otherwise MODIT_HOME, otherwise %LOCALAPPDATA%\ModIt).</summary>
     internal static string? HomeOverride { get; private set; }
 
+    /// <summary>--developer: allows plugins to run without an OS sandbox where none is available. Off by default.</summary>
+    internal static bool DeveloperMode { get; private set; }
+
     [STAThread]
     public static void Main(string[] args)
     {
@@ -15,6 +18,8 @@ internal static class Program
         {
             HomeOverride = Path.GetFullPath(args[homeIndex + 1]);
         }
+
+        DeveloperMode = args.Contains("--developer");
 
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }

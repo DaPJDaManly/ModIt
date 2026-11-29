@@ -21,7 +21,7 @@
         <StackPanel Spacing="12" HorizontalAlignment="Left">
           <TextBlock Classes="heading" Text="Add your first game" />
           <TextBlock Classes="muted" TextWrapping="Wrap" MaxWidth="640"
-                     Text="Automatic game detection and game-specific support arrive with game plugins. Today you can add any folder as a custom game and install mod archives into it. ModIt backs up every original file it replaces." />
+                     Text="Game support comes from game plugins. Today the 'Custom folder' plugin lets you add any folder and install mod archives into it. ModIt backs up every original file it replaces." />
           <Button Classes="primary" Command="{Binding GoToGamesCommand}" HorizontalAlignment="Left">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <PathIcon Data="{StaticResource IconPlus}" />

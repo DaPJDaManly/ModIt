@@ -15,6 +15,9 @@
     <ProjectReference Include="..\..\src\ModIt.Desktop\ModIt.Desktop.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <BundledPlugin Include="..\..\plugins\games\ModIt.Game.Generic\ModIt.Game.Generic.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

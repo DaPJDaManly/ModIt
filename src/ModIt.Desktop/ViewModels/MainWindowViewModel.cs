@@ -60,9 +60,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, INavigator
                 "Share complete mod setups with friends and import theirs, using the open .mwlist format. " +
                 "Files are fetched from their original sources, never redistributed without permission.", "Milestone 5")),
             new("downloads", "Downloads", "IconDownloads", () => new DownloadsViewModel(services)),
-            new("plugins", "Plugins", "IconPlugins", () => new PlaceholderViewModel(services, "Plugins",
-                "Game plugins teach ModIt how each game is modded (detection, load order, install rules), and source plugins connect mod sites. " +
-                "Plugins run sandboxed, with permissions you approve.", "Milestone 3")),
+            new("plugins", "Plugins", "IconPlugins", () => new PluginsViewModel(services)),
             new("community", "Community", "IconCommunity", () => new PlaceholderViewModel(services, "Community",
                 "Optional online features such as shared modlist links and community lists. ModIt works fully without an account; this area stays optional.",
                 "Later (after public alpha)")),

@@ -2,7 +2,12 @@
 
 A universal, extensible, user-controlled mod manager for PC games. Licensed under the [Mozilla Public License 2.0](LICENSE).
 
-**Status: Milestones 1–2.** The safety-critical core engine (content store, safe archive extraction, transactional deployment with crash recovery, profiles) and a first desktop app are implemented. There's no game-specific or mod-site support yet; that arrives with plugins. See [documentation/DEVELOPMENT_ROADMAP.md](documentation/DEVELOPMENT_ROADMAP.md).
+**Status: Milestones 1–3 (M3 partially).** Implemented so far:
+- **Core engine:** content store, safe archive extraction, transactional deployment with crash recovery, and profiles.
+- **Desktop app.**
+- **Plugin platform:** plugins run as separate processes in a Windows AppContainer sandbox, talk to ModIt over JSON-RPC, and only get what you allow.
+
+The only game plugin so far is the generic "custom folder" one. Plugins for specific games and mod sites come in later milestones. See [documentation/DEVELOPMENT_ROADMAP.md](documentation/DEVELOPMENT_ROADMAP.md).
 
 ## Start the app
 
@@ -12,7 +17,7 @@ dotnet run --project src/ModIt.Desktop
 
 Or build once (`dotnet build ModIt.slnx`) and run `%LOCALAPPDATA%\ModIt-build\artifacts\bin\ModIt.Desktop\debug\ModIt.exe`. Add `--home <folder>` to keep its data somewhere other than `%LOCALAPPDATA%\ModIt`.
 
-In the app, open **My Games → Add custom folder**, choose an empty test folder, create a profile, use **Install from file…** with a mod archive, then **Deploy**. **Restore game folder** undoes everything. Custom folders copy archive contents 1:1, so don't point one at a real game installation yet.
+In the app, open **My Games → Add game**, choose an empty test folder, create a profile, use **Install from file…** with a mod archive, then **Deploy**. **Restore game folder** undoes everything. The **Plugins** page shows each plugin, its sandbox status and its permissions. Custom folders copy archive contents 1:1, so don't point one at a real game installation yet.
 
 ## Build and test
 
@@ -61,7 +66,11 @@ Run `modit help` for all commands. Don't point the test game at a real game inst
 | `src/ModIt.Core` | Application services façade (games, mods, profiles, deploy, verify, recover) |
 | `src/ModIt.Cli` | `modit` command line |
 | `src/ModIt.UI` | Design system: tokens (dark/light), icons, control styles |
-| `src/ModIt.Desktop` | Avalonia desktop app: shell, pages, game workspace, jobs, notifications, crash-recovery prompt |
+| `src/ModIt.Desktop` | Avalonia desktop app: shell, pages, game workspace, jobs, notifications, crash-recovery prompt, Plugins page |
+| `src/ModIt.Plugins.Protocol` | JSON-RPC 2.0 over stdio, method contracts, plugin manifest and validation |
+| `src/ModIt.Plugins.Sdk` | Plugin-author SDK (`GamePlugin`, `PluginRuntime`, `FakeHost` test kit) |
+| `src/ModIt.Plugins.Host` | Plugin discovery/install, sandboxed processes, brokers, permissions, audit, core adapter |
+| `plugins/games/ModIt.Game.Generic` | First-party "custom folder" game plugin |
 | `tests/` | Unit, integration, crash-injection, randomized, process-kill, architecture and performance tests |
 | `documentation/` | Architecture and specifications (start with [PROJECT_OVERVIEW](documentation/PROJECT_OVERVIEW.md)) |
 

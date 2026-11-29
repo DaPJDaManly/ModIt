@@ -13,6 +13,9 @@ public interface IDialogService
     Task<bool> ConfirmAsync(string title, string message, string confirmText, bool destructive = false);
 
     Task<string?> PromptAsync(string title, string label, string initialValue = "");
+
+    /// <summary>Lets the user pick one of several options. Returns the index, or null if cancelled.</summary>
+    Task<int?> ChooseAsync(string title, string message, IReadOnlyList<string> options);
 }
 
 /// <summary>A modal dialog shown as an overlay inside the main window.</summary>
@@ -35,6 +38,13 @@ public sealed partial class DialogViewModel : ObservableObject
     [ObservableProperty]
     public partial string Input { get; set; } = "";
 
+    public IReadOnlyList<string> Options { get; init; } = [];
+
+    public bool HasOptions => Options.Count > 0;
+
+    [ObservableProperty]
+    public partial int SelectedOption { get; set; }
+
     public Task<string?> Result => _result.Task;
 
     [RelayCommand]
@@ -42,6 +52,12 @@ public sealed partial class DialogViewModel : ObservableObject
     {
         if (HasInput && string.IsNullOrWhiteSpace(Input))
         {
+            return;
+        }
+
+        if (HasOptions)
+        {
+            _result.TrySetResult(SelectedOption >= 0 ? SelectedOption.ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
             return;
         }
 

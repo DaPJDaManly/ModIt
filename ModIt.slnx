@@ -1,4 +1,8 @@
 <Solution>
+  <Folder Name="/plugins/" />
+  <Folder Name="/plugins/games/">
+    <Project Path="plugins/games/ModIt.Game.Generic/ModIt.Game.Generic.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/ModIt.Archives/ModIt.Archives.csproj" />
     <Project Path="src/ModIt.Cli/ModIt.Cli.csproj" />
@@ -7,6 +11,9 @@
     <Project Path="src/ModIt.Installation/ModIt.Installation.csproj" />
     <Project Path="src/ModIt.Platform.Windows/ModIt.Platform.Windows.csproj" />
     <Project Path="src/ModIt.Platform/ModIt.Platform.csproj" />
+    <Project Path="src/ModIt.Plugins.Host/ModIt.Plugins.Host.csproj" />
+    <Project Path="src/ModIt.Plugins.Protocol/ModIt.Plugins.Protocol.csproj" />
+    <Project Path="src/ModIt.Plugins.Sdk/ModIt.Plugins.Sdk.csproj" />
     <Project Path="src/ModIt.Storage/ModIt.Storage.csproj" />
     <Project Path="src/ModIt.UI/ModIt.UI.csproj" />
   </Folder>
@@ -15,6 +22,9 @@
     <Project Path="tests/ModIt.Archives.Tests/ModIt.Archives.Tests.csproj" />
     <Project Path="tests/ModIt.Desktop.Tests/ModIt.Desktop.Tests.csproj" />
     <Project Path="tests/ModIt.Installation.Tests/ModIt.Installation.Tests.csproj" />
+    <Project Path="tests/ModIt.Plugins.Tests/ModIt.Plugins.Tests.csproj" />
     <Project Path="tests/ModIt.Storage.Tests/ModIt.Storage.Tests.csproj" />
+    <Project Path="tests/ModIt.TestPlugins.Chaos/ModIt.TestPlugins.Chaos.csproj" />
+    <Project Path="tests/ModIt.TestPlugins.Probe/ModIt.TestPlugins.Probe.csproj" />
   </Folder>
 </Solution>

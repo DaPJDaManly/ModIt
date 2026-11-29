@@ -14,7 +14,7 @@ public sealed class RecoveryRequiredException(IReadOnlyList<TxnRow> interrupted)
     public IReadOnlyList<TxnRow> Interrupted { get; } = interrupted;
 }
 
-public sealed record InstallResult(ModRow Mod, ModVersionRow Version, StagingRow Staging, bool ReusedExistingStaging, IReadOnlyList<string> UnmappedFiles);
+public sealed record InstallResult(ModRow Mod, ModVersionRow Version, StagingRow Staging, bool ReusedExistingStaging, IReadOnlyList<string> UnmappedFiles, IReadOnlyList<string> Notes);
 
 public sealed record DeploymentPreview(DeploymentPlan Plan, IReadOnlyList<FileConflict> Conflicts);
 
@@ -42,10 +42,11 @@ public sealed class ModItApp
     private readonly RecoveryService _recovery;
     private readonly StoreRow _store;
 
-    private ModItApp(ModItPaths paths, IPlatform platform, ICrashInjector crash)
+    private ModItApp(ModItPaths paths, IPlatform platform, ICrashInjector crash, IGameIntegrations integrations)
     {
         Paths = paths;
         Platform = platform;
+        Integrations = integrations;
         paths.EnsureCreated();
 
         var libraryDb = new SqliteDatabase(paths.LibraryDb, DatabaseKind.Library);
@@ -72,8 +73,24 @@ public sealed class ModItApp
 
     public ContentStore Content { get; }
 
-    public static ModItApp Open(string home, IPlatform platform, ICrashInjector? crash = null) =>
-        new(new ModItPaths(home), platform, crash ?? NoCrashInjector.Instance);
+    public IGameIntegrations Integrations { get; }
+
+    public static ModItApp Open(string home, IPlatform platform, ICrashInjector? crash = null, IGameIntegrations? integrations = null) =>
+        new(new ModItPaths(home), platform, crash ?? NoCrashInjector.Instance, integrations ?? NoGameIntegrations.Instance);
+
+    /// <summary>Adds a game through an integration's game type and registers its installation folder.</summary>
+    public GameRow AddGame(GameTypeDescriptor type, string displayName, string installationRoot, string gameId)
+    {
+        var definition = new GameDefinition
+        {
+            Roots = new Dictionary<string, string>(type.Roots),
+            DefaultInstallPlan = InstallPlan.Everything(type.Roots.Keys.First()),
+            GameType = type.GameType,
+        };
+        var game = RegisterGame(gameId, displayName, type.PluginId, definition);
+        AddInstallation(gameId, installationRoot);
+        return game;
+    }
 
     // ================================================================ games
 
@@ -125,27 +142,48 @@ public sealed class ModItApp
     {
         var game = ResolveGame(gameId);
         var definition = GameDefinition.FromJson(game.DefinitionJson);
-        plan ??= definition.DefaultInstallPlan;
-        plan.Validate(definition.Roots.Keys);
-
-        var imported = Content.ImportArchive(archivePath, cancellationToken);
         var fileName = Path.GetFileName(archivePath);
+        var imported = Content.ImportArchive(archivePath, cancellationToken);
         var archive = Library.InsertArchive(imported.Sha256, imported.Size, fileName, _store.Id, "local",
             JsonSerializer.Serialize(new { file = fileName }), "import");
 
-        var mod = Library.GetOrCreateMod(game.Id, modName ?? Path.GetFileNameWithoutExtension(fileName), author: null);
-        var modVersion = Library.GetOrCreateModVersion(mod.Id, version ?? Hashing.Hex(imported.Sha256)[..8], archive.Id);
+        // Who decides where files go: an explicit plan, else the game's integration, else the stored fallback.
+        var useIntegration = plan is null && definition.GameType is not null && Integrations.IsAvailable(game.PluginId);
+        InstallPlanProposal? proposal = null;
+        var (staged, usedPlan) = Content.Stage(imported.StoredPath, (root, files) =>
+        {
+            InstallPlan chosen;
+            if (plan is not null)
+            {
+                chosen = plan;
+            }
+            else if (useIntegration)
+            {
+                proposal = Integrations.PlanInstall(game.PluginId, definition.GameType!, root, files, fileName, cancellationToken);
+                chosen = proposal.Plan;
+            }
+            else
+            {
+                chosen = definition.DefaultInstallPlan;
+            }
 
-        var planHash = plan.ComputeHash();
+            chosen.Validate(definition.Roots.Keys);
+            return chosen;
+        }, null, cancellationToken);
+
+        var mod = Library.GetOrCreateMod(game.Id, modName ?? proposal?.ModName ?? Path.GetFileNameWithoutExtension(fileName), author: null);
+        var modVersion = Library.GetOrCreateModVersion(mod.Id, version ?? proposal?.Version ?? Hashing.Hex(imported.Sha256)[..8], archive.Id);
+
+        var planHash = usedPlan.ComputeHash();
         var existing = Library.FindStaging(modVersion.Id, planHash, _store.Id);
         if (existing is not null)
         {
-            return new InstallResult(mod, modVersion, existing, true, []);
+            Content.DiscardStaging(staged.StagingUid);
+            return new InstallResult(mod, modVersion, existing, true, [], proposal?.Notes ?? []);
         }
 
-        var staged = Content.Stage(imported.StoredPath, plan, null, cancellationToken);
-        var staging = Library.InsertStaging(staged.StagingUid, modVersion.Id, archive.Id, _store.Id, planHash, plan.ToCanonicalJson(), staged.Files);
-        return new InstallResult(mod, modVersion, staging, false, staged.Unmapped);
+        var staging = Library.InsertStaging(staged.StagingUid, modVersion.Id, archive.Id, _store.Id, planHash, usedPlan.ToCanonicalJson(), staged.Files);
+        return new InstallResult(mod, modVersion, staging, false, staged.Unmapped, proposal?.Notes ?? []);
     }
 
     public ModRow ResolveMod(string gameId, string modNameOrUid)

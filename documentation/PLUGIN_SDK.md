@@ -1,6 +1,15 @@
 # ModIt Plugin SDK
 
-> Status: Design (Plugin API **v1, draft**). Nothing in this document is implemented yet. Method names and shapes may change until API v1.0 is frozen at the end of Milestone 3.
+> Status: Plugin API **v1, draft**. Method names and shapes may change until API v1.0 is frozen.
+>
+> **Implemented in Milestone 3:**
+> - **Plugin kinds:** `game` only.
+> - **Host → plugin:** `initialize`, `initialized`, `shutdown`, `exit` and `$/ping`, plus `game/describe` and `game/planInstall` (which receives the extracted file list and an archive handle).
+> - **Plugin → host:** `host/log` (notification), `host/fs.readText` and `host/fs.list` (handles only), and `host/kv.get`, `host/kv.set` and `host/kv.delete`.
+> - **Permissions:** `fs.archive.read` and `storage` are enforced. `fs.game.read` and `fs.game.deploy` are in the catalog, but no host API uses them yet.
+> - **Manifest:** `entry.arguments` is supported.
+>
+> **Not implemented yet:** everything else here, including source plugins, UI contribution, intents, secrets, network, processes, signing and the registry. The C# SDK is `src/ModIt.Plugins.Sdk`, and the reference plugin is `plugins/games/ModIt.Game.Generic`.
 
 ## 1. Plugin model
 

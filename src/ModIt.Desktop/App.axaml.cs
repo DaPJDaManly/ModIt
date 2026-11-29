@@ -10,6 +10,7 @@ using ModIt.Desktop.Views;
 using ModIt.Installation;
 using ModIt.Platform;
 using ModIt.Platform.Windows;
+using ModIt.Plugins.Host;
 
 namespace ModIt.Desktop;
 
@@ -22,14 +23,36 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var home = Program.HomeOverride ?? KnownFolders.DefaultModItHome();
-            var core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), new EnvironmentCrashInjector());
+
+            // Plugins: bundled ones ship in <app>/plugins and are installed into the data folder, where each runs
+            // in its own AppContainer sandbox. Without a sandbox (non-Windows), plugins only run in developer mode.
+            var plugins = new PluginManager(new PluginHostOptions
+            {
+                PluginsRoot = Path.Combine(home, "plugins"),
+                DataRoot = Path.Combine(home, "plugin-data"),
+                LogsRoot = Path.Combine(home, "logs", "plugins"),
+                BundledDirectories = [Path.Combine(AppContext.BaseDirectory, "plugins")],
+                Sandbox = OperatingSystem.IsWindows() ? new AppContainerSandbox() : null,
+                AllowUnsandboxed = Program.DeveloperMode,
+                HostVersion = ModItApp.AppVersion,
+            });
+            plugins.InstallBundledAndDiscover();
+            var integrations = new PluginGameIntegrations(plugins);
+
+            var core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), new EnvironmentCrashInjector(), integrations);
             var window = new MainWindow();
             var dialogHost = new DialogHost();
-            var services = new AppServices(core, new AvaloniaDialogService(window, dialogHost), new AvaloniaThemeService(this));
+            var services = new AppServices(core, new AvaloniaDialogService(window, dialogHost), new AvaloniaThemeService(this),
+                plugins: plugins, gameIntegrations: integrations);
             var vm = new MainWindowViewModel(services, dialogHost);
             window.DataContext = vm;
             desktop.MainWindow = window;
-            window.Opened += async (_, _) => await vm.CheckRecoveryAsync();
+            window.Opened += async (_, _) =>
+            {
+                await vm.CheckRecoveryAsync();
+                await Task.Run(() => integrations.RefreshAsync());
+            };
+            desktop.ShutdownRequested += (_, _) => plugins.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(10));
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -80,4 +103,10 @@ internal sealed class AvaloniaDialogService(Window owner, DialogHost host) : IDi
 
     public Task<string?> PromptAsync(string title, string label, string initialValue = "") =>
         host.ShowAsync(new DialogViewModel { Title = title, InputLabel = label, ConfirmText = "OK", Input = initialValue });
+
+    public async Task<int?> ChooseAsync(string title, string message, IReadOnlyList<string> options)
+    {
+        var result = await host.ShowAsync(new DialogViewModel { Title = title, Message = message, ConfirmText = "Continue", Options = options });
+        return int.TryParse(result, out var index) ? index : null;
+    }
 }

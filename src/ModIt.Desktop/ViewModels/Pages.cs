@@ -111,13 +111,31 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
     private void OpenGame(GameSummary game) => Services.Navigator.OpenGame(game.GameId);
 
     /// <summary>
-    /// Adds a folder as a "custom folder" game: archive contents are copied 1:1 into it. Real game support
-    /// (detection, load orders, correct install locations) comes from game plugins in Milestone 3.
+    /// Adds a game. The kinds of game on offer come from game plugins; with none available, a built-in
+    /// "custom folder" fallback (archive contents copied 1:1) keeps ModIt usable.
     /// </summary>
     [RelayCommand]
-    private async Task AddFolderGame()
+    private async Task AddGame()
     {
-        var folder = await Services.Dialogs.PickFolderAsync("Choose the folder mods should be installed into");
+        var types = Services.Core.Integrations.GameTypes;
+        GameTypeDescriptor? type = null;
+        if (types.Count > 1)
+        {
+            var choice = await Services.Dialogs.ChooseAsync("Add a game", "What kind of game is it?",
+                types.Select(t => t.Description is null ? t.DisplayName : $"{t.DisplayName} — {t.Description}").ToList());
+            if (choice is null)
+            {
+                return;
+            }
+
+            type = types[choice.Value];
+        }
+        else if (types.Count == 1)
+        {
+            type = types[0];
+        }
+
+        var folder = await Services.Dialogs.PickFolderAsync("Choose the game's folder");
         if (folder is null)
         {
             return;
@@ -132,12 +150,20 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
         var outcome = await Services.Jobs.Run($"Add {name}", (core, _, _) =>
         {
             var id = UniqueGameId(core, name);
-            core.RegisterGame(id, name, FolderGamePluginId, new GameDefinition
+            if (type is not null)
             {
-                Roots = new() { ["game"] = "" },
-                DefaultInstallPlan = InstallPlan.Everything("game"),
-            });
-            core.AddInstallation(id, folder);
+                core.AddGame(type, name, folder, id);
+            }
+            else
+            {
+                core.RegisterGame(id, name, FolderGamePluginId, new GameDefinition
+                {
+                    Roots = new() { ["game"] = "" },
+                    DefaultInstallPlan = InstallPlan.Everything("game"),
+                });
+                core.AddInstallation(id, folder);
+            }
+
             return id;
         });
 
@@ -225,8 +251,9 @@ internal static class ModActions
 
         var r = outcome.Value;
         var unmapped = r.UnmappedFiles.Count > 0 ? $" {r.UnmappedFiles.Count} file(s) were skipped by the install plan." : "";
+        var notes = r.Notes.Count > 0 ? " " + string.Join(" ", r.Notes) : "";
         services.Notifications.Show(NotificationLevel.Success, r.ReusedExistingStaging ? "Already installed" : "Mod installed",
-            $"{r.Mod.Name} ({r.Staging.FileCount:N0} files).{unmapped}");
+            $"{r.Mod.Name} ({r.Staging.FileCount:N0} files).{unmapped}{notes}");
         return r;
     }
 }

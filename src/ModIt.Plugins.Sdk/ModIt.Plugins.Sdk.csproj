@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Plugin-author SDK. Depends only on the protocol contracts (TECHNICAL_DESIGN.md §3 dependency rules). -->
+  <PropertyGroup>
+    <RootNamespace>ModIt.Plugins.Sdk</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ModIt.Plugins.Protocol\ModIt.Plugins.Protocol.csproj" />
+  </ItemGroup>
+</Project>

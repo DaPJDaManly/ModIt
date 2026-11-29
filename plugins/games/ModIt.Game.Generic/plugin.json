@@ -1,0 +1,15 @@
+{
+  "id": "modit.game.generic",
+  "kind": "game",
+  "name": "Custom folder games",
+  "version": "1.0.0",
+  "publisher": { "id": "modit", "name": "ModIt" },
+  "license": "MPL-2.0",
+  "description": "Manage any folder as a game: archive contents are copied 1:1 into the folder you choose. No game-specific knowledge.",
+  "api": { "version": "^1.0" },
+  "entry": { "runtime": "dotnet", "path": "ModIt.Game.Generic.dll" },
+  "permissions": [
+    { "name": "fs.archive.read", "reason": "Look inside mod archives to decide where files go" }
+  ],
+  "platforms": [ "windows-x64" ]
+}

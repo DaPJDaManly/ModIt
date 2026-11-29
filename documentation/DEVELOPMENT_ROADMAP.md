@@ -80,6 +80,33 @@ See the detailed proposal at the end of this document.
 
 **Exit:** all game- and source-specific behavior lives in sandboxed plugins. Misbehaving test plugins can't crash the app or escape their permissions. Plugin API frozen as **v1.0-preview**.
 
+### M3 status (2026-11-28): core of the platform implemented; several items deferred
+
+- **Done and tested:**
+  - **AppContainer sandbox** (`ModIt.Platform.Windows/AppContainerSandbox.cs`, the spike passed): no capabilities, an explicit inherited-handle list, minimal environment, a child-process ban and a Job Object (kill-on-close, memory limit, single process, UI limits). A real .NET probe process proves it can't read user files, list the profile or Documents, write outside its data folder (including its own code folder), connect to the internet or localhost, or start processes. The memory limit stops runaway allocation, and a hard-killed ModIt takes its plugins down with it.
+  - **Protocol:** in-house JSON-RPC 2.0 over stdio with LSP framing, a 16 MiB limit, cancellation, timeouts and an incoming-concurrency cap (see DEPENDENCIES.md for why not StreamJsonRpc).
+  - **Plugin host:**
+    - Bundled-plugin install into the data folder (content-hashed).
+    - Manifest validation: id, kind, SemVer, API range, entry-path containment, known permissions.
+    - On-demand sandboxed start, a handshake with timeout, timeout-as-fault (the process is killed), a crash counter (disabled after 3 crashes, re-enable resets it), and stderr/log capture with size caps.
+    - Brokers: archive read/list through unguessable, per-plugin, per-request handles; per-plugin key-value storage with quotas; a 200 requests/second rate limit.
+    - An audit log; grants are effective only if declared, known and user-granted.
+    - Third-party bundled plugins are not enabled automatically.
+  - **SDK:** `GamePlugin`, `PluginRuntime`, and an in-memory `FakeHost` for plugin unit tests.
+  - **First real plugin:** `modit.game.generic`, the "custom folder" game moved out of the core. It plans installs, removes wrapper folders, and reads READMEs through the broker.
+  - **Core seam:** `IGameIntegrations` (the core never references plugins), with a fallback to saved install rules when a plugin is unavailable.
+  - **Desktop:** "Add game" offers plugin game types. The Plugins page shows state, isolation, on/off, per-permission grant (with confirmation) and revoke, and recent activity.
+  - **Tests:** 32 plugin/protocol/sandbox tests (escape attempts, forged/foreign/expired handles, path traversal, revoked and undeclared permissions, hang, crash loop, no-handshake/garbage/early-exit startups, flooding, invalid manifests) and 3 desktop plugin tests.
+- **Deferred (not done):**
+  - **Declarative UI renderer** (UI_ARCHITECTURE.md §4): plugins can't contribute screens yet.
+  - **Moving archive extraction into the sandboxed worker:** still in-process, though validated.
+  - **Brokered network access** and source plugins.
+  - **Plugin signing**, registry, updates and revocation.
+  - **SDK tooling:** `dotnet new` templates and `modit plugin pack/run`.
+  - **Plugin process lifecycle:** idle shutdown, plus process mitigation policies (CFG, image-load restrictions, win32k lockdown).
+  - **First-run consent:** a permission prompt for third-party plugins at install (today they start disabled and are enabled on the Plugins page).
+  - **API freeze:** the plugin API is **not frozen** yet. It stays "v1 draft" until the UI and source contracts exist.
+
 ## M4 — First real game: R.E.P.O. + Thunderstore (≈ 3–4 weeks)
 
 - `modit.source.thunderstore`: package index (cached, incremental), search, details, dependency strings, direct download with verification.

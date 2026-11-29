@@ -1,0 +1,22 @@
+<Project>
+  <!--
+    Bundled plugins: a project lists <BundledPlugin Include="path\to\Plugin.csproj" /> and, after build, each
+    plugin's complete output folder is copied to $(OutDir)plugins\<PluginAssemblyName>\ where the plugin host finds it.
+    The plugin is also a ReferenceOutputAssembly="false" ProjectReference so it builds first.
+  -->
+  <ItemGroup Condition="'@(BundledPlugin)' != ''">
+    <ProjectReference Include="@(BundledPlugin)" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+  </ItemGroup>
+
+  <Target Name="ModItBundlePlugins" AfterTargets="Build" Condition="'@(BundledPlugin)' != ''">
+    <MSBuild Projects="@(BundledPlugin)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_ModItPluginDll" />
+    </MSBuild>
+    <ItemGroup>
+      <_ModItPluginFile Include="%(_ModItPluginDll.RootDir)%(_ModItPluginDll.Directory)**\*.*" PluginFolder="%(_ModItPluginDll.Filename)" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ModItPluginFile)"
+          DestinationFiles="@(_ModItPluginFile->'$(OutDir)plugins\%(PluginFolder)\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+</Project>

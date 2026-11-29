@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>ModIt.Plugins.Host</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ModIt.Plugins.Protocol\ModIt.Plugins.Protocol.csproj" />
+    <ProjectReference Include="..\ModIt.Platform\ModIt.Platform.csproj" />
+    <ProjectReference Include="..\ModIt.Core\ModIt.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ModIt.Plugins.Tests" />
+  </ItemGroup>
+</Project>

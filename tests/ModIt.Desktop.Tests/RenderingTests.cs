@@ -15,7 +15,7 @@ namespace ModIt.Desktop.Tests;
 /// </summary>
 public sealed class RenderingTests : IDisposable
 {
-    private readonly DesktopTestEnv _env = new();
+    private readonly DesktopTestEnv _env = new(withPlugins: true);
 
     public void Dispose() => _env.Dispose();
 
