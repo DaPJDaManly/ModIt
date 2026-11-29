@@ -9,112 +9,122 @@
              x:DataType="vm:GameWorkspaceViewModel">
   <DockPanel>
 
-    <!-- Header -->
-    <Border DockPanel.Dock="Top" Background="{Binding DisplayName, Converter={x:Static v:NameToBrushConverter.Instance}}">
-      <Border Background="#99000000" Padding="28,18,28,18">
-        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
-          <Button Grid.RowSpan="2" Classes="icon" Command="{Binding BackCommand}" VerticalAlignment="Top" Margin="0,2,14,0"
-                  AutomationProperties.Name="Back to My Games" ToolTip.Tip="Back to My Games">
-            <PathIcon Data="{StaticResource IconBack}" Foreground="White" />
-          </Button>
-          <StackPanel Grid.Column="1" Spacing="6" Margin="0,0,20,0">
-            <TextBlock Classes="title" Text="{Binding DisplayName}" Foreground="White" TextTrimming="CharacterEllipsis" />
-            <Grid ColumnDefinitions="Auto,*">
-              <Border Classes="pill" Background="#33FFFFFF" VerticalAlignment="Center">
-                <TextBlock Text="{Binding Kind}" Foreground="White" FontSize="11" />
-              </Border>
-              <TextBlock Grid.Column="1" Margin="10,0,0,0" Text="{Binding InstallPath}" Foreground="#D0FFFFFF" FontSize="12"
-                         VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding InstallPath}" />
-            </Grid>
+    <!-- ============================================================ Header: the game's artwork, name and main actions -->
+    <Panel DockPanel.Dock="Top" Height="196" ClipToBounds="True">
+      <Border Background="{Binding DisplayName, Converter={x:Static v:NameToBrushConverter.Instance}}" />
+      <Image Stretch="UniformToFill" IsVisible="{Binding HasHero}"
+             Source="{Binding HeroArtwork, Converter={x:Static v:PathToBitmapConverter.Instance}, ConverterParameter=1600}" />
+      <Border>
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Color="#33101216" Offset="0" />
+            <GradientStop Color="#E616181D" Offset="1" />
+          </LinearGradientBrush>
+        </Border.Background>
+      </Border>
+      <Grid Margin="32,18,32,22" RowDefinitions="Auto,*,Auto">
+        <Button Classes="subtle" Command="{Binding BackCommand}" HorizontalAlignment="Left" Padding="10,6"
+                AutomationProperties.Name="Back to My Games" ToolTip.Tip="Back to My Games">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <PathIcon Data="{StaticResource IconBack}" Foreground="White" Width="14" Height="14" />
+            <TextBlock Text="My Games" Foreground="White" />
           </StackPanel>
-          <StackPanel Grid.Column="2" Grid.RowSpan="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <Button Classes="subtle" Command="{Binding VerifyCommand}" ToolTip.Tip="Check deployed files and stored mods">
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <PathIcon Data="{StaticResource IconShield}" Foreground="White" />
-                <TextBlock Text="Verify" Foreground="White" />
-              </StackPanel>
+        </Button>
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="8" VerticalAlignment="Bottom">
+            <TextBlock Classes="display" Text="{Binding DisplayName}" Foreground="White" TextTrimming="CharacterEllipsis" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Border Classes="chip" Background="#33FFFFFF">
+                <TextBlock Text="{Binding TypeName}" Foreground="White" />
+              </Border>
+              <Border Classes="chip" Background="#33FFFFFF" IsVisible="{Binding HasSettings}">
+                <TextBlock Text="{Binding SettingsSummary}" Foreground="White" />
+              </Border>
+            </StackPanel>
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Bottom">
+            <Button Classes="icon" Background="#33FFFFFF" AutomationProperties.Name="More actions" ToolTip.Tip="More actions">
+              <PathIcon Data="{StaticResource IconMore}" Foreground="White" />
+              <Button.Flyout>
+                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                  <MenuItem Header="Verify files" Command="{Binding VerifyCommand}" ToolTip.Tip="Check deployed files and stored mods" />
+                  <MenuItem Header="Restore game folder" Command="{Binding PurgeCommand}" ToolTip.Tip="Remove everything ModIt placed and put the originals back" />
+                  <MenuItem Header="-" />
+                  <MenuItem Header="Open game folder" Command="{Binding OpenFolderCommand}" />
+                </MenuFlyout>
+              </Button.Flyout>
             </Button>
-            <Button Classes="subtle" Command="{Binding PurgeCommand}" ToolTip.Tip="Remove all deployed files and restore originals">
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <PathIcon Data="{StaticResource IconUndo}" Foreground="White" />
-                <TextBlock Text="Restore game folder" Foreground="White" />
-              </StackPanel>
+            <Button Background="#33FFFFFF" Command="{Binding DeployCommand}" IsVisible="{Binding CanPlay}"
+                    ToolTip.Tip="Make the game folder match the selected profile">
+              <TextBlock Text="Deploy" Foreground="White" />
             </Button>
-            <Button Classes="subtle" Command="{Binding DeployCommand}" ToolTip.Tip="Make the game folder match the selected profile"
-                    IsVisible="{Binding CanPlay}">
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <PathIcon Data="{StaticResource IconLayers}" Foreground="White" />
-                <TextBlock Text="Deploy" Foreground="White" />
-              </StackPanel>
-            </Button>
-            <Button Classes="primary" Command="{Binding DeployCommand}" Padding="18,9" ToolTip.Tip="Make the game folder match the selected profile"
-                    IsVisible="{Binding !CanPlay}">
+            <Button Classes="hero" Command="{Binding DeployCommand}" IsVisible="{Binding !CanPlay}"
+                    ToolTip.Tip="Make the game folder match the selected profile">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <PathIcon Data="{StaticResource IconDeploy}" />
                 <TextBlock Text="Deploy" />
               </StackPanel>
             </Button>
-            <Button Classes="primary" Command="{Binding PlayCommand}" Padding="22,9" IsVisible="{Binding CanPlay}"
+            <Button Classes="hero" Command="{Binding PlayCommand}" IsVisible="{Binding CanPlay}" Padding="28,10"
                     ToolTip.Tip="Start the game (offers to deploy first if needed)">
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <PathIcon Data="{StaticResource IconDeploy}" />
+                <PathIcon Data="{StaticResource IconPlay}" />
                 <TextBlock Text="Play" />
               </StackPanel>
             </Button>
           </StackPanel>
         </Grid>
-      </Border>
-    </Border>
-
-    <!-- Profile bar -->
-    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="28,10">
-      <Grid ColumnDefinitions="Auto,Auto,Auto,*">
-        <TextBlock Classes="caption" Text="PROFILE" VerticalAlignment="Center" Margin="0,0,10,0" />
-        <ComboBox Grid.Column="1" MinWidth="220" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
-                  PlaceholderText="No profiles yet" AutomationProperties.Name="Profile">
-          <ComboBox.ItemTemplate>
-            <DataTemplate x:DataType="st:ProfileRow">
-              <TextBlock Text="{Binding Name}" />
-            </DataTemplate>
-          </ComboBox.ItemTemplate>
-        </ComboBox>
-        <Button Grid.Column="2" Classes="subtle" Margin="6,0,0,0" Command="{Binding NewProfileCommand}">
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <PathIcon Data="{StaticResource IconPlus}" />
-            <TextBlock Text="New profile" />
-          </StackPanel>
-        </Button>
-        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
-          <Border Classes="pill success" IsVisible="{Binding SelectedProfileIsDeployed}">
-            <TextBlock Classes="caption" Text="Deployed" Foreground="{DynamicResource SuccessBrush}" />
-          </Border>
-          <Border Classes="pill warning" IsVisible="{Binding HasPendingChanges}">
-            <TextBlock Classes="caption" Foreground="{DynamicResource WarningBrush}" Text="{Binding PendingCount, StringFormat='{}{0} pending change(s)'}" />
-          </Border>
-        </StackPanel>
       </Grid>
-    </Border>
+    </Panel>
 
-    <!-- Section navigation (game plugins will contribute sections here) -->
-    <Border DockPanel.Dock="Left" Width="210" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,1,0" Padding="12,16">
-      <ListBox Classes="nav" ItemsSource="{Binding Sections}" SelectedItem="{Binding SelectedSection}" AutomationProperties.Name="Game sections">
-        <ListBox.ItemTemplate>
-          <DataTemplate x:DataType="vm:WorkspaceSection">
-            <StackPanel Orientation="Horizontal" Spacing="10">
-              <PathIcon Data="{Binding IconKey, Converter={x:Static v:IconKeyConverter.Instance}}" />
-              <TextBlock Text="{Binding Title}" />
+    <!-- ============================================================ Profile and tabs -->
+    <Border DockPanel.Dock="Top" Padding="32,14,32,0">
+      <StackPanel Spacing="10">
+        <Grid ColumnDefinitions="Auto,Auto,Auto,*">
+          <TextBlock Classes="label" Text="Profile" VerticalAlignment="Center" Margin="0,0,12,0" />
+          <ComboBox Grid.Column="1" MinWidth="240" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
+                    PlaceholderText="No profiles yet" AutomationProperties.Name="Profile">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="st:ProfileRow">
+                <TextBlock Text="{Binding Name}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <Button Grid.Column="2" Classes="subtle" Margin="8,0,0,0" Command="{Binding NewProfileCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Data="{StaticResource IconPlus}" />
+              <TextBlock Text="New profile" />
             </StackPanel>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
+          </Button>
+          <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <Border Classes="chip success" IsVisible="{Binding SelectedProfileIsDeployed}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Data="{StaticResource IconCheck}" Foreground="{DynamicResource SuccessBrush}" />
+                <TextBlock Text="Deployed" />
+              </StackPanel>
+            </Border>
+            <Border Classes="chip warning" IsVisible="{Binding HasPendingChanges}">
+              <TextBlock Text="{Binding PendingChip}" />
+            </Border>
+          </StackPanel>
+        </Grid>
+        <ListBox Classes="tabs" ItemsSource="{Binding Sections}" SelectedItem="{Binding SelectedSection}" AutomationProperties.Name="Game sections">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:WorkspaceSection">
+              <TextBlock Text="{Binding Title}" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </StackPanel>
     </Border>
+    <Border DockPanel.Dock="Top" Classes="divider" />
 
-    <Panel Margin="28,22,28,22">
+    <Panel Margin="32,24,32,24">
 
-      <!-- Overview -->
+      <!-- ============================================================ Overview (and settings) -->
       <ScrollViewer IsVisible="{Binding IsOverview}">
-        <StackPanel Spacing="18">
-          <Border Classes="callout" Classes.warning="{Binding HasPendingChanges}">
+        <StackPanel Spacing="20" MaxWidth="1100" HorizontalAlignment="Left">
+          <Border Classes="callout" Classes.warning="{Binding HasPendingChanges}" Classes.success="{Binding SelectedProfileIsDeployed}">
             <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" />
           </Border>
           <ItemsControl ItemsSource="{Binding Diagnostics}" IsVisible="{Binding HasDiagnostics}">
@@ -126,85 +136,99 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+
+          <UniformGrid Columns="4">
+            <Border Classes="card" Margin="0,0,12,0">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="label" Text="Enabled mods" />
+                <TextBlock Classes="title" Text="{Binding EnabledCount}" />
+              </StackPanel>
+            </Border>
+            <Border Classes="card" Margin="0,0,12,0">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="label" Text="Deployed files" />
+                <TextBlock Classes="title" Text="{Binding DeployedFileCount}" />
+              </StackPanel>
+            </Border>
+            <Border Classes="card" Margin="0,0,12,0">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="label" Text="Originals backed up" />
+                <TextBlock Classes="title" Text="{Binding OriginalsBackedUp}" />
+              </StackPanel>
+            </Border>
+            <Border Classes="card">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="label" Text="File conflicts" />
+                <TextBlock Classes="title" Text="{Binding Conflicts.Count}" />
+              </StackPanel>
+            </Border>
+          </UniformGrid>
+
           <Border Classes="card" IsVisible="{Binding HasSettings}">
             <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Spacing="2">
-                <TextBlock Classes="overline" Text="GAME SETTINGS" />
-                <TextBlock Text="{Binding SettingsSummary}" TextWrapping="Wrap" />
+              <StackPanel Spacing="4">
+                <TextBlock Classes="subheading" Text="Game settings" />
+                <TextBlock Classes="muted" Text="{Binding SettingsSummary}" TextWrapping="Wrap" />
               </StackPanel>
               <Button Grid.Column="1" VerticalAlignment="Center" Content="Change…" Command="{Binding ChangeSettingsCommand}" />
             </Grid>
           </Border>
-          <WrapPanel>
-            <Border Classes="card" Width="210" Margin="0,0,14,14">
-              <StackPanel Spacing="2">
-                <TextBlock Classes="overline" Text="ENABLED MODS" />
-                <TextBlock Classes="display" Text="{Binding EnabledCount}" />
-              </StackPanel>
-            </Border>
-            <Border Classes="card" Width="210" Margin="0,0,14,14">
-              <StackPanel Spacing="2">
-                <TextBlock Classes="overline" Text="DEPLOYED FILES" />
-                <TextBlock Classes="display" Text="{Binding DeployedFileCount}" />
-              </StackPanel>
-            </Border>
-            <Border Classes="card" Width="210" Margin="0,0,14,14">
-              <StackPanel Spacing="2">
-                <TextBlock Classes="overline" Text="ORIGINALS BACKED UP" />
-                <TextBlock Classes="display" Text="{Binding OriginalsBackedUp}" />
-              </StackPanel>
-            </Border>
-            <Border Classes="card" Width="210" Margin="0,0,14,14">
-              <StackPanel Spacing="2">
-                <TextBlock Classes="overline" Text="FILE CONFLICTS" />
-                <TextBlock Classes="display" Text="{Binding Conflicts.Count}" />
-              </StackPanel>
-            </Border>
-          </WrapPanel>
+
           <Border Classes="card">
-            <StackPanel Spacing="8">
-              <TextBlock Classes="heading" Text="How deployment works" />
-              <TextBlock Classes="muted" TextWrapping="Wrap"
-                         Text="Mods are stored once in ModIt's library. Deploying makes the game folder match the selected profile: files are hard-linked (or copied), originals that would be overwritten are backed up first, and every step is journaled so an interruption can be undone. 'Restore game folder' removes everything ModIt placed and puts the originals back." />
-            </StackPanel>
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="subheading" Text="Installation" />
+                <TextBlock Classes="muted small" Text="{Binding InstallPath}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding InstallPath}" />
+                <TextBlock Classes="caption" Text="{Binding Kind}" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <Button Grid.Column="1" VerticalAlignment="Center" Content="Open folder" Command="{Binding OpenFolderCommand}" />
+            </Grid>
           </Border>
+
+          <Expander Header="How deploying works">
+            <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="21" Margin="0,4,0,0"
+                       Text="Mods are stored once in ModIt's library. Deploying makes the game folder match the selected profile: files are linked (or copied), originals that would be overwritten are backed up first, and every step is recorded so an interruption can be undone. Restore game folder removes everything ModIt placed and puts the originals back." />
+          </Expander>
         </StackPanel>
       </ScrollViewer>
 
-      <!-- Mods -->
-      <Grid IsVisible="{Binding IsMods}" ColumnDefinitions="*,300" RowDefinitions="Auto,*">
-        <Grid Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
-          <StackPanel Spacing="2">
-            <TextBlock Classes="heading" Text="Mods in this profile" />
-            <TextBlock Classes="caption" Text="Lower in the list = higher priority: when two mods provide the same file, the lower one wins. Alt+↑/↓ reorders." />
+      <!-- ============================================================ Mods (optionally one folder, e.g. resource packs) -->
+      <Grid IsVisible="{Binding IsMods}" ColumnDefinitions="*,320" RowDefinitions="Auto,*">
+        <Grid Grid.ColumnSpan="2" ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,16">
+          <StackPanel Spacing="3" VerticalAlignment="Center">
+            <TextBlock Classes="heading" Text="{Binding ModsHeading}" />
+            <TextBlock Classes="caption" TextWrapping="Wrap"
+                       Text="{Binding SectionDescription, FallbackValue='Lower in the list wins when two mods replace the same file. Alt+↑ / Alt+↓ reorders.', TargetNullValue='Lower in the list wins when two mods replace the same file. Alt+↑ / Alt+↓ reorders.'}" />
           </StackPanel>
-          <Button Grid.Column="1" Classes="primary" Command="{Binding InstallFromFileCommand}" VerticalAlignment="Center">
+          <TextBox Grid.Column="1" Classes="search" Width="240" Margin="16,0,10,0" VerticalAlignment="Center"
+                   Text="{Binding ModSearch}" PlaceholderText="Find a mod" AutomationProperties.Name="Find a mod in this profile" />
+          <Button Grid.Column="2" Classes="primary" Command="{Binding InstallFromFileCommand}" VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <PathIcon Data="{StaticResource IconFolder}" />
-              <TextBlock Text="Install from file…" />
+              <TextBlock Text="Install from file" />
             </StackPanel>
           </Button>
         </Grid>
 
-        <Border Grid.Row="1" Classes="card" Padding="6">
+        <Border Grid.Row="1" Classes="surface" Padding="6">
           <Panel>
-            <TextBlock Classes="muted" Margin="12" TextWrapping="Wrap" IsVisible="{Binding !Mods.Count}"
-                       Text="No mods in this profile. Install an archive, or add an installed mod from the list on the right." />
-            <ListBox Classes="rows" ItemsSource="{Binding Mods}" SelectedItem="{Binding SelectedMod}" AutomationProperties.Name="Mods in profile">
+            <TextBlock Classes="muted" Margin="16" TextWrapping="Wrap" IsVisible="{Binding NoVisibleMods}" Text="{Binding NoModsText}" />
+            <ListBox Classes="rows" ItemsSource="{Binding VisibleMods}" SelectedItem="{Binding SelectedMod}" AutomationProperties.Name="Mods in profile">
               <ListBox.KeyBindings>
                 <KeyBinding Gesture="Alt+Up" Command="{Binding MoveUpCommand}" CommandParameter="{Binding SelectedMod}" />
                 <KeyBinding Gesture="Alt+Down" Command="{Binding MoveDownCommand}" CommandParameter="{Binding SelectedMod}" />
               </ListBox.KeyBindings>
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:ModRowViewModel">
-                  <Grid ColumnDefinitions="36,Auto,*,Auto,Auto">
-                    <TextBlock Classes="caption" Text="{Binding Position}" VerticalAlignment="Center" />
-                    <CheckBox Grid.Column="1" IsChecked="{Binding Enabled}" AutomationProperties.Name="{Binding Name, StringFormat='Enable {0}'}" />
-                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="4,0,0,0">
-                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                  <Grid ColumnDefinitions="34,Auto,*,Auto,Auto">
+                    <TextBlock Classes="caption tertiary" Text="{Binding Position}" VerticalAlignment="Center" />
+                    <ToggleSwitch Grid.Column="1" IsChecked="{Binding Enabled}" OnContent="" OffContent="" MinWidth="0" Margin="0,0,10,0"
+                                  VerticalAlignment="Center" AutomationProperties.Name="{Binding Name, StringFormat='Enable {0}'}" />
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="1">
+                      <TextBlock Text="{Binding Name}" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
                       <TextBlock Classes="caption" Text="{Binding Version, StringFormat='Version {0}'}" />
                     </StackPanel>
-                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2">
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="0">
                       <Button Classes="icon" ToolTip.Tip="Lower priority"
                               Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).MoveUpCommand}" CommandParameter="{Binding}"
                               AutomationProperties.Name="{Binding Name, StringFormat='Move {0} up'}">
@@ -216,7 +240,7 @@
                         <PathIcon Data="{StaticResource IconDown}" />
                       </Button>
                     </StackPanel>
-                    <Button Grid.Column="4" Classes="icon danger" ToolTip.Tip="Remove from profile (stays installed)"
+                    <Button Grid.Column="4" Classes="icon" ToolTip.Tip="Remove from this profile (stays installed)"
                             Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).RemoveFromProfileCommand}" CommandParameter="{Binding}"
                             AutomationProperties.Name="{Binding Name, StringFormat='Remove {0} from profile'}">
                       <PathIcon Data="{StaticResource IconTrash}" />
@@ -228,21 +252,24 @@
           </Panel>
         </Border>
 
-        <Border Grid.Row="1" Grid.Column="1" Classes="card" Margin="14,0,0,0">
+        <Border Grid.Row="1" Grid.Column="1" Classes="surface" Margin="16,0,0,0" Padding="18,16">
           <DockPanel>
-            <TextBlock DockPanel.Dock="Top" Classes="overline" Text="INSTALLED, NOT IN THIS PROFILE" Margin="0,0,0,10" />
+            <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,12">
+              <TextBlock Classes="subheading" Text="Not in this profile" />
+              <TextBlock Classes="caption" TextWrapping="Wrap" Text="Installed mods you can add." />
+            </StackPanel>
             <Panel>
               <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding !AvailableMods.Count}" Text="Every installed mod is already in this profile." />
               <ScrollViewer>
                 <ItemsControl ItemsSource="{Binding AvailableMods}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:AvailableMod">
-                      <Grid ColumnDefinitions="*,Auto" Margin="0,4">
-                        <StackPanel>
+                      <Grid ColumnDefinitions="*,Auto" Margin="0,5">
+                        <StackPanel VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                           <TextBlock Classes="caption" Text="{Binding Versions}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
-                        <Button Grid.Column="1" Classes="subtle" Content="Add"
+                        <Button Grid.Column="1" Content="Add" VerticalAlignment="Center"
                                 Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).AddToProfileCommand}" CommandParameter="{Binding}"
                                 AutomationProperties.Name="{Binding Name, StringFormat='Add {0} to profile'}" />
                       </Grid>
@@ -255,77 +282,81 @@
         </Border>
       </Grid>
 
-      <!-- Load order (from the game plugin) -->
+      <!-- ============================================================ Order generated by the game plugin (e.g. plugin load order) -->
       <DockPanel IsVisible="{Binding IsLoadOrder}">
-        <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,12">
-          <TextBlock Classes="heading" Text="Load order" />
+        <StackPanel DockPanel.Dock="Top" Spacing="3" Margin="0,0,0,16" MaxWidth="900" HorizontalAlignment="Left">
+          <TextBlock Classes="heading" Text="{Binding SelectedSection.Title}" />
           <TextBlock Classes="caption" TextWrapping="Wrap"
-                     Text="Worked out automatically by the game plugin: the game's own files first, then masters, then other plugins by mod priority, with each plugin's masters before it. Written to the game when you deploy. Manual reordering comes later." />
+                     Text="Worked out by the game plugin: the game's own files first, then masters, then everything else by mod priority, with each plugin's masters before it. Written to the game when you deploy." />
         </StackPanel>
-        <Border Classes="card" Padding="6">
-          <ListBox Classes="rows" ItemsSource="{Binding LoadOrder}" AutomationProperties.Name="Load order">
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="x:String"><TextBlock Classes="mono" Text="{Binding}" /></DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
+        <Border Classes="surface" Padding="6">
+          <Panel>
+            <TextBlock Classes="muted" Margin="16" IsVisible="{Binding !HasLoadOrder}" Text="Nothing to order yet." />
+            <ListBox Classes="rows" ItemsSource="{Binding LoadOrder}" AutomationProperties.Name="Load order">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="x:String"><TextBlock Classes="mono" Text="{Binding}" /></DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Panel>
         </Border>
       </DockPanel>
 
-      <!-- Browse (contributed by a mod source plugin) -->
+      <!-- ============================================================ Get mods (mod source plugins) -->
       <DockPanel IsVisible="{Binding IsBrowse}">
-        <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,12">
+        <StackPanel DockPanel.Dock="Top" Spacing="14" Margin="0,0,0,16">
           <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Spacing="2">
-              <TextBlock Classes="heading" Text="{Binding SourceName, StringFormat='Browse {0}'}" />
+            <StackPanel Spacing="3" VerticalAlignment="Center">
+              <TextBlock Classes="heading" Text="{Binding SourceName}" />
               <TextBlock Classes="caption" TextWrapping="Wrap"
-                         Text="Mods are downloaded from the site directly. Required mods (like BepInEx) are installed automatically. Each mod's author and license are on its page there." />
+                         Text="Downloaded from the site itself; anything a mod needs comes along automatically." />
             </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
-              <ComboBox ItemsSource="{Binding BrowseSources}" SelectedItem="{Binding SelectedSource}" IsVisible="{Binding HasSeveralSources}"
-                        MinWidth="180" AutomationProperties.Name="Mod source">
-                <ComboBox.ItemTemplate>
-                  <DataTemplate x:DataType="core:ModSourceInfo">
-                    <TextBlock Text="{Binding DisplayName}" />
-                  </DataTemplate>
-                </ComboBox.ItemTemplate>
-              </ComboBox>
-            </StackPanel>
+            <ComboBox Grid.Column="1" ItemsSource="{Binding BrowseSources}" SelectedItem="{Binding SelectedSource}" IsVisible="{Binding HasSeveralSources}"
+                      MinWidth="220" VerticalAlignment="Center" AutomationProperties.Name="Mod source">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="core:ModSourceInfo">
+                  <TextBlock Text="{Binding DisplayName}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
           </Grid>
           <Grid ColumnDefinitions="*,Auto">
-            <TextBox Text="{Binding SearchText}" PlaceholderText="Search mods…" AutomationProperties.Name="Search mods">
+            <TextBox Classes="search" Text="{Binding SearchText}" PlaceholderText="Search mods" AutomationProperties.Name="Search mods">
               <TextBox.KeyBindings>
                 <KeyBinding Gesture="Enter" Command="{Binding SearchCommand}" />
               </TextBox.KeyBindings>
             </TextBox>
-            <Button Grid.Column="1" Classes="primary" Margin="8,0,0,0" Content="Search" Command="{Binding SearchCommand}" />
+            <Button Grid.Column="1" Classes="primary" Margin="10,0,0,0" Content="Search" Command="{Binding SearchCommand}" />
           </Grid>
-          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding BrowseStatus, Converter={x:Static ObjectConverters.IsNotNull}}">
-            <ProgressBar IsIndeterminate="True" Width="60" MinWidth="60" IsVisible="{Binding IsSearching}" />
+          <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding BrowseStatus, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <ProgressBar IsIndeterminate="True" Width="80" MinWidth="80" IsVisible="{Binding IsSearching}" VerticalAlignment="Center" />
             <TextBlock Classes="muted" Text="{Binding BrowseStatus}" TextWrapping="Wrap" />
           </StackPanel>
         </StackPanel>
-        <Border Classes="card" Padding="6">
+        <Border Classes="surface" Padding="6">
           <ListBox Classes="rows" ItemsSource="{Binding BrowseResults}" AutomationProperties.Name="Search results">
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:BrowseItemViewModel">
-                <Grid ColumnDefinitions="*,Auto" Margin="4,4">
-                  <StackPanel Spacing="3">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
+                <Grid ColumnDefinitions="*,Auto" Margin="4,6">
+                  <StackPanel Spacing="4">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
                       <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
                       <TextBlock Classes="caption" Text="{Binding Owner, StringFormat='by {0}'}" VerticalAlignment="Center" />
-                      <TextBlock Classes="caption" Text="{Binding Version, StringFormat='v{0}'}" VerticalAlignment="Center" />
                     </StackPanel>
-                    <TextBlock Classes="muted" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" MaxLines="2" TextWrapping="Wrap" />
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                      <TextBlock Classes="caption" Text="{Binding DownloadsText}" VerticalAlignment="Center" />
-                      <Border Classes="pill" IsVisible="{Binding IsClientSide}"><TextBlock Classes="caption" Text="Client-side" /></Border>
-                      <Border Classes="pill" IsVisible="{Binding IsServerSide}"><TextBlock Classes="caption" Text="Server-side" /></Border>
-                      <Border Classes="pill warning" IsVisible="{Binding Deprecated}"><TextBlock Classes="caption" Foreground="{DynamicResource WarningBrush}" Text="Deprecated" /></Border>
+                    <TextBlock Classes="muted small" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" MaxLines="2" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Classes="caption tertiary" Text="{Binding Version, StringFormat='v{0}'}" VerticalAlignment="Center" />
+                      <TextBlock Classes="caption tertiary" Text="{Binding DownloadsText}" VerticalAlignment="Center" />
+                      <Border Classes="chip" IsVisible="{Binding IsClientSide}"><TextBlock Text="Client-side" /></Border>
+                      <Border Classes="chip" IsVisible="{Binding IsServerSide}"><TextBlock Text="Server-side" /></Border>
+                      <Border Classes="chip warning" IsVisible="{Binding Deprecated}"><TextBlock Text="Deprecated" /></Border>
                     </StackPanel>
                   </StackPanel>
-                  <Panel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
-                    <Border Classes="pill success" IsVisible="{Binding Installed}">
-                      <TextBlock Classes="caption" Foreground="{DynamicResource SuccessBrush}" Text="Installed" />
+                  <Panel Grid.Column="1" VerticalAlignment="Center" Margin="16,0,4,0">
+                    <Border Classes="chip success" IsVisible="{Binding Installed}">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <PathIcon Data="{StaticResource IconCheck}" Foreground="{DynamicResource SuccessBrush}" />
+                        <TextBlock Text="Installed" />
+                      </StackPanel>
                     </Border>
                     <Button Classes="primary" Content="Install" IsVisible="{Binding !Installed}"
                             Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).InstallPackageCommand}" CommandParameter="{Binding}"
@@ -338,13 +369,13 @@
         </Border>
       </DockPanel>
 
-      <!-- Files & conflicts -->
+      <!-- ============================================================ Files & conflicts -->
       <Grid IsVisible="{Binding IsFiles}" ColumnDefinitions="*,*">
-        <Border Classes="card" Margin="0,0,7,0">
+        <Border Classes="surface" Padding="18,16" Margin="0,0,8,0">
           <DockPanel>
-            <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,10">
-              <TextBlock Classes="heading" Text="What Deploy will do" />
-              <TextBlock Classes="caption" Text="{Binding UnchangedCount, StringFormat='{}{0} file(s) already correct'}" />
+            <StackPanel DockPanel.Dock="Top" Spacing="3" Margin="0,0,0,12">
+              <TextBlock Classes="subheading" Text="What deploying will change" />
+              <TextBlock Classes="caption" Text="{Binding UnchangedCount, StringFormat='{}{0} files already correct'}" />
             </StackPanel>
             <Panel>
               <TextBlock Classes="muted" IsVisible="{Binding !PendingOps.Count}" Text="Nothing to change." />
@@ -361,18 +392,18 @@
             </Panel>
           </DockPanel>
         </Border>
-        <Border Grid.Column="1" Classes="card" Margin="7,0,0,0">
+        <Border Grid.Column="1" Classes="surface" Padding="18,16" Margin="8,0,0,0">
           <DockPanel>
-            <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,10">
-              <TextBlock Classes="heading" Text="File conflicts" />
-              <TextBlock Classes="caption" TextWrapping="Wrap" Text="Files provided by more than one enabled mod; the winner is deployed." />
+            <StackPanel DockPanel.Dock="Top" Spacing="3" Margin="0,0,0,12">
+              <TextBlock Classes="subheading" Text="File conflicts" />
+              <TextBlock Classes="caption" TextWrapping="Wrap" Text="Files more than one enabled mod provides; the winner is deployed." />
             </StackPanel>
             <Panel>
               <TextBlock Classes="muted" IsVisible="{Binding !Conflicts.Count}" Text="No conflicts." />
               <ListBox Classes="rows" ItemsSource="{Binding Conflicts}" AutomationProperties.Name="File conflicts">
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="vm:ConflictRow">
-                    <StackPanel>
+                    <StackPanel Spacing="2">
                       <TextBlock Classes="mono" Text="{Binding Path}" TextTrimming="CharacterEllipsis" />
                       <TextBlock Classes="caption">
                         <Run Text="{Binding Winner}" FontWeight="SemiBold" />

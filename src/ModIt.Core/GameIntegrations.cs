@@ -26,8 +26,17 @@ public sealed record GameTypeDescriptor(
     /// <summary>Settings the user picks when adding the game (e.g. mod loader, game version).</summary>
     public IReadOnlyList<GameSetting> Settings { get; init; } = [];
 
+    /// <summary>The workspace layout the plugin asked for (empty: the default layout).</summary>
+    public IReadOnlyList<GameView> Views { get; init; } = [];
+
     /// <summary>Key identifying this game type across plugins ("pluginId:gameType").</summary>
     public string Key => $"{PluginId}:{GameType}";
+}
+
+/// <summary>A workspace view: Kind is one of GameView.Kinds; PathPrefix narrows a "mods" view to mods with files under that folder.</summary>
+public sealed record GameView(string Id, string Label, string Kind, string? PathPrefix, string? Description)
+{
+    public static readonly IReadOnlySet<string> Kinds = new HashSet<string>(StringComparer.Ordinal) { "overview", "mods", "browse", "order", "files", "settings" };
 }
 
 /// <summary>A per-game setting: free text when <see cref="Options"/> is empty, otherwise one of them.</summary>

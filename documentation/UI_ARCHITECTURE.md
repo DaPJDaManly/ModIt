@@ -156,6 +156,8 @@ A **sandboxed web panel** component (WebView2 / WebKitGTK) with no network, no N
 
 Each looks different through its section set, composites, density setting (`comfortable` / `compact`), header layout, and accent color. All stay within one visual language.
 
+**As built today:** each game plugin declares its tabs through `views` in its game type (see PLUGIN_SDK.md): R.E.P.O. gets Overview / Mods / Get mods / Files; Skyrim SE gets Overview / Mods / Plugins (load order) / Get mods / Conflicts; Minecraft gets Instance / Mods / Resource packs / Shader packs / Get mods / Files, where the pack tabs filter by folder. The header shows the game's Steam artwork when it's already in the local Steam cache (read only, never downloaded), or a gradient with the game's initial.
+
 ## 6. Install wizards (FOMOD and others)
 
 Wizards are view documents returned by `game/planInstall` (`wizard` field): steps → groups → options (radio/checkbox semantics, images, descriptions, conditions evaluated **by the plugin** on `game/continueInstall`). The host provides the frame (back/next, progress, summary page, "remember choices").
@@ -171,6 +173,18 @@ Wizards are view documents returned by `game/planInstall` (`wizard` field): step
 | **Plugins** | Installed plugins, health, permissions (view/revoke), updates, registry browser |
 | **Community** | Optional online features; shows a clear "not signed in, everything still works locally" state |
 | **Settings** | General, storage locations per volume, deployment defaults, sources and accounts, privacy (hash lookups, remote images), appearance, accessibility, advanced (developer mode) |
+
+**As built today** (the pages above are the target; this is what ships now):
+
+- **Shell:** a collapsible sidebar (main pages on top, Plugins and Settings at the bottom, an active-jobs count on Downloads). It collapses to icons on its own below 1120 px.
+- **Home:** recent games, recent activity (from the library's own timestamps), quick actions, and an empty state for a first run.
+- **My Games:** grid or list with search, sorting, Steam artwork, and an add panel listing games found through Steam.
+- **Modlists:** import with a review step, Save as modlist, Compare (grouped as missing, only yours and different), and a library of saved and imported lists with their revisions. Drop a `.mwlist` on the page to open it.
+- **Downloads:** install from a file (choose or drop, then confirm the game), plus Active, Completed and Failed tabs. Running jobs show size and speed while downloading; failed or cancelled jobs can be retried.
+- **Upload Mods:** see USER_GUIDE.md.
+- **Community:** honest cards for what works now (shared modlists, group mods) and what's planned.
+- **Plugins:** a searchable, filterable list with details (permissions as toggles, settings, recent activity, technical details).
+- **Settings:** categories with search: Appearance, Storage, Plugins & security, Troubleshooting, About.
 
 ## 8. Progress, notifications, and errors
 

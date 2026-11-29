@@ -19,6 +19,8 @@ public sealed record NotificationItem(NotificationLevel Level, string Title, str
     public bool IsWarning => Level == NotificationLevel.Warning;
 
     public bool IsSuccess => Level == NotificationLevel.Success;
+
+    public bool IsInfo => Level == NotificationLevel.Info;
 }
 
 /// <summary>Toasts plus a notification history. Errors and warnings stay until dismissed.</summary>

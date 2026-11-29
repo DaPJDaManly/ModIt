@@ -1,0 +1,45 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ModIt.Desktop.ViewModels"
+             xmlns:v="using:ModIt.Desktop.Views"
+             x:Class="ModIt.Desktop.Views.CommunityView"
+             x:DataType="vm:CommunityViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PagePadding}" Spacing="28" MaxWidth="{StaticResource PageMaxWidth}">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="title" Text="Community" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left"
+                   Text="Everything here is about modding together. Sharing works today without any account; online features stay optional." />
+      </StackPanel>
+
+      <ItemsControl ItemsSource="{Binding Areas}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <UniformGrid Columns="2" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:CommunityArea">
+            <Border Classes="card" Margin="0,0,16,16" Padding="22,20">
+              <DockPanel>
+                <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,12">
+                  <Border Width="40" Height="40" CornerRadius="10" Background="{DynamicResource SurfaceOverlayBrush}">
+                    <PathIcon Data="{Binding IconKey, Converter={x:Static v:IconKeyConverter.Instance}}" Width="19" Height="19"
+                              Foreground="{DynamicResource TextSecondaryBrush}" />
+                  </Border>
+                  <TextBlock Grid.Column="1" Classes="subheading" Text="{Binding Title}" VerticalAlignment="Center" Margin="14,0" TextWrapping="Wrap" />
+                  <Border Grid.Column="2" Classes="chip" Classes.success="{Binding Available}" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding StatusText}" />
+                  </Border>
+                </Grid>
+                <Button DockPanel.Dock="Bottom" Content="{Binding ActionText}" IsVisible="{Binding HasAction}" HorizontalAlignment="Left" Margin="0,16,0,0"
+                        Command="{Binding $parent[UserControl].((vm:CommunityViewModel)DataContext).OpenCommand}" CommandParameter="{Binding}" />
+                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Description}" LineHeight="21" />
+              </DockPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -41,6 +41,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         Settings = g.Settings.Where(s => System.Text.RegularExpressions.Regex.IsMatch(s.Key, "^[A-Za-z][A-Za-z0-9_]{0,31}$")).Take(16)
                             .Select(s => new GameSetting(s.Key, Clip(s.Label, 60), s.Options.Take(200).Select(o => Clip(o, 60)).ToList(), s.Default is null ? null : Clip(s.Default, 60), s.Description is null ? null : Clip(s.Description, 300)))
                             .ToList(),
+                        Views = SafeViews(g.Views),
                     });
                 }
             }
@@ -116,6 +117,39 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
     }
 
     private static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
+
+    /// <summary>
+    /// Keeps only views ModIt knows how to draw, with short labels and plain relative folder filters. A plugin describes its
+    /// workspace; it never supplies UI code.
+    /// </summary>
+    private static List<GameView> SafeViews(IReadOnlyList<GameViewDto> views)
+    {
+        var result = new List<GameView>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var v in views.Take(10))
+        {
+            if (!GameView.Kinds.Contains(v.Kind) || !System.Text.RegularExpressions.Regex.IsMatch(v.Id, "^[a-z][a-z0-9-]{0,31}$") || !ids.Add(v.Id) || v.Label.Trim().Length == 0)
+            {
+                continue;
+            }
+
+            string? prefix = null;
+            if (v.Kind == "mods" && v.PathPrefix is { Length: > 0 } p)
+            {
+                var rel = p.Replace('\\', '/').Trim('/');
+                if (rel.Length == 0 || rel.Length > 100 || rel.Split('/').Any(s => s is "" or "." or "..") || rel.Contains(':', StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                prefix = rel + "/";
+            }
+
+            result.Add(new GameView(v.Id, Clip(v.Label.Trim(), 32), v.Kind, prefix, v.Description is null ? null : Clip(v.Description, 200)));
+        }
+
+        return result;
+    }
 
     public InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint,
         IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken)

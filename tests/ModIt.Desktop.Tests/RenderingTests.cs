@@ -96,6 +96,89 @@ public sealed class RenderingTests : IDisposable
         window.Close();
     });
 
+    /// <summary>Empty library: Home, My Games, Modlists and Downloads show their empty states.</summary>
+    [Fact]
+    public Task EmptyStates_Render() => Ui.Run(() =>
+    {
+        var shell = new MainWindowViewModel(_env.Services, new DialogHost());
+        var window = new MainWindow { DataContext = shell, Width = 1360, Height = 860 };
+        window.Show();
+        foreach (var key in new[] { "home", "games", "modlists", "downloads" })
+        {
+            shell.SelectedNav = shell.NavItems.Single(n => n.Key == key);
+            Ui.Wait(shell.CurrentPage!.LoadAsync());
+            Capture(window, $"empty-{key}");
+            AssertInteractiveControlsLabelled(window, $"empty {key}");
+        }
+
+        window.Close();
+    });
+
+    /// <summary>Every page at a small and a large window, plus the collapsed sidebar; the shell collapses itself when narrow.</summary>
+    [Fact]
+    public Task Pages_RenderAtSeveralSizes() => Ui.Run(() =>
+    {
+        var gameId = Seed();
+
+        // Content for Downloads (one done, one failed) and Modlists (a saved revision).
+        Ui.Wait(_env.Services.Jobs.Run("Install Weather Plus", (_, _, _) => { }, source: "Local file"));
+        Ui.Wait(_env.Services.Jobs.Run("Install Broken Mod", (_, _, _) => throw new ModIt.Core.ModItException("The archive is damaged (CRC error in data/a.esp)."), source: "Thunderstore"));
+        var modlist = Path.Combine(_env.Root, "main.mwlist");
+        _env.Core.Modlists.Export(gameId, "Main", modlist);
+        _env.Services.Notifications.Toasts.Clear(); // keep the screenshots unobstructed
+
+        var shell = new MainWindowViewModel(_env.Services, new DialogHost());
+        foreach (var (w, h) in new[] { (1024, 700), (1600, 1000) })
+        {
+            var window = new MainWindow { DataContext = shell, Width = w, Height = h };
+            window.Show();
+            Ui.Pump(TimeSpan.FromMilliseconds(100));
+            Assert.Equal(w < 1120, shell.SidebarCollapsed);
+            foreach (var item in shell.NavItems)
+            {
+                shell.SelectedNav = item;
+                Ui.Wait(shell.CurrentPage!.LoadAsync());
+                Capture(window, $"{w}x{h}-page-{item.Key}");
+            }
+
+            shell.OpenGame(gameId);
+            var ws = (GameWorkspaceViewModel)shell.CurrentPage!;
+            Ui.Wait(ws.LoadAsync());
+            ws.SelectedSection = ws.Sections.First(s => s.Kind == "mods");
+            Capture(window, $"{w}x{h}-workspace-mods");
+            window.Close();
+        }
+
+        // Downloads tabs with real history.
+        var big = new MainWindow { DataContext = shell, Width = 1360, Height = 860 };
+        big.Show();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Key == "downloads");
+        var downloads = (DownloadsViewModel)shell.CurrentPage!;
+        Ui.Wait(downloads.LoadAsync());
+        downloads.SelectedTab = "Completed";
+        Capture(big, "downloads-completed");
+        downloads.SelectedTab = "Failed";
+        Capture(big, "downloads-failed");
+        AssertInteractiveControlsLabelled(big, "downloads failed");
+        Assert.Single(_env.Services.Jobs.Problems);
+        Assert.True(_env.Services.Jobs.Problems[0].CanRetry);
+
+        // Modlists with a library entry and a comparison.
+        shell.SelectedNav = shell.NavItems.Single(n => n.Key == "modlists");
+        var modlists = (ModlistsViewModel)shell.CurrentPage!;
+        Ui.Wait(modlists.LoadAsync());
+        Assert.True(modlists.HasLibrary);
+        Capture(big, "modlists-library");
+
+        // Collapsed sidebar at a wide size.
+        shell.UserCollapsed = true;
+        shell.SelectedNav = shell.NavItems.Single(n => n.Key == "home");
+        Ui.Wait(shell.CurrentPage!.LoadAsync());
+        Capture(big, "collapsed-home");
+        AssertInteractiveControlsLabelled(big, "collapsed sidebar");
+        big.Close();
+    });
+
     [Fact]
     public Task LightTheme_Renders() => Ui.Run(() =>
     {

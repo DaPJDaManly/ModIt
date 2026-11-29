@@ -45,6 +45,14 @@ public sealed class SkyrimSEGame : GamePlugin
                 RequiredFiles = ["SkyrimSE.exe"],
                 LaunchUri = $"steam://rungameid/{SteamAppId}",
                 GeneratesFiles = true,
+                Views =
+                [
+                    new GameViewDto("overview", "Overview", "overview"),
+                    new GameViewDto("mods", "Mods", "mods", Description: "Lower in the list wins when two mods replace the same file."),
+                    new GameViewDto("plugins", "Plugins", "order", Description: "Plugin load order (ESM, ESL, ESP), worked out from each plugin's masters."),
+                    new GameViewDto("browse", "Get mods", "browse"),
+                    new GameViewDto("files", "Conflicts", "files"),
+                ],
             },
         ]));
 

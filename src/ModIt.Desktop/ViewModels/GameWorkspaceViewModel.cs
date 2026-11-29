@@ -8,7 +8,15 @@ using ModIt.Storage;
 
 namespace ModIt.Desktop.ViewModels;
 
-public sealed record WorkspaceSection(string Id, string Title, string IconKey);
+/// <summary>One tab of a game's workspace. Kind picks what ModIt draws; PathPrefix narrows a mods view to one folder.</summary>
+public sealed record WorkspaceSection(string Id, string Title, string IconKey)
+{
+    public string Kind { get; init; } = Id;
+
+    public string? PathPrefix { get; init; }
+
+    public string? Description { get; init; }
+}
 
 public sealed record AvailableMod(string Name, string Versions);
 
@@ -74,6 +82,7 @@ public sealed partial class ModRowViewModel : ObservableObject
         _owner = owner;
         Name = row.ModName;
         Version = row.Version;
+        StagingId = row.StagingId;
         Position = index + 1;
         Enabled = row.Enabled;
         _loading = false;
@@ -84,6 +93,8 @@ public sealed partial class ModRowViewModel : ObservableObject
     public string Version { get; }
 
     public int Position { get; }
+
+    public long StagingId { get; }
 
     [ObservableProperty]
     public partial bool Enabled { get; set; }
@@ -124,8 +135,10 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     [ObservableProperty]
     public partial string Kind { get; set; } = "";
 
-    private static readonly WorkspaceSection BrowseSection = new("browse", "Browse", "IconDownloads");
-
+    /// <summary>
+    /// The workspace's tabs. Each game plugin describes its own layout (e.g. separate tabs for resource packs, or a load order
+    /// tab and a conflicts tab); games without one get ModIt's default layout.
+    /// </summary>
     public ObservableCollection<WorkspaceSection> Sections { get; } =
     [
         new("overview", "Overview", "IconHome"),
@@ -134,23 +147,118 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     ];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsMods), nameof(IsFiles), nameof(IsBrowse), nameof(IsLoadOrder))]
+    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsMods), nameof(IsFiles), nameof(IsBrowse), nameof(IsLoadOrder), nameof(SectionDescription), nameof(ModsHeading))]
     public partial WorkspaceSection SelectedSection { get; set; }
 
-    public bool IsOverview => SelectedSection.Id == "overview";
+    public bool IsOverview => SelectedSection.Kind is "overview" or "settings";
 
-    public bool IsMods => SelectedSection.Id == "mods";
+    public bool IsMods => SelectedSection.Kind == "mods";
 
-    public bool IsFiles => SelectedSection.Id == "files";
+    public bool IsFiles => SelectedSection.Kind == "files";
 
-    public bool IsBrowse => SelectedSection.Id == "browse";
+    public bool IsBrowse => SelectedSection.Kind == "browse";
 
-    public bool IsLoadOrder => SelectedSection.Id == "loadorder";
+    public bool IsLoadOrder => SelectedSection.Kind == "order";
 
-    private static readonly WorkspaceSection LoadOrderSection = new("loadorder", "Load order", "IconLayers");
+    public string? SectionDescription => SelectedSection.Description;
+
+    public string ModsHeading => $"{SelectedSection.Title} in this profile";
+
+    private static string IconFor(string kind) => kind switch
+    {
+        "overview" or "settings" => "IconHome",
+        "mods" => "IconLayers",
+        "browse" => "IconDownloads",
+        "order" => "IconModlists",
+        _ => "IconCompare",
+    };
+
+    /// <summary>Rebuilds the tabs from the game plugin's layout (or the default), keeping the current tab when it still exists.</summary>
+    private void BuildSections(GameTypeDescriptor? type, bool hasSource)
+    {
+        var views = type is { Views.Count: > 0 }
+            ? type.Views.Select(v => new WorkspaceSection(v.Id, v.Label, IconFor(v.Kind)) { Kind = v.Kind, PathPrefix = v.PathPrefix, Description = v.Description })
+            : DefaultSections(type);
+        var wanted = views.Where(s => s.Kind != "browse" || hasSource).ToList();
+        if (wanted.Select(s => s.Id).SequenceEqual(Sections.Select(s => s.Id)))
+        {
+            return;
+        }
+
+        var keep = SelectedSection.Id;
+        Sections.Clear();
+        foreach (var s in wanted)
+        {
+            Sections.Add(s);
+        }
+
+        SelectedSection = Sections.FirstOrDefault(s => s.Id == keep) ?? Sections[0];
+    }
+
+    private static IEnumerable<WorkspaceSection> DefaultSections(GameTypeDescriptor? type)
+    {
+        yield return new("overview", "Overview", "IconHome");
+        yield return new("mods", "Mods", "IconLayers");
+        if (type is { GeneratesFiles: true })
+        {
+            yield return new("loadorder", "Load order", "IconModlists") { Kind = "order" };
+        }
+
+        yield return new("browse", "Get mods", "IconDownloads");
+        yield return new("files", "Files & conflicts", "IconCompare");
+    }
+
+    // ------------------------------------------------------------------ mods shown in the current tab
+
+    /// <summary>The profile's mods as shown in the current tab: narrowed to its folder (if it has one) and to the search.</summary>
+    public ObservableCollection<ModRowViewModel> VisibleMods { get; } = [];
+
+    private readonly Dictionary<string, HashSet<long>> _stagingsByPrefix = new(StringComparer.Ordinal);
+
+    [ObservableProperty]
+    public partial string ModSearch { get; set; } = "";
+
+    partial void OnModSearchChanged(string value) => ApplyModFilter();
+
+    public bool NoVisibleMods => VisibleMods.Count == 0;
+
+    public string NoModsText => Mods.Count == 0
+        ? "No mods in this profile yet. Get some from the Get mods tab, install a file, or add one you already have."
+        : SelectedSection.PathPrefix is not null ? $"Nothing in this profile goes into {SelectedSection.PathPrefix.TrimEnd('/')}." : "No mods match your search.";
+
+    private void ApplyModFilter()
+    {
+        var prefix = SelectedSection.PathPrefix;
+        var allowed = prefix is not null && _stagingsByPrefix.TryGetValue(prefix, out var set) ? set : null;
+        var terms = ModSearch.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        VisibleMods.Clear();
+        foreach (var m in Mods)
+        {
+            if ((prefix is null || (allowed?.Contains(m.StagingId) ?? false)) && terms.All(t => m.Name.Contains(t, StringComparison.OrdinalIgnoreCase)))
+            {
+                VisibleMods.Add(m);
+            }
+        }
+
+        OnPropertyChanged(nameof(NoVisibleMods));
+        OnPropertyChanged(nameof(NoModsText));
+    }
+
+    // ------------------------------------------------------------------ header
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasHero))]
+    public partial string? HeroArtwork { get; set; }
+
+    public bool HasHero => HeroArtwork is not null;
+
+    [ObservableProperty]
+    public partial string TypeName { get; set; } = "";
 
     /// <summary>Load order decided by the game plugin (for games that have one), lowest first.</summary>
     public ObservableCollection<string> LoadOrder { get; } = [];
+
+    public bool HasLoadOrder => LoadOrder.Count > 0;
 
     /// <summary>Problems and notes reported by the game plugin for the selected profile.</summary>
     public ObservableCollection<Services.NotificationItem> Diagnostics { get; } = [];
@@ -159,10 +267,12 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     partial void OnSelectedSectionChanged(WorkspaceSection value)
     {
-        if (value.Id == "browse" && BrowseResults.Count == 0 && !IsSearching)
+        if (value.Kind == "browse" && BrowseResults.Count == 0 && !IsSearching)
         {
             _ = SearchAsync();
         }
+
+        ApplyModFilter();
     }
 
     // ------------------------------------------------------------------ launch
@@ -350,7 +460,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
         var profile = SelectedProfile!.Name;
         var outcome = await Services.Jobs.Run($"Install {item.Name}", (core, progress, ct) =>
-            core.InstallFromSource(_gameId, source.PluginId, item.PackageId, null, profile, progress, ct));
+            core.InstallFromSource(_gameId, source.PluginId, item.PackageId, null, profile, progress, ct), source: source.DisplayName);
         if (outcome.Succeeded && outcome.Value is { } result)
         {
             var deps = result.Steps.Count(s => s.Dependency);
@@ -400,7 +510,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public partial int OriginalsBackedUp { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasPendingChanges), nameof(StatusText))]
+    [NotifyPropertyChangedFor(nameof(HasPendingChanges), nameof(StatusText), nameof(PendingChip))]
     public partial int PendingCount { get; set; }
 
     [ObservableProperty]
@@ -409,10 +519,12 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     public bool HasPendingChanges => PendingCount > 0;
 
+    public string PendingChip => PendingCount == 1 ? "1 change to deploy" : $"{PendingCount:N0} changes to deploy";
+
     public string StatusText => SelectedProfile is null
         ? "Create a profile to start managing mods."
         : HasPendingChanges
-            ? $"{PendingCount:N0} change(s) not deployed yet — the game folder doesn't match \"{SelectedProfile.Name}\"."
+            ? $"{(PendingCount == 1 ? "1 change" : $"{PendingCount:N0} changes")} not deployed yet — the game folder doesn't match \"{SelectedProfile.Name}\"."
             : SelectedProfileIsDeployed ? $"Up to date. {UnchangedCount:N0} file(s) deployed." : "Nothing to deploy.";
 
     [ObservableProperty]
@@ -469,19 +581,14 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
         SelectedSource = available.FirstOrDefault(s => s.PluginId == keepSource) ?? available.FirstOrDefault();
         OnPropertyChanged(nameof(HasSeveralSources));
-        if (_source is not null && !Sections.Contains(BrowseSection))
-        {
-            Sections.Insert(2, BrowseSection);
-        }
-        else if (_source is null && Sections.Contains(BrowseSection))
-        {
-            if (SelectedSection == BrowseSection)
-            {
-                SelectedSection = Sections[0];
-            }
 
-            Sections.Remove(BrowseSection);
-        }
+        // The layout comes from the game plugin; artwork from the store client's own cache.
+        var type = GameType();
+        BuildSections(type, _source is not null);
+        TypeName = type?.DisplayName ?? (data.game.PluginId == GamesViewModel.FolderGamePluginId ? "Custom folder" : "Game");
+        HeroArtwork = data.inst.Store == "steam" && data.inst.StoreRef is { } appId
+            ? await Task.Run(() => Services.Core.Stores.FindArtwork(appId, "hero") ?? Services.Core.Stores.FindArtwork(appId, "header"))
+            : null;
 
         var keep = SelectedProfile?.Name ?? data.deployedName;
         _suppressProfileReload = true;
@@ -515,7 +622,11 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             var deployedFiles = core.Library.GetDeployedFiles(inst.Id).Count;
             var originals = core.Library.GetBaselines(inst.Id).Count;
             var names = rows.ToDictionary(r => r.StagingUid, r => r.ModName);
-            return (rows, available, preview, deployedFiles, originals, names);
+            var byPrefix = profile is null
+                ? []
+                : Sections.Where(s => s.PathPrefix is not null).Select(s => s.PathPrefix!).Distinct()
+                    .ToDictionary(p => p, p => core.Library.StagingsWithPathPrefix(profile.Id, p));
+            return (rows, available, preview, deployedFiles, originals, names, byPrefix);
         });
 
         if (!ReferenceEquals(profile, SelectedProfile))
@@ -528,6 +639,14 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         {
             Mods.Add(new ModRowViewModel(this, data.rows[i], i));
         }
+
+        _stagingsByPrefix.Clear();
+        foreach (var (prefix, set) in data.byPrefix)
+        {
+            _stagingsByPrefix[prefix] = set;
+        }
+
+        ApplyModFilter();
 
         AvailableMods.Clear();
         foreach (var m in data.available)
@@ -578,11 +697,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
 
         OnPropertyChanged(nameof(HasDiagnostics));
-        if (LoadOrder.Count > 0 && !Sections.Contains(LoadOrderSection))
-        {
-            Sections.Insert(Math.Min(2, Sections.Count), LoadOrderSection);
-        }
-
+        OnPropertyChanged(nameof(HasLoadOrder));
         OnPropertyChanged(nameof(StatusText));
     }
 
@@ -788,6 +903,15 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     [RelayCommand]
     private void Back() => Services.Navigator.GoToGames();
+
+    [RelayCommand]
+    private void OpenFolder()
+    {
+        if (OperatingSystem.IsWindows() && Directory.Exists(InstallPath))
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{InstallPath}\"") { UseShellExecute = false });
+        }
+    }
 
     private void ReportDeployment(string title, DeploymentReport r)
     {

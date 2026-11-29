@@ -401,7 +401,7 @@ public sealed class ModItApp
                 progress?.Report(new JobProgress("install", ++i, order.Count, release.PackageId));
                 if (installedVersion is null)
                 {
-                    var file = Sources.Download(source, gameKey, release, downloadDir, null, cancellationToken, context);
+                    var file = Sources.Download(source, gameKey, release, downloadDir, progress, cancellationToken, context);
                     var origin = new ArchiveOrigin(source,
                         JsonSerializer.Serialize(new { package = release.PackageId, version = release.Version }), "direct");
                     InstallMod(gameId, file, release.PackageId, release.Version, null, cancellationToken, $"{release.PackageId}-{release.Version}", origin);

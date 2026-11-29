@@ -3,81 +3,47 @@
              xmlns:vm="using:ModIt.Desktop.ViewModels"
              xmlns:core="using:ModIt.Core"
              x:Class="ModIt.Desktop.Views.ModlistsView"
-             x:DataType="vm:ModlistsViewModel">
+             x:DataType="vm:ModlistsViewModel"
+             DragDrop.AllowDrop="True">
   <ScrollViewer>
-    <StackPanel Margin="{StaticResource PagePadding}" Spacing="18" MaxWidth="1000" HorizontalAlignment="Left">
-      <StackPanel Spacing="4">
-        <TextBlock Classes="title" Text="Modlists" />
-        <TextBlock Classes="muted" TextWrapping="Wrap"
-                   Text="Share a complete mod setup as a small .mwlist file. It lists exact versions, file fingerprints and where each mod comes from, but never the mod files themselves. Whoever imports it gets each mod from its original source." />
-      </StackPanel>
+    <StackPanel Margin="{StaticResource PagePadding}" Spacing="28" MaxWidth="{StaticResource PageMaxWidth}">
 
-      <!-- Share -->
-      <Border Classes="card">
-        <StackPanel Spacing="12">
-          <TextBlock Classes="heading" Text="Share or compare a profile" />
-          <TextBlock Classes="muted" Text="Add a game first in My Games." IsVisible="{Binding !Games.Count}" />
-          <WrapPanel IsVisible="{Binding Games.Count}">
-            <ComboBox MinWidth="220" Margin="0,0,8,8" ItemsSource="{Binding Games}" SelectedItem="{Binding SelectedGame}" AutomationProperties.Name="Game">
-              <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:GameSummary"><TextBlock Text="{Binding Name}" /></DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-            <ComboBox MinWidth="200" Margin="0,0,8,8" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
-                      PlaceholderText="No profiles" AutomationProperties.Name="Profile" />
-            <Button Classes="primary" Margin="0,0,8,8" Command="{Binding ExportCommand}">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <PathIcon Data="{StaticResource IconModlists}" />
-                <TextBlock Text="Save as modlist…" />
-              </StackPanel>
-            </Button>
-            <Button Margin="0,0,8,8" Content="Compare with a modlist…" Command="{Binding CompareCommand}" />
-          </WrapPanel>
-
-          <StackPanel Spacing="6" IsVisible="{Binding CompareSummary, Converter={x:Static ObjectConverters.IsNotNull}}">
-            <TextBlock Text="{Binding CompareSummary}" TextWrapping="Wrap" FontWeight="SemiBold" />
-            <ItemsControl ItemsSource="{Binding Differences}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:DiffRow">
-                  <Grid ColumnDefinitions="260,*" Margin="0,2">
-                    <TextBlock Text="{Binding Key}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="1" Classes="muted" Text="{Binding What}" />
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
+      <!-- Header -->
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4" VerticalAlignment="Center">
+          <TextBlock Classes="title" Text="Modlists" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left"
+                     Text="A modlist is a small file describing a whole setup: exact versions, file fingerprints and where each mod comes from. Share it, and friends get the same mods." />
         </StackPanel>
-      </Border>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <Button Content="{Binding ForeignImportLabel}" Command="{Binding OpenForeignCommand}" IsVisible="{Binding CanImportForeign}"
+                  ToolTip.Tip="Offered by the game's mod source plugin. Your other mod manager isn't changed." />
+          <Button Classes="primary" Command="{Binding OpenModlistCommand}" ToolTip.Tip="Open a .mwlist file (or drop one on this page)">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="{StaticResource IconFolder}" />
+              <TextBlock Text="Import modlist" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Grid>
 
-      <!-- Import -->
-      <Border Classes="card">
-        <StackPanel Spacing="12">
-          <TextBlock Classes="heading" Text="Import" />
-          <WrapPanel>
-            <Button Classes="primary" Margin="0,0,8,0" Command="{Binding OpenModlistCommand}">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <PathIcon Data="{StaticResource IconFolder}" />
-                <TextBlock Text="Open a modlist…" />
-              </StackPanel>
-            </Button>
-            <Button Content="{Binding ForeignImportLabel}" Command="{Binding OpenForeignCommand}"
-                    IsEnabled="{Binding CanImportForeign}"
-                    ToolTip.Tip="Offered by the game's mod source plugin. Your other mod manager isn't changed." />
-          </WrapPanel>
-
-          <!-- .mwlist preview -->
-          <StackPanel Spacing="10" IsVisible="{Binding HasPreview}">
-            <TextBlock Text="{Binding PreviewSummary}" TextWrapping="Wrap" FontWeight="SemiBold" />
+      <!-- Review before importing (.mwlist) -->
+      <Border Classes="card" Padding="24,22" IsVisible="{Binding HasPreview}">
+        <StackPanel Spacing="16">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="heading" Text="Review before importing" />
+            <TextBlock Classes="muted" Text="{Binding PreviewSummary}" TextWrapping="Wrap" />
+          </StackPanel>
+          <Border Classes="well" Padding="6">
             <ItemsControl ItemsSource="{Binding PreviewRows}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:ImportRowViewModel">
-                  <Grid ColumnDefinitions="*,Auto" Margin="0,3">
-                    <StackPanel>
+                  <Grid ColumnDefinitions="*,Auto" Margin="12,9">
+                    <StackPanel Spacing="2">
                       <TextBlock>
                         <Run Text="{Binding Key}" FontWeight="SemiBold" />
                         <Run Text="  " />
-                        <Run Text="{Binding Version}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <Run Text="{Binding Version}" Foreground="{DynamicResource TextTertiaryBrush}" />
                       </TextBlock>
                       <TextBlock Classes="caption" Text="{Binding Status}" />
                       <TextBlock Classes="caption" Text="{Binding Detail}" TextWrapping="Wrap" IsVisible="{Binding NeedsFile}" />
@@ -89,35 +55,48 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-          </StackPanel>
+          </Border>
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+            <TextBlock Classes="label" Text="Into a new profile named" VerticalAlignment="Center" Margin="0,0,12,0" />
+            <TextBox Grid.Column="1" MaxWidth="360" HorizontalAlignment="Left" MinWidth="260" Text="{Binding ImportProfileName}" AutomationProperties.Name="New profile name" />
+            <Button Grid.Column="2" Margin="10,0,0,0" Content="Cancel" Command="{Binding CancelImportCommand}" />
+            <Button Grid.Column="3" Margin="10,0,0,0" Classes="primary" Content="Import" Command="{Binding ImportCommand}" />
+          </Grid>
+        </StackPanel>
+      </Border>
 
-          <!-- foreign profile preview -->
-          <StackPanel Spacing="8" IsVisible="{Binding ForeignVisible}">
-            <TextBlock Text="{Binding PreviewSummary}" TextWrapping="Wrap" FontWeight="SemiBold" />
-            <ItemsControl ItemsSource="{Binding ForeignRows}" MaxHeight="260">
+      <!-- Review before importing (another manager's profile) -->
+      <Border Classes="card" Padding="24,22" IsVisible="{Binding ForeignVisible}">
+        <StackPanel Spacing="16">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="heading" Text="Review before importing" />
+            <TextBlock Classes="muted" Text="{Binding PreviewSummary}" TextWrapping="Wrap" />
+          </StackPanel>
+          <Border Classes="well" Padding="14,10">
+            <ItemsControl ItemsSource="{Binding ForeignRows}" MaxHeight="280">
               <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="x:String"><TextBlock Classes="mono" Text="{Binding}" /></DataTemplate>
+                <DataTemplate x:DataType="x:String"><TextBlock Classes="mono" Text="{Binding}" Margin="0,3" /></DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-          </StackPanel>
-
-          <Grid ColumnDefinitions="Auto,*,Auto,Auto" IsVisible="{Binding HasPreview}">
-            <TextBlock Text="New profile name" VerticalAlignment="Center" Margin="0,0,10,0" />
-            <TextBox Grid.Column="1" Text="{Binding ImportProfileName}" AutomationProperties.Name="New profile name" />
-            <Button Grid.Column="2" Margin="8,0,0,0" Content="Cancel" Command="{Binding CancelImportCommand}" />
-            <Button Grid.Column="3" Margin="8,0,0,0" Classes="primary" Content="Import" Command="{Binding ImportCommand}" />
+          </Border>
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+            <TextBlock Classes="label" Text="Into a new profile named" VerticalAlignment="Center" Margin="0,0,12,0" />
+            <TextBox Grid.Column="1" MaxWidth="360" HorizontalAlignment="Left" MinWidth="260" Text="{Binding ImportProfileName}"
+                     AutomationProperties.Name="New profile name for the imported profile" />
+            <Button Grid.Column="2" Margin="10,0,0,0" Content="Cancel" Command="{Binding CancelImportCommand}" />
+            <Button Grid.Column="3" Margin="10,0,0,0" Classes="primary" Content="Import" Command="{Binding ImportForeignCommand}" />
           </Grid>
-          <Grid ColumnDefinitions="Auto,*,Auto,Auto" IsVisible="{Binding ForeignVisible}">
-            <TextBlock Text="New profile name" VerticalAlignment="Center" Margin="0,0,10,0" />
-            <TextBox Grid.Column="1" Text="{Binding ImportProfileName}" AutomationProperties.Name="New profile name for the imported profile" />
-            <Button Grid.Column="2" Margin="8,0,0,0" Content="Cancel" Command="{Binding CancelImportCommand}" />
-            <Button Grid.Column="3" Margin="8,0,0,0" Classes="primary" Content="Import" Command="{Binding ImportForeignCommand}" />
-          </Grid>
+        </StackPanel>
+      </Border>
 
+      <!-- Import results -->
+      <Border Classes="card" IsVisible="{Binding Results.Count}">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="subheading" Text="Import results" />
           <ItemsControl ItemsSource="{Binding Results}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:ResultRow">
-                <Grid ColumnDefinitions="260,100,*" Margin="0,2">
+                <Grid ColumnDefinitions="2*,110,3*" Margin="0,4">
                   <TextBlock Text="{Binding Key}" TextTrimming="CharacterEllipsis" />
                   <TextBlock Grid.Column="1" Classes="caption" Text="{Binding Outcome}" />
                   <TextBlock Grid.Column="2" Classes="caption" Text="{Binding Detail}" TextWrapping="Wrap" />
@@ -128,27 +107,115 @@
         </StackPanel>
       </Border>
 
-      <!-- History -->
-      <Border Classes="card">
-        <StackPanel Spacing="8">
-          <TextBlock Classes="heading" Text="History" />
-          <TextBlock Classes="caption" Text="Every modlist you save or import is kept, revision by revision." />
-          <TextBlock Classes="muted" Text="Nothing yet." IsVisible="{Binding !History.Count}" />
-          <ItemsControl ItemsSource="{Binding History}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:HistoryRow">
-                <Grid ColumnDefinitions="*,90,130,150,110" Margin="0,2">
-                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Grid.Column="1" Classes="caption" Text="{Binding Revision, StringFormat='revision {0}'}" />
-                  <TextBlock Grid.Column="2" Classes="caption" Text="{Binding Origin}" />
-                  <TextBlock Grid.Column="3" Classes="caption" Text="{Binding When}" />
-                  <TextBlock Grid.Column="4" Classes="mono" Text="{Binding Hash}" />
-                </Grid>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </StackPanel>
-      </Border>
+      <!-- Share or compare a profile -->
+      <StackPanel Spacing="12">
+        <TextBlock Classes="heading" Text="Share or compare a profile" />
+        <Border Classes="card">
+          <StackPanel Spacing="12">
+            <TextBlock Classes="muted" Text="Add a game first in My Games." IsVisible="{Binding !Games.Count}" />
+            <WrapPanel IsVisible="{Binding Games.Count}">
+              <ComboBox MinWidth="220" Margin="0,0,10,8" ItemsSource="{Binding Games}" SelectedItem="{Binding SelectedGame}" AutomationProperties.Name="Game">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:GameSummary"><TextBlock Text="{Binding Name}" /></DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <ComboBox MinWidth="200" Margin="0,0,10,8" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
+                        PlaceholderText="No profiles" AutomationProperties.Name="Profile" />
+              <Button Classes="primary" Margin="0,0,10,8" Command="{Binding ExportCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <PathIcon Data="{StaticResource IconModlists}" />
+                  <TextBlock Text="Save as modlist…" />
+                </StackPanel>
+              </Button>
+              <Button Margin="0,0,10,8" Command="{Binding CompareCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <PathIcon Data="{StaticResource IconCompare}" />
+                  <TextBlock Text="Compare with a file…" />
+                </StackPanel>
+              </Button>
+            </WrapPanel>
+
+            <!-- Comparison: grouped and colored, not raw output -->
+            <StackPanel Spacing="10" IsVisible="{Binding CompareSummary, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <Border Classes="divider" />
+              <TextBlock Text="{Binding CompareSummary}" TextWrapping="Wrap" FontWeight="SemiBold" />
+              <ItemsControl ItemsSource="{Binding Differences}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DiffRow">
+                    <Grid ColumnDefinitions="Auto,2*,3*" Margin="0,4">
+                      <Panel Width="132" Margin="0,0,12,0">
+                        <Border Classes="chip danger" HorizontalAlignment="Left" IsVisible="{Binding IsMissing}"><TextBlock Text="Missing for you" /></Border>
+                        <Border Classes="chip accent" HorizontalAlignment="Left" IsVisible="{Binding IsExtra}"><TextBlock Text="Only yours" /></Border>
+                        <Border Classes="chip warning" HorizontalAlignment="Left" IsVisible="{Binding IsDifferent}"><TextBlock Text="Different" /></Border>
+                      </Panel>
+                      <TextBlock Grid.Column="1" Text="{Binding Key}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" Classes="muted small" Text="{Binding What}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <!-- Library -->
+      <StackPanel Spacing="12">
+        <TextBlock Classes="heading" Text="Your modlists" />
+        <Border Classes="card" Padding="28,24" IsVisible="{Binding !HasLibrary}">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="subheading" Text="No modlists yet" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Save a profile as a modlist above, or import one a friend sent you. Every revision you save or import is kept here." />
+          </StackPanel>
+        </Border>
+        <ItemsControl ItemsSource="{Binding Library}" IsVisible="{Binding HasLibrary}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ModlistLibraryItem">
+              <Border Classes="card" Margin="0,0,0,10" Padding="20,16">
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Border Width="40" Height="40" CornerRadius="10" Background="{DynamicResource SurfaceOverlayBrush}" Margin="0,0,14,0">
+                      <PathIcon Data="{StaticResource IconModlists}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                      <TextBlock Classes="subheading" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Classes="caption" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                      <TextBlock Classes="caption tertiary" VerticalAlignment="Center" Margin="0,0,8,0">
+                        <Run Text="{Binding Origin}" />
+                        <Run Text=" · " />
+                        <Run Text="{Binding Updated}" />
+                      </TextBlock>
+                      <Button Content="Compare"
+                              Command="{Binding $parent[UserControl].((vm:ModlistsViewModel)DataContext).CompareStoredCommand}" CommandParameter="{Binding}"
+                              AutomationProperties.Name="{Binding Name, StringFormat='Compare {0} with the selected profile'}" />
+                      <Button Content="Import"
+                              Command="{Binding $parent[UserControl].((vm:ModlistsViewModel)DataContext).ImportStoredCommand}" CommandParameter="{Binding}"
+                              AutomationProperties.Name="{Binding Name, StringFormat='Import {0} as a new profile'}" />
+                    </StackPanel>
+                  </Grid>
+                  <Expander Header="{Binding RevisionsText}" Margin="54,0,0,0">
+                    <ItemsControl ItemsSource="{Binding Revisions}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:HistoryRow">
+                          <Grid ColumnDefinitions="110,140,*,Auto" Margin="0,3">
+                            <TextBlock Classes="small" Text="{Binding Revision, StringFormat='Revision {0}'}" />
+                            <TextBlock Grid.Column="1" Classes="caption" Text="{Binding Origin}" />
+                            <TextBlock Grid.Column="2" Classes="caption" Text="{Binding When}" />
+                            <TextBlock Grid.Column="3" Classes="mono tertiary" Text="{Binding Hash}" />
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </Expander>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

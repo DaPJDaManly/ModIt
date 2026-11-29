@@ -16,9 +16,9 @@
     <DataTemplate DataType="vm:GameWorkspaceViewModel"><views:GameWorkspaceView /></DataTemplate>
     <DataTemplate DataType="vm:DownloadsViewModel"><views:DownloadsView /></DataTemplate>
     <DataTemplate DataType="vm:SettingsViewModel"><views:SettingsView /></DataTemplate>
-    <DataTemplate DataType="vm:PlaceholderViewModel"><views:PlaceholderView /></DataTemplate>
     <DataTemplate DataType="vm:PluginsViewModel"><views:PluginsView /></DataTemplate>
     <DataTemplate DataType="vm:ModlistsViewModel"><views:ModlistsView /></DataTemplate>
     <DataTemplate DataType="vm:UploadViewModel"><views:UploadView /></DataTemplate>
+    <DataTemplate DataType="vm:CommunityViewModel"><views:CommunityView /></DataTemplate>
   </Application.DataTemplates>
 </Application>

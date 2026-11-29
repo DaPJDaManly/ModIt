@@ -48,3 +48,50 @@ public sealed class NameToBrushConverter : IValueConverter
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }
+
+/// <summary>
+/// Loads a local image file (e.g. Steam's cached game artwork) as a bitmap, decoded at the width it's shown at
+/// (ConverterParameter, default 640) and cached, so scrolling a library never re-decodes full-size images.
+/// </summary>
+public sealed class PathToBitmapConverter : IValueConverter
+{
+    private static readonly Dictionary<(string, int), Avalonia.Media.Imaging.Bitmap?> Cache = [];
+
+    public static PathToBitmapConverter Instance { get; } = new();
+
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        if (value is not string path || path.Length == 0)
+        {
+            return null;
+        }
+
+        var width = parameter is string p && int.TryParse(p, NumberStyles.Integer, CultureInfo.InvariantCulture, out var w) ? w : 640;
+        lock (Cache)
+        {
+            if (Cache.TryGetValue((path, width), out var cached))
+            {
+                return cached;
+            }
+
+            Avalonia.Media.Imaging.Bitmap? bitmap = null;
+            try
+            {
+                if (File.Exists(path))
+                {
+                    using var stream = File.OpenRead(path);
+                    bitmap = Avalonia.Media.Imaging.Bitmap.DecodeToWidth(stream, width);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException)
+            {
+                bitmap = null; // a broken cache file just means no artwork
+            }
+
+            Cache[(path, width)] = bitmap;
+            return bitmap;
+        }
+    }
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
+}

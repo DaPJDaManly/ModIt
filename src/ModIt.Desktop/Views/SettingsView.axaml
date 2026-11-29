@@ -1,53 +1,148 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ModIt.Desktop.ViewModels"
+             xmlns:v="using:ModIt.Desktop.Views"
              x:Class="ModIt.Desktop.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
-  <ScrollViewer>
-    <StackPanel Margin="{StaticResource PagePadding}" Spacing="18" MaxWidth="820" HorizontalAlignment="Left">
-      <TextBlock Classes="title" Text="Settings" />
+  <Grid RowDefinitions="Auto,*" Margin="{StaticResource PagePadding}" MaxWidth="{StaticResource PageMaxWidth}">
+    <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,24">
+      <StackPanel Spacing="4">
+        <TextBlock Classes="title" Text="Settings" />
+        <TextBlock Classes="muted" Text="ModIt works fully offline. These settings stay on this PC." />
+      </StackPanel>
+      <TextBox Grid.Column="1" Classes="search" Width="300" VerticalAlignment="Center" Text="{Binding SearchText}"
+               PlaceholderText="Search settings" AutomationProperties.Name="Search settings" />
+    </Grid>
 
-      <Border Classes="card">
-        <StackPanel Spacing="10">
-          <TextBlock Classes="heading" Text="Appearance" />
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <TextBlock Text="Theme" VerticalAlignment="Center" Width="120" />
-            <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}" MinWidth="180" AutomationProperties.Name="Theme" />
+    <Grid Grid.Row="1" ColumnDefinitions="220,32,*">
+      <StackPanel>
+        <TextBlock Classes="muted" Text="No settings match." IsVisible="{Binding NoMatches}" Margin="4,8" />
+        <ListBox Classes="side" ItemsSource="{Binding VisibleCategories}" SelectedItem="{Binding SelectedCategory}" AutomationProperties.Name="Settings categories">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:SettingsCategory">
+              <StackPanel Orientation="Horizontal" Spacing="12" Margin="2,3">
+                <PathIcon Width="15" Height="15" Data="{Binding IconKey, Converter={x:Static v:IconKeyConverter.Instance}}" />
+                <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </StackPanel>
+
+      <ScrollViewer Grid.Column="2">
+        <StackPanel MaxWidth="760" HorizontalAlignment="Left" Margin="0,0,8,24">
+
+          <!-- Appearance -->
+          <StackPanel Spacing="14" IsVisible="{Binding IsAppearance}">
+            <TextBlock Classes="heading" Text="Appearance" />
+            <Border Classes="card" Padding="22,18">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="3" VerticalAlignment="Center">
+                  <TextBlock Text="Theme" FontWeight="SemiBold" />
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="System follows the Windows light/dark setting." />
+                </StackPanel>
+                <ComboBox Grid.Column="1" ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}" MinWidth="180" Margin="16,0,0,0" AutomationProperties.Name="Theme" />
+              </Grid>
+            </Border>
+            <TextBlock Classes="caption" TextWrapping="Wrap" Text="The sidebar can be collapsed with the button at its bottom; it collapses on its own when the window is narrow." />
           </StackPanel>
-          <TextBlock Classes="caption" Text="'System' follows the Windows light/dark setting. High-contrast themes are planned." />
-        </StackPanel>
-      </Border>
 
-      <Border Classes="card">
-        <StackPanel Spacing="10">
-          <TextBlock Classes="heading" Text="Storage" />
-          <TextBlock Classes="muted" TextWrapping="Wrap"
-                     Text="ModIt keeps its library, mod store, backups of original files and the operation journal here. Don't put it in a cloud-synced folder." />
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBox Text="{Binding DataDirectory}" IsReadOnly="True" AutomationProperties.Name="Data directory" />
-            <Button Grid.Column="1" Margin="8,0,0,0" Content="Open folder" Command="{Binding OpenDataDirectoryCommand}" />
-          </Grid>
-          <TextBlock Classes="caption" TextWrapping="Wrap"
-                     Text="Choosing a different location, and per-drive stores for games on other drives, aren't available yet. Start ModIt with --home &lt;folder&gt; to use another location." />
-        </StackPanel>
-      </Border>
+          <!-- Storage -->
+          <StackPanel Spacing="14" IsVisible="{Binding IsStorage}">
+            <TextBlock Classes="heading" Text="Storage" />
+            <Border Classes="card" Padding="22,18">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Data folder" FontWeight="SemiBold" />
+                <TextBlock Classes="caption" TextWrapping="Wrap"
+                           Text="ModIt keeps its library, mod store, backups of original files and the operation journal here. Don't put it in a cloud-synced folder." />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBox Classes="mono" Text="{Binding DataDirectory}" IsReadOnly="True" AutomationProperties.Name="Data directory" />
+                  <Button Grid.Column="1" Margin="8,0,0,0" Command="{Binding OpenDataDirectoryCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <PathIcon Data="{StaticResource IconFolder}" />
+                      <TextBlock Text="Open folder" />
+                    </StackPanel>
+                  </Button>
+                </Grid>
+              </StackPanel>
+            </Border>
+            <Border Classes="callout info">
+              <TextBlock TextWrapping="Wrap"
+                         Text="Moving the data folder, and per-drive stores for games on other drives, aren't available yet. Start ModIt with --home &lt;folder&gt; to use another location." />
+            </Border>
+          </StackPanel>
 
-      <Border Classes="card">
-        <StackPanel Spacing="10">
-          <TextBlock Classes="heading" Text="Troubleshooting" />
-          <TextBlock Classes="muted" TextWrapping="Wrap"
-                     Text="If ModIt crashes, a crash report is saved on this PC (in the logs folder). Nothing is ever sent automatically. A diagnostics bundle collects versions, your games and profiles (not your mods), recent operations, plugin states and crash reports into one zip, with your user folder, account name, e-mail addresses and keys removed, so you can attach it to a bug report." />
-          <Button Content="Create diagnostics bundle…" Command="{Binding CreateDiagnosticsCommand}" HorizontalAlignment="Left" />
-        </StackPanel>
-      </Border>
+          <!-- Plugins & security -->
+          <StackPanel Spacing="14" IsVisible="{Binding IsSecurity}">
+            <TextBlock Classes="heading" Text="Plugins &amp; security" />
+            <Border Classes="card" Padding="22,18">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="3" VerticalAlignment="Center">
+                  <TextBlock Text="Plugins" FontWeight="SemiBold" />
+                  <TextBlock Classes="caption" Text="{Binding PluginSummary}" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="Manage plugins" Command="{Binding OpenPluginsCommand}" Margin="16,0,0,0" VerticalAlignment="Center" />
+              </Grid>
+            </Border>
+            <Border Classes="card" Padding="22,18">
+              <StackPanel Spacing="12">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <PathIcon Data="{StaticResource IconShield}" Foreground="{DynamicResource SuccessBrush}" />
+                  <TextBlock Text="How ModIt keeps you safe" FontWeight="SemiBold" />
+                </StackPanel>
+                <TextBlock Classes="muted small" TextWrapping="Wrap"
+                           Text="Every plugin runs in a Windows sandbox with no access to your files or the network. ModIt does the work for it, only within the permissions you allow, and logs every request." />
+                <TextBlock Classes="muted small" TextWrapping="Wrap"
+                           Text="Tokens and passwords you give plugins are stored in Windows Credential Manager. They're never shown again and never handed to the plugin; ModIt adds them only to requests to the site they belong to." />
+                <TextBlock Classes="muted small" TextWrapping="Wrap"
+                           Text="Nothing is sent anywhere unless you start it: no telemetry, no account." />
+              </StackPanel>
+            </Border>
+          </StackPanel>
 
-      <Border Classes="card">
-        <StackPanel Spacing="6">
-          <TextBlock Classes="heading" Text="About" />
-          <TextBlock Text="{Binding Version, StringFormat='ModIt {0}'}" />
-          <TextBlock Classes="muted" Text="Licensed under the Mozilla Public License 2.0. Works fully offline; no account required." TextWrapping="Wrap" />
+          <!-- Troubleshooting -->
+          <StackPanel Spacing="14" IsVisible="{Binding IsTroubleshooting}">
+            <TextBlock Classes="heading" Text="Troubleshooting" />
+            <Border Classes="card" Padding="22,18">
+              <StackPanel Spacing="12">
+                <TextBlock Text="Diagnostics bundle" FontWeight="SemiBold" />
+                <TextBlock Classes="muted small" TextWrapping="Wrap"
+                           Text="Collects versions, your games and profiles (not your mods), recent operations, plugin states and crash reports into one zip. Your user folder, account name, e-mail addresses and keys are removed. Nothing is sent; you choose where to save it." />
+                <Button Content="Create diagnostics bundle…" Command="{Binding CreateDiagnosticsCommand}" HorizontalAlignment="Left" />
+              </StackPanel>
+            </Border>
+            <Border Classes="card" Padding="22,18">
+              <StackPanel Spacing="6">
+                <TextBlock Text="Crash reports" FontWeight="SemiBold" />
+                <TextBlock Classes="muted small" TextWrapping="Wrap"
+                           Text="If ModIt crashes, a report is saved in the logs folder inside the data folder. If ModIt is interrupted mid-change, it offers to finish or undo the change the next time it starts." />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- About -->
+          <StackPanel Spacing="14" IsVisible="{Binding IsAbout}">
+            <TextBlock Classes="heading" Text="About" />
+            <Border Classes="card" Padding="22,20">
+              <Grid ColumnDefinitions="Auto,*">
+                <Border Width="52" Height="52" CornerRadius="14" Margin="0,0,16,0">
+                  <Border.Background>
+                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                      <GradientStop Offset="0" Color="#8C93FF" />
+                      <GradientStop Offset="1" Color="#5B5FE0" />
+                    </LinearGradientBrush>
+                  </Border.Background>
+                  <TextBlock Text="M" FontSize="24" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                  <TextBlock Classes="subheading" Text="{Binding Version, StringFormat='ModIt {0}'}" />
+                  <TextBlock Classes="muted small" TextWrapping="Wrap" Text="Licensed under the Mozilla Public License 2.0. Works fully offline; no account required." />
+                </StackPanel>
+              </Grid>
+            </Border>
+          </StackPanel>
         </StackPanel>
-      </Border>
-    </StackPanel>
-  </ScrollViewer>
+      </ScrollViewer>
+    </Grid>
+  </Grid>
 </UserControl>

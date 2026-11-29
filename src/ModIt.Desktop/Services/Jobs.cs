@@ -17,17 +17,38 @@ public enum JobState
 public sealed partial class JobItem : ObservableObject
 {
     private readonly CancellationTokenSource _cts = new();
+    private long _speedBytes;
+    private DateTime _speedAt;
 
-    public JobItem(string title) => Title = title;
+    public JobItem(string title, string? source = null)
+    {
+        Title = title;
+        Source = source;
+        Started = DateTime.Now;
+        _speedAt = DateTime.UtcNow;
+    }
 
     public string Title { get; }
+
+    /// <summary>Where the work came from (a mod source, "Local file"…), when known.</summary>
+    public string? Source { get; }
+
+    public bool HasSource => !string.IsNullOrEmpty(Source);
+
+    public DateTime Started { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(WhenText))]
+    public partial DateTime? Finished { get; set; }
 
     public CancellationToken Token => _cts.Token;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsRunning), nameof(IsFailed), nameof(IsSucceeded), nameof(IsCancelled), nameof(StateText), nameof(CanRetry))]
     public partial JobState State { get; set; } = JobState.Running;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StageText))]
     public partial string? Stage { get; set; }
 
     [ObservableProperty]
@@ -39,19 +60,104 @@ public sealed partial class JobItem : ObservableObject
     [ObservableProperty]
     public partial string? Message { get; set; }
 
+    /// <summary>Size and speed while downloading, e.g. "3.1 MB of 12 MB · 2.4 MB/s".</summary>
+    [ObservableProperty]
+    public partial string? Transfer { get; set; }
+
+    /// <summary>Starts the same work again (set by the jobs runner).</summary>
+    internal Func<Task>? RetryAction { get; set; }
+
     public bool IsRunning => State == JobState.Running;
 
-    partial void OnStateChanged(JobState value) => OnPropertyChanged(nameof(IsRunning));
+    public bool IsFailed => State == JobState.Failed;
+
+    public bool IsSucceeded => State == JobState.Succeeded;
+
+    public bool IsCancelled => State == JobState.Cancelled;
+
+    public bool CanRetry => (IsFailed || IsCancelled) && RetryAction is not null;
+
+    public string StateText => State switch
+    {
+        JobState.Running => "Running",
+        JobState.Succeeded => "Done",
+        JobState.Failed => "Failed",
+        _ => "Cancelled",
+    };
+
+    public string StageText => Stage switch
+    {
+        "download" => "Downloading",
+        "install" => "Installing",
+        "resolve" => "Resolving dependencies",
+        "upload" => "Uploading",
+        "extract" => "Extracting",
+        null or "" => "Working",
+        var s => char.ToUpperInvariant(s[0]) + s[1..],
+    };
+
+    public string WhenText => Finished is { } f
+        ? $"{Ago(f)} · took {Duration(f - Started)}"
+        : $"Started {Started:t}";
 
     [RelayCommand]
     private void Cancel() => _cts.Cancel();
 
+    [RelayCommand]
+    private Task Retry() => RetryAction?.Invoke() ?? Task.CompletedTask;
+
     internal void Report(JobProgress p)
     {
+        if (p.Stage != Stage)
+        {
+            _speedBytes = 0;
+            _speedAt = DateTime.UtcNow;
+            Transfer = null;
+        }
+
         Stage = p.Stage;
         IsIndeterminate = p.Total <= 0;
         Percent = p.Total > 0 ? 100.0 * p.Current / p.Total : 0;
-        Message = p.Total > 0 ? $"{p.Current:N0} / {p.Total:N0}" : p.Message;
+        if (p.Stage == "download")
+        {
+            var now = DateTime.UtcNow;
+            var elapsed = (now - _speedAt).TotalSeconds;
+            var size = p.Total > 0 ? $"{Bytes(p.Current)} of {Bytes(p.Total)}" : Bytes(p.Current);
+            if (elapsed >= 0.5)
+            {
+                var speed = (p.Current - _speedBytes) / elapsed;
+                _speedBytes = p.Current;
+                _speedAt = now;
+                Transfer = speed > 0 ? $"{size} · {Bytes((long)speed)}/s" : size;
+            }
+            else if (Transfer is null)
+            {
+                Transfer = size;
+            }
+
+            Message = p.Message;
+        }
+        else
+        {
+            Message = p.Total > 0 ? $"{p.Message} ({p.Current:N0} of {p.Total:N0})".TrimStart() : p.Message;
+        }
+    }
+
+    internal static string Bytes(long n) => n switch
+    {
+        < 1024 => $"{n} B",
+        < 1024 * 1024 => $"{n / 1024.0:0.#} KB",
+        < 1024L * 1024 * 1024 => $"{n / 1024.0 / 1024:0.#} MB",
+        _ => $"{n / 1024.0 / 1024 / 1024:0.##} GB",
+    };
+
+    private static string Duration(TimeSpan t) =>
+        t.TotalSeconds < 1 ? "under a second" : t.TotalMinutes < 1 ? $"{t.TotalSeconds:0}s" : $"{(int)t.TotalMinutes}m {t.Seconds}s";
+
+    private static string Ago(DateTime at)
+    {
+        var d = DateTime.Now - at;
+        return d.TotalMinutes < 1 ? "Just now" : d.TotalHours < 1 ? $"{(int)d.TotalMinutes} min ago" : at.ToString("t");
     }
 }
 
@@ -70,13 +176,47 @@ public sealed partial class JobsViewModel(ModItApp core, NotificationsViewModel 
 
     public bool HasActive => Active.Count > 0;
 
+    public int ActiveCount => Active.Count;
+
     public bool HasHistory => History.Count > 0;
 
-    public async Task<JobOutcome<T>> Run<T>(string title, Func<ModItApp, IProgress<JobProgress>, CancellationToken, T> work, bool notifySuccess = false)
+    public IReadOnlyList<JobItem> Completed => History.Where(j => j.IsSucceeded).ToList();
+
+    public IReadOnlyList<JobItem> Problems => History.Where(j => j.IsFailed || j.IsCancelled).ToList();
+
+    public int CompletedCount => History.Count(j => j.IsSucceeded);
+
+    public int ProblemCount => History.Count(j => j.IsFailed || j.IsCancelled);
+
+    [RelayCommand]
+    private void ClearHistory()
     {
-        var job = new JobItem(title);
-        Active.Add(job);
+        History.Clear();
+        RaiseCounts();
+    }
+
+    private void RaiseCounts()
+    {
         OnPropertyChanged(nameof(HasActive));
+        OnPropertyChanged(nameof(ActiveCount));
+        OnPropertyChanged(nameof(HasHistory));
+        OnPropertyChanged(nameof(Completed));
+        OnPropertyChanged(nameof(Problems));
+        OnPropertyChanged(nameof(CompletedCount));
+        OnPropertyChanged(nameof(ProblemCount));
+    }
+
+    public async Task<JobOutcome<T>> Run<T>(string title, Func<ModItApp, IProgress<JobProgress>, CancellationToken, T> work, bool notifySuccess = false, string? source = null)
+    {
+        var job = new JobItem(title, source);
+        job.RetryAction = async () =>
+        {
+            History.Remove(job);
+            RaiseCounts();
+            await Run(title, work, notifySuccess, source);
+        };
+        Active.Add(job);
+        RaiseCounts();
         var progress = new Progress<JobProgress>(job.Report);
         try
         {
@@ -104,6 +244,8 @@ public sealed partial class JobsViewModel(ModItApp core, NotificationsViewModel 
         }
         finally
         {
+            job.Finished = DateTime.Now;
+            job.Transfer = null;
             Active.Remove(job);
             History.Insert(0, job);
             while (History.Count > 50)
@@ -111,15 +253,14 @@ public sealed partial class JobsViewModel(ModItApp core, NotificationsViewModel 
                 History.RemoveAt(History.Count - 1);
             }
 
-            OnPropertyChanged(nameof(HasActive));
-            OnPropertyChanged(nameof(HasHistory));
+            RaiseCounts();
         }
     }
 
-    public Task<JobOutcome<bool>> Run(string title, Action<ModItApp, IProgress<JobProgress>, CancellationToken> work, bool notifySuccess = false) =>
+    public Task<JobOutcome<bool>> Run(string title, Action<ModItApp, IProgress<JobProgress>, CancellationToken> work, bool notifySuccess = false, string? source = null) =>
         Run(title, (c, p, t) =>
         {
             work(c, p, t);
             return true;
-        }, notifySuccess);
+        }, notifySuccess, source);
 }

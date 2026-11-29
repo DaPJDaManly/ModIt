@@ -12,6 +12,61 @@ public sealed class WindowsGameStores : IGameStoreLocator
 
     public WindowsGameStores(string? steamRootOverride = null) => _steamRootOverride = steamRootOverride;
 
+    private static readonly Dictionary<string, string[]> ArtworkNames = new(StringComparer.Ordinal)
+    {
+        ["header"] = ["library_header.jpg", "header.jpg"],
+        ["hero"] = ["library_hero.jpg"],
+        ["logo"] = ["logo.png"],
+        ["capsule"] = ["library_600x900.jpg"],
+    };
+
+    private string? SteamRoot()
+    {
+        var steam = _steamRootOverride ?? Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
+        return string.IsNullOrWhiteSpace(steam) ? null : Path.GetFullPath(steam);
+    }
+
+    /// <summary>
+    /// Steam's own image cache (appcache/librarycache/&lt;appid&gt;/…, sometimes one folder deeper). Read-only; if Steam
+    /// hasn't cached an image, there simply is none.
+    /// </summary>
+    public string? FindArtwork(string appId, string kind)
+    {
+        if (!appId.All(char.IsAsciiDigit) || appId.Length == 0 || !ArtworkNames.TryGetValue(kind, out var names) || SteamRoot() is not { } steam)
+        {
+            return null;
+        }
+
+        var dir = Path.Combine(steam, "appcache", "librarycache", appId);
+        if (!Directory.Exists(dir))
+        {
+            return null;
+        }
+
+        try
+        {
+            foreach (var name in names)
+            {
+                var direct = Path.Combine(dir, name);
+                if (File.Exists(direct))
+                {
+                    return direct;
+                }
+
+                var nested = Directory.EnumerateDirectories(dir).Select(d => Path.Combine(d, name)).FirstOrDefault(File.Exists);
+                if (nested is not null)
+                {
+                    return nested;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+
+        return null;
+    }
+
     public string? FindSteamApp(string appId)
     {
         if (!appId.All(char.IsAsciiDigit))
@@ -19,13 +74,11 @@ public sealed class WindowsGameStores : IGameStoreLocator
             return null;
         }
 
-        var steam = _steamRootOverride ?? Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
-        if (string.IsNullOrWhiteSpace(steam))
+        var steam = SteamRoot();
+        if (steam is null)
         {
             return null;
         }
-
-        steam = Path.GetFullPath(steam);
         var libraries = new List<string> { steam };
         var vdf = Path.Combine(steam, "steamapps", "libraryfolders.vdf");
         if (File.Exists(vdf))

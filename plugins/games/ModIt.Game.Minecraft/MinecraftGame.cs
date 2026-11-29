@@ -28,6 +28,15 @@ public sealed partial class MinecraftGame : GamePlugin
                 Roots = new Dictionary<string, string> { ["instance"] = "" },
                 AddMode = "folder",
                 ProfileTerm = "Profile",
+                Views =
+                [
+                    new GameViewDto("overview", "Instance", "overview"),
+                    new GameViewDto("mods", "Mods", "mods", "mods/"),
+                    new GameViewDto("resourcepacks", "Resource packs", "mods", "resourcepacks/"),
+                    new GameViewDto("shaderpacks", "Shader packs", "mods", "shaderpacks/"),
+                    new GameViewDto("browse", "Get mods", "browse"),
+                    new GameViewDto("files", "Files", "files"),
+                ],
                 Settings =
                 [
                     new GameSettingDto("loader", "Mod loader", Loaders, "fabric", "The loader this instance runs. Mod sources only offer mods for it."),

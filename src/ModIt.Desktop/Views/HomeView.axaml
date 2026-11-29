@@ -5,60 +5,115 @@
              x:Class="ModIt.Desktop.Views.HomeView"
              x:DataType="vm:HomeViewModel">
   <ScrollViewer>
-    <StackPanel Margin="{StaticResource PagePadding}" Spacing="24" MaxWidth="1100" HorizontalAlignment="Left">
-      <StackPanel Spacing="6">
-        <TextBlock Classes="display" Text="Welcome to ModIt" />
-        <TextBlock Classes="muted" TextWrapping="Wrap"
-                   Text="Manage mods for your games with profiles, safe deployment and one-click undo. Everything stays on your PC." />
-      </StackPanel>
+    <StackPanel Margin="{StaticResource PagePadding}" Spacing="32" MaxWidth="{StaticResource PageMaxWidth}">
 
-      <Border Classes="callout warning" IsVisible="{Binding HasInterrupted}">
-        <TextBlock TextWrapping="Wrap" Text="An earlier operation was interrupted. Resolve it in the recovery prompt before making changes." />
-      </Border>
-
-      <!-- Empty state -->
-      <Border Classes="card" Padding="28" IsVisible="{Binding !HasGames}">
-        <StackPanel Spacing="12" HorizontalAlignment="Left">
-          <TextBlock Classes="heading" Text="Add your first game" />
-          <TextBlock Classes="muted" TextWrapping="Wrap" MaxWidth="640"
-                     Text="Game support comes from game plugins. Today the 'Custom folder' plugin lets you add any folder and install mod archives into it. ModIt backs up every original file it replaces." />
-          <Button Classes="primary" Command="{Binding GoToGamesCommand}" HorizontalAlignment="Left">
+      <!-- Header: title and the actions that start most tasks -->
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4" VerticalAlignment="Center">
+          <TextBlock Classes="title" Text="Home" />
+          <TextBlock Classes="muted" Text="Your games, what changed lately, and where to start." />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" IsVisible="{Binding HasGames}">
+          <Button Command="{Binding InstallFromFileCommand}" ToolTip.Tip="Install a mod archive you downloaded">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="{StaticResource IconFolder}" />
+              <TextBlock Text="Install from file" />
+            </StackPanel>
+          </Button>
+          <Button Command="{Binding ImportModlistCommand}" ToolTip.Tip="Get a friend's setup from a .mwlist file">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="{StaticResource IconModlists}" />
+              <TextBlock Text="Import modlist" />
+            </StackPanel>
+          </Button>
+          <Button Classes="primary" Command="{Binding AddGameCommand}">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <PathIcon Data="{StaticResource IconPlus}" />
-              <TextBlock Text="Go to My Games" />
+              <TextBlock Text="Add a game" />
             </StackPanel>
           </Button>
         </StackPanel>
+      </Grid>
+
+      <Border Classes="callout warning" IsVisible="{Binding HasInterrupted}">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <PathIcon Data="{StaticResource IconWarning}" Foreground="{DynamicResource WarningBrush}" />
+          <TextBlock TextWrapping="Wrap" Text="An earlier operation was interrupted. Choose how to continue in the recovery prompt before making changes." />
+        </StackPanel>
       </Border>
 
-      <StackPanel Spacing="12" IsVisible="{Binding HasGames}">
-        <TextBlock Classes="overline" Text="CONTINUE WHERE YOU LEFT OFF" />
+      <!-- Empty state: first run -->
+      <Border Classes="card" Padding="48,44" IsVisible="{Binding IsEmpty}" HorizontalAlignment="Stretch">
+        <StackPanel Spacing="18" HorizontalAlignment="Center" MaxWidth="560">
+          <Border Width="64" Height="64" CornerRadius="18" HorizontalAlignment="Center" Background="{DynamicResource AccentSubtleBrush}">
+            <PathIcon Data="{StaticResource IconGames}" Width="28" Height="28" Foreground="{DynamicResource AccentBrush}" />
+          </Border>
+          <TextBlock Classes="heading" Text="Add your first game" HorizontalAlignment="Center" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" TextAlignment="Center" LineHeight="22"
+                     Text="ModIt finds games installed through Steam and knows how to install mods for them. Mods stay in ModIt's library and are placed in the game only when you deploy, so you can always put the game back exactly as it was." />
+          <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="0,6,0,0">
+            <Button Classes="hero" Command="{Binding AddGameCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Data="{StaticResource IconPlus}" />
+                <TextBlock Text="Add a game" />
+              </StackPanel>
+            </Button>
+            <Button Command="{Binding ImportModlistCommand}" MinHeight="42" Content="Import a modlist" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Recently managed games -->
+      <StackPanel Spacing="14" IsVisible="{Binding HasGames}">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Classes="heading" Text="Jump back in" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Classes="link" Command="{Binding GoToGamesCommand}" IsVisible="{Binding HasMoreGames}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{Binding AllGamesText}" Foreground="{DynamicResource AccentBrush}" />
+              <PathIcon Data="{StaticResource IconChevronRight}" Width="14" Height="14" Foreground="{DynamicResource AccentBrush}" />
+            </StackPanel>
+          </Button>
+        </Grid>
         <ItemsControl ItemsSource="{Binding Games}">
           <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+            <ItemsPanelTemplate>
+              <UniformGrid Columns="4" />
+            </ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:GameSummary">
-              <Button Classes="subtle" Margin="0,0,16,16" Padding="0" Width="320"
+              <Button Classes="tile" Margin="0,0,16,16" VerticalAlignment="Top"
                       Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).OpenGameCommand}" CommandParameter="{Binding}"
-                      AutomationProperties.Name="{Binding Name}">
-                <Border Classes="card" Padding="0" ClipToBounds="True">
-                  <StackPanel>
-                    <Border Height="96" Background="{Binding Name, Converter={x:Static v:NameToBrushConverter.Instance}}">
-                      <TextBlock Text="{Binding Initial}" FontSize="44" FontWeight="Bold" Opacity="0.85"
-                                 Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="18,0,0,6" />
-                    </Border>
-                    <StackPanel Margin="16,12,16,14" Spacing="4">
-                      <TextBlock Classes="heading" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Classes="caption" Text="{Binding DeployedProfile, StringFormat='Deployed: {0}'}" />
-                      <TextBlock Classes="caption" Text="{Binding ModCount, StringFormat='{}{0} mod(s) installed'}" />
-                    </StackPanel>
-                  </StackPanel>
-                </Border>
+                      AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}">
+                <v:GameTile />
               </Button>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
+      </StackPanel>
+
+      <!-- Recent activity -->
+      <StackPanel Spacing="14" IsVisible="{Binding HasActivity}">
+        <TextBlock Classes="heading" Text="Recent activity" />
+        <Border Classes="surface" Padding="8">
+          <ItemsControl ItemsSource="{Binding Activity}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ActivityEntry">
+                <Grid ColumnDefinitions="Auto,*,Auto" Margin="12,10">
+                  <Border Width="34" Height="34" CornerRadius="9" Background="{DynamicResource SurfaceOverlayBrush}" Margin="0,0,14,0">
+                    <PathIcon Data="{Binding IconKey, Converter={x:Static v:IconKeyConverter.Instance}}" Width="15" Height="15"
+                              Foreground="{DynamicResource TextSecondaryBrush}" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="caption" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="2" Classes="caption tertiary" Text="{Binding When}" VerticalAlignment="Center" Margin="12,0,4,0" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
       </StackPanel>
     </StackPanel>
   </ScrollViewer>

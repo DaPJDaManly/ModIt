@@ -4,7 +4,7 @@
              x:Class="ModIt.Desktop.Views.UploadView"
              x:DataType="vm:UploadViewModel">
   <ScrollViewer>
-    <StackPanel Margin="{StaticResource PagePadding}" Spacing="18" MaxWidth="900" HorizontalAlignment="Left">
+    <StackPanel Margin="{StaticResource PagePadding}" Spacing="24" MaxWidth="{StaticResource PageMaxWidth}">
       <StackPanel Spacing="4">
         <TextBlock Classes="title" Text="Upload Mods" />
         <TextBlock Classes="muted" TextWrapping="Wrap"

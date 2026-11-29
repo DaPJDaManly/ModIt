@@ -5,6 +5,12 @@ public interface IGameStoreLocator
 {
     /// <summary>Install folder of a Steam app, or null if not installed.</summary>
     string? FindSteamApp(string appId);
+
+    /// <summary>
+    /// Artwork the store client already keeps on this PC (never downloaded by ModIt): "header" (wide card), "hero"
+    /// (banner), "logo" (transparent title) or "capsule" (portrait). Null when there is none.
+    /// </summary>
+    string? FindArtwork(string appId, string kind) => null;
 }
 
 public sealed class NoGameStores : IGameStoreLocator

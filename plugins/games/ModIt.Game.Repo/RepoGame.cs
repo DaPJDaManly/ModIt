@@ -32,6 +32,13 @@ public sealed partial class RepoGame : GamePlugin
                 SteamAppId = SteamAppId,
                 RequiredFiles = ["REPO.exe"],
                 LaunchUri = $"steam://rungameid/{SteamAppId}",
+                Views =
+                [
+                    new GameViewDto("overview", "Overview", "overview"),
+                    new GameViewDto("mods", "Mods", "mods"),
+                    new GameViewDto("browse", "Get mods", "browse"),
+                    new GameViewDto("files", "Files", "files"),
+                ],
             },
         ]));
 

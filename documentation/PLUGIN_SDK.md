@@ -28,6 +28,9 @@
 > - **Import notes:** `notes` in `source/readProfile` results.
 > - **Reference plugins:** `plugins/games/ModIt.Game.Minecraft` and `plugins/sources/ModIt.Source.Modrinth`.
 >
+> **Added with the UI redesign:**
+> - **Workspace views:** `views` in a game type shapes that game's page in the app: an ordered list of tabs, `{id, label, kind, pathPrefix?, description?}`. `kind` is one of `overview`, `mods`, `browse`, `order` (load order), `files` (deployed files and conflicts) or `settings`. A `mods` view with `pathPrefix` (e.g. `resourcepacks/`) lists only mods with files under that folder. The host checks it: at most 10 views, ids `^[a-z][a-z0-9-]{0,31}$`, labels cut to 32 characters, prefixes relative with no `..`. Unknown kinds are dropped; a game without `views` gets the default Overview / Mods / Get mods / Files layout. All three reference game plugins declare views.
+>
 > **Added for group mods (2026-11-29):**
 > - **Settings:** `settings` in `plugin.json` (`key`, `label`, `description`, `secret`, `default`). Non-secret values arrive in `InitializeParams.settings` (`PluginBase.Settings`); secret ones never reach the plugin.
 > - **The `net.auth` permission:** `host/net.fetch` can name a secret in `auth` (`authOptional` to proceed without one); the host adds it as a bearer token.

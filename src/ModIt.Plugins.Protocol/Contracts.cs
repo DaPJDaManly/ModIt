@@ -95,7 +95,21 @@ public sealed record GameTypeInfo
     /// game/planInstall and, as context, to mod sources so they can filter to compatible releases.
     /// </summary>
     public IReadOnlyList<GameSettingDto> Settings { get; init; } = [];
+
+    /// <summary>
+    /// How ModIt's workspace for this game is laid out: which views (tabs) it has, in what order, and what they're
+    /// called. Empty: ModIt's default layout. See GameViewDto for the kinds.
+    /// </summary>
+    public IReadOnlyList<GameViewDto> Views { get; init; } = [];
 }
+
+/// <summary>
+/// One view of a game's workspace, rendered by ModIt from a fixed catalog of kinds (plugins describe, they don't draw):
+/// "overview" (status, settings, diagnostics), "mods" (the profile's mods; PathPrefix shows only mods with files under
+/// that folder, e.g. "resourcepacks/"), "browse" (mod sources), "order" (the order the plugin generates, e.g. a load
+/// order), "files" (what deploying will change, and file conflicts), "settings" (the game's settings).
+/// </summary>
+public sealed record GameViewDto(string Id, string Label, string Kind, string? PathPrefix = null, string? Description = null);
 
 /// <summary>A setting: free text when Options is empty, otherwise one of Options.</summary>
 public sealed record GameSettingDto(string Key, string Label, IReadOnlyList<string> Options, string? Default = null, string? Description = null);

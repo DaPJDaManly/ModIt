@@ -90,6 +90,7 @@ public sealed partial class PluginItemViewModel : ObservableObject
         Version = info.Version;
         Publisher = info.Publisher;
         Description = info.Description;
+        Kind = info.Kind;
         KindLabel = info.Kind == "game" ? "Game plugin" : info.Kind == "source" ? "Source plugin" : info.Kind;
         Problems = info.Revoked is { } revoked ? [.. info.Problems, "Revoked by the plugin registry: " + revoked] : info.Problems;
         Trust = info.Trust;
@@ -157,6 +158,20 @@ public sealed partial class PluginItemViewModel : ObservableObject
 
     public bool HasActivity => RecentActivity.Count > 0;
 
+    public string Kind { get; }
+
+    public bool IsGame => Kind == "game";
+
+    public bool IsSource => Kind == "source";
+
+    /// <summary>Something the user should look at: invalid, revoked, a recent error, or running without a sandbox.</summary>
+    public bool NeedsAttention => HasProblems || HasError || IsUnsandboxed;
+
+    public string PermissionSummary => Permissions.Count == 0
+        ? "No permissions"
+        : $"{Permissions.Count(p => p.Granted)} of {Permissions.Count} permissions allowed";
+
+
     [ObservableProperty]
     public partial bool Enabled { get; set; }
 
@@ -186,6 +201,58 @@ public sealed partial class PluginsViewModel(AppServices services) : PageViewMod
 
     public bool PluginsUnavailable => Services.Plugins is null;
 
+    /// <summary>The plugins that match the search and filter.</summary>
+    public ObservableCollection<PluginItemViewModel> VisiblePlugins { get; } = [];
+
+    public IReadOnlyList<string> Filters { get; } = ["All", "Games", "Sources", "Off", "Issues"];
+
+    [ObservableProperty]
+    public partial string SelectedFilter { get; set; } = "All";
+
+    [ObservableProperty]
+    public partial string SearchText { get; set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelection))]
+    public partial PluginItemViewModel? SelectedPlugin { get; set; }
+
+    public bool HasSelection => SelectedPlugin is not null;
+
+    public bool NoMatches => Plugins.Count > 0 && VisiblePlugins.Count == 0;
+
+    public string CountText => Plugins.Count == 1 ? "1 plugin installed" : $"{Plugins.Count} plugins installed";
+
+    partial void OnSelectedFilterChanged(string value) => ApplyFilter();
+
+    partial void OnSearchTextChanged(string value) => ApplyFilter();
+
+    private void ApplyFilter()
+    {
+        var q = SearchText.Trim();
+        var keep = SelectedPlugin;
+        VisiblePlugins.Clear();
+        foreach (var p in Plugins)
+        {
+            var kindOk = SelectedFilter switch
+            {
+                "Games" => p.IsGame,
+                "Sources" => p.IsSource,
+                "Off" => !p.Enabled,
+                "Issues" => p.NeedsAttention,
+                _ => true,
+            };
+            var textOk = q.Length == 0 || p.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || p.Id.Contains(q, StringComparison.OrdinalIgnoreCase)
+                         || p.Publisher.Contains(q, StringComparison.OrdinalIgnoreCase) || (p.Description?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false);
+            if (kindOk && textOk)
+            {
+                VisiblePlugins.Add(p);
+            }
+        }
+
+        SelectedPlugin = keep is not null && VisiblePlugins.Contains(keep) ? keep : VisiblePlugins.FirstOrDefault();
+        OnPropertyChanged(nameof(NoMatches));
+    }
+
     public override async Task LoadAsync()
     {
         if (Services.Plugins is not { } manager)
@@ -194,10 +261,24 @@ public sealed partial class PluginsViewModel(AppServices services) : PageViewMod
         }
 
         var items = await Task.Run(() => manager.List().Select(p => (p, manager.Audit.Recent(p.Id))).ToList());
+        var selectedId = SelectedPlugin?.Id;
         Plugins.Clear();
         foreach (var (info, audit) in items)
         {
             Plugins.Add(new PluginItemViewModel(this, info, audit));
+        }
+
+        SelectedPlugin = null;
+        ApplyFilter();
+        SelectedPlugin = VisiblePlugins.FirstOrDefault(p => p.Id == selectedId) ?? VisiblePlugins.FirstOrDefault();
+        OnPropertyChanged(nameof(CountText));
+    }
+
+    public override void Invoke(string action)
+    {
+        if (action == "install")
+        {
+            InstallFromFileCommand.Execute(null);
         }
     }
 

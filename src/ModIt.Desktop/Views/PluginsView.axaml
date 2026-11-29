@@ -3,133 +3,217 @@
              xmlns:vm="using:ModIt.Desktop.ViewModels"
              x:Class="ModIt.Desktop.Views.PluginsView"
              x:DataType="vm:PluginsViewModel">
-  <ScrollViewer>
-    <StackPanel Margin="{StaticResource PagePadding}" Spacing="18" MaxWidth="1000" HorizontalAlignment="Left">
+  <Grid RowDefinitions="Auto,*" Margin="{StaticResource PagePadding}" MaxWidth="{StaticResource PageMaxWidth}">
+    <!-- Header -->
+    <StackPanel Spacing="18" Margin="0,0,0,20">
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel Spacing="4">
           <TextBlock Classes="title" Text="Plugins" />
-          <TextBlock Classes="muted" TextWrapping="Wrap"
+          <TextBlock Classes="muted" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left"
                      Text="Plugins teach ModIt about games and mod sites. Each runs in its own sandbox with no access to your files or the network; ModIt does everything on its behalf, and only what you allow." />
         </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
-          <Button Content="Install from file…" Command="{Binding InstallFromFileCommand}" />
-          <Button Classes="subtle" Content="Refresh" Command="{Binding RefreshCommand}" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Classes="icon" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh" AutomationProperties.Name="Refresh">
+            <PathIcon Data="{StaticResource IconRefresh}" />
+          </Button>
+          <Button Classes="primary" Command="{Binding InstallFromFileCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="{StaticResource IconPlus}" />
+              <TextBlock Text="Install from file…" />
+            </StackPanel>
+          </Button>
         </StackPanel>
       </Grid>
-
       <Border Classes="callout warning" IsVisible="{Binding PluginsUnavailable}">
         <TextBlock TextWrapping="Wrap" Text="Plugins are not available in this session." />
       </Border>
+    </StackPanel>
 
-      <ItemsControl ItemsSource="{Binding Plugins}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:PluginItemViewModel">
-            <Border Classes="card" Margin="0,0,0,14">
-              <StackPanel Spacing="12">
-                <Grid ColumnDefinitions="Auto,*,Auto">
-                  <Border Width="40" Height="40" CornerRadius="10" Background="{DynamicResource AccentSubtleBrush}" Margin="0,0,14,0">
-                    <PathIcon Data="{StaticResource IconPlugins}" Foreground="{DynamicResource AccentBrush}" />
+    <Grid Grid.Row="1" ColumnDefinitions="320,24,*" IsVisible="{Binding !PluginsUnavailable}">
+      <!-- Library -->
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,12">
+          <TextBox Classes="search" Text="{Binding SearchText}" PlaceholderText="Search plugins" AutomationProperties.Name="Search plugins" />
+          <ListBox Classes="tabs" ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}" AutomationProperties.Name="Filter plugins">
+            <ListBox.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+          </ListBox>
+          <TextBlock Classes="caption tertiary" Text="{Binding CountText}" />
+        </StackPanel>
+        <Panel>
+          <TextBlock Classes="muted" Text="No plugins match." IsVisible="{Binding NoMatches}" Margin="4,8" />
+          <ListBox Classes="side" ItemsSource="{Binding VisiblePlugins}" SelectedItem="{Binding SelectedPlugin}" AutomationProperties.Name="Installed plugins">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:PluginItemViewModel">
+                <Grid ColumnDefinitions="Auto,*,Auto" Margin="2,4">
+                  <Border Width="34" Height="34" CornerRadius="9" Background="{DynamicResource AccentSubtleBrush}" Margin="0,0,12,0">
+                    <Panel>
+                      <PathIcon Data="{StaticResource IconGames}" Width="15" Height="15" IsVisible="{Binding IsGame}" Foreground="{DynamicResource AccentBrush}" />
+                      <PathIcon Data="{StaticResource IconDownloads}" Width="15" Height="15" IsVisible="{Binding IsSource}" Foreground="{DynamicResource AccentBrush}" />
+                    </Panel>
                   </Border>
-                  <StackPanel Grid.Column="1" Spacing="2">
-                    <TextBlock Classes="heading" Text="{Binding Name}" />
-                    <TextBlock Classes="caption">
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="caption" TextTrimming="CharacterEllipsis">
                       <Run Text="{Binding KindLabel}" />
-                      <Run Text=" · " />
-                      <Run Text="{Binding Publisher}" />
                       <Run Text=" · v" />
                       <Run Text="{Binding Version}" />
-                      <Run Text=" · " />
-                      <Run Text="{Binding Id}" />
                     </TextBlock>
                   </StackPanel>
-                  <ToggleSwitch Grid.Column="2" IsChecked="{Binding Enabled}" OnContent="On" OffContent="Off"
-                                IsEnabled="{Binding !HasProblems}" AutomationProperties.Name="{Binding Name, StringFormat='Turn {0} on or off'}" />
+                  <Panel Grid.Column="2" Margin="8,0,0,0" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconWarning}" Width="14" Height="14" Foreground="{DynamicResource WarningBrush}" IsVisible="{Binding NeedsAttention}" ToolTip.Tip="Needs attention" />
+                    <Ellipse Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" IsVisible="{Binding Enabled}" Opacity="{Binding !NeedsAttention}" />
+                  </Panel>
                 </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Panel>
+      </DockPanel>
 
-                <TextBlock Classes="muted" Text="{Binding Description}" TextWrapping="Wrap"
-                           IsVisible="{Binding Description, Converter={x:Static ObjectConverters.IsNotNull}}" />
-
-                <WrapPanel>
-                  <Border Classes="pill" Margin="0,0,8,0"><TextBlock Classes="caption" Text="{Binding StateText}" /></Border>
-                  <Border Classes="pill" Classes.warning="{Binding IsTrustWarning}" Margin="0,0,8,0"><TextBlock Classes="caption" Text="{Binding Trust}" /></Border>
-                  <Border Classes="pill success" IsVisible="{Binding !IsUnsandboxed}">
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                      <PathIcon Data="{StaticResource IconShield}" Width="11" Height="11" Foreground="{DynamicResource SuccessBrush}" />
-                      <TextBlock Classes="caption" Text="{Binding IsolationText}" Foreground="{DynamicResource SuccessBrush}" />
-                    </StackPanel>
-                  </Border>
-                  <Border Classes="pill warning" IsVisible="{Binding IsUnsandboxed}">
-                    <TextBlock Classes="caption" Text="{Binding IsolationText}" Foreground="{DynamicResource WarningBrush}" />
-                  </Border>
-                </WrapPanel>
-
-                <Border Classes="callout danger" IsVisible="{Binding HasError}">
-                  <TextBlock TextWrapping="Wrap" Text="{Binding LastError, StringFormat='Last problem: {0}'}" />
-                </Border>
-                <Border Classes="callout danger" IsVisible="{Binding HasProblems}">
-                  <ItemsControl ItemsSource="{Binding Problems}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="x:String"><TextBlock TextWrapping="Wrap" Text="{Binding}" /></DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </Border>
-
-                <StackPanel Spacing="8" IsVisible="{Binding HasSettings}">
-                  <TextBlock Classes="overline" Text="SETTINGS" />
-                  <ItemsControl ItemsSource="{Binding Settings}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:PluginSettingItemViewModel">
-                        <StackPanel Spacing="4" Margin="0,0,0,8">
-                          <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
-                          <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Description}"
-                                     IsVisible="{Binding Description, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                          <TextBox Text="{Binding Value}" IsVisible="{Binding IsText}" MaxWidth="480" HorizontalAlignment="Left" MinWidth="320"
-                                   AutomationProperties.Name="{Binding Label}" />
-                          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Secret}">
-                            <TextBox Text="{Binding NewSecret}" PasswordChar="•" MinWidth="320" PlaceholderText="Paste a new value to save it"
-                                     AutomationProperties.Name="{Binding Label}" />
-                            <Button Content="Remove" Classes="subtle" IsVisible="{Binding HasSecret}"
-                                    Command="{Binding $parent[ItemsControl].((vm:PluginItemViewModel)DataContext).RemoveSecretCommand}" CommandParameter="{Binding}" />
-                          </StackPanel>
-                          <TextBlock Classes="caption" Text="{Binding SecretStatus}" IsVisible="{Binding Secret}" />
+      <!-- Details -->
+      <ScrollViewer Grid.Column="2" IsVisible="{Binding HasSelection}">
+        <ContentControl Content="{Binding SelectedPlugin}">
+          <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="vm:PluginItemViewModel">
+              <StackPanel Spacing="16" Margin="0,0,8,24">
+                <!-- Identity -->
+                <Border Classes="card" Padding="24,22">
+                  <StackPanel Spacing="14">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Border Width="52" Height="52" CornerRadius="13" Background="{DynamicResource AccentSubtleBrush}" Margin="0,0,16,0">
+                        <PathIcon Classes="large" Data="{StaticResource IconPlugins}" Foreground="{DynamicResource AccentBrush}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                        <TextBlock Classes="heading" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Classes="caption">
+                          <Run Text="{Binding KindLabel}" />
+                          <Run Text=" · by " />
+                          <Run Text="{Binding Publisher}" />
+                          <Run Text=" · v" />
+                          <Run Text="{Binding Version}" />
+                        </TextBlock>
+                      </StackPanel>
+                      <ToggleSwitch Grid.Column="2" IsChecked="{Binding Enabled}" OnContent="On" OffContent="Off" VerticalAlignment="Center"
+                                    IsEnabled="{Binding !HasProblems}" AutomationProperties.Name="{Binding Name, StringFormat='Turn {0} on or off'}" />
+                    </Grid>
+                    <TextBlock Classes="muted" Text="{Binding Description}" TextWrapping="Wrap"
+                               IsVisible="{Binding Description, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <WrapPanel>
+                      <Border Classes="chip" Margin="0,0,8,6"><TextBlock Text="{Binding StateText}" /></Border>
+                      <Border Classes="chip" Classes.warning="{Binding IsTrustWarning}" Margin="0,0,8,6"><TextBlock Text="{Binding Trust}" /></Border>
+                      <Border Classes="chip success" Margin="0,0,8,6" IsVisible="{Binding !IsUnsandboxed}">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                          <PathIcon Data="{StaticResource IconShield}" Width="11" Height="11" Foreground="{DynamicResource SuccessBrush}" />
+                          <TextBlock Text="{Binding IsolationText}" />
                         </StackPanel>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <Button Content="Save settings" Command="{Binding SaveSettingsCommand}" HorizontalAlignment="Left" />
-                </StackPanel>
+                      </Border>
+                      <Border Classes="chip warning" Margin="0,0,8,6" IsVisible="{Binding IsUnsandboxed}"><TextBlock Text="{Binding IsolationText}" /></Border>
+                    </WrapPanel>
+                    <Border Classes="callout danger" IsVisible="{Binding HasError}">
+                      <TextBlock TextWrapping="Wrap" Text="{Binding LastError, StringFormat='Last problem: {0}'}" />
+                    </Border>
+                    <Border Classes="callout danger" IsVisible="{Binding HasProblems}">
+                      <ItemsControl ItemsSource="{Binding Problems}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="x:String"><TextBlock TextWrapping="Wrap" Text="{Binding}" /></DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </Border>
+                  </StackPanel>
+                </Border>
 
-                <StackPanel Spacing="6">
-                  <TextBlock Classes="overline" Text="PERMISSIONS" />
-                  <TextBlock Classes="caption" Text="This plugin asks for no permissions." IsVisible="{Binding !Permissions.Count}" />
-                  <ItemsControl ItemsSource="{Binding Permissions}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:PermissionItemViewModel">
-                        <Grid ColumnDefinitions="Auto,*" Margin="0,2">
-                          <CheckBox IsChecked="{Binding Granted}" AutomationProperties.Name="{Binding Description}" VerticalAlignment="Top" />
-                          <StackPanel Grid.Column="1" Margin="4,0,0,0">
-                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap" />
-                            <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasScope}" Text="{Binding ScopeText}" />
-                            <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasReason}" Text="{Binding Reason, StringFormat='Why: {0}'}" />
+                <!-- Permissions -->
+                <Border Classes="card" Padding="24,20">
+                  <StackPanel Spacing="12">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Classes="subheading" Text="Permissions" />
+                      <TextBlock Grid.Column="1" Classes="caption" Text="{Binding PermissionSummary}" VerticalAlignment="Center" />
+                    </Grid>
+                    <TextBlock Classes="muted small" TextWrapping="Wrap"
+                               Text="ModIt performs and checks every action for the plugin. You can take any permission back at any time." />
+                    <TextBlock Classes="caption" Text="This plugin asks for no permissions." IsVisible="{Binding !Permissions.Count}" />
+                    <ItemsControl ItemsSource="{Binding Permissions}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PermissionItemViewModel">
+                          <Border Classes="well" Padding="14,12" Margin="0,0,0,8">
+                            <Grid ColumnDefinitions="Auto,*,Auto">
+                              <PathIcon Data="{StaticResource IconKey}" Width="14" Height="14" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,2,12,0" VerticalAlignment="Top" />
+                              <StackPanel Grid.Column="1" Spacing="3">
+                                <TextBlock Text="{Binding Description}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasScope}" Text="{Binding ScopeText}" />
+                                <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasReason}" Text="{Binding Reason, StringFormat='Why: {0}'}" />
+                              </StackPanel>
+                              <ToggleSwitch Grid.Column="2" IsChecked="{Binding Granted}" OnContent="Allowed" OffContent="Not allowed" VerticalAlignment="Center" Margin="12,0,0,0"
+                                            AutomationProperties.Name="{Binding Description}" />
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+
+                <!-- Settings -->
+                <Border Classes="card" Padding="24,20" IsVisible="{Binding HasSettings}">
+                  <StackPanel Spacing="12">
+                    <TextBlock Classes="subheading" Text="Settings" />
+                    <ItemsControl ItemsSource="{Binding Settings}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PluginSettingItemViewModel">
+                          <StackPanel Spacing="5" Margin="0,0,0,14">
+                            <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Description}"
+                                       IsVisible="{Binding Description, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                            <TextBox Text="{Binding Value}" IsVisible="{Binding IsText}" MaxWidth="480" HorizontalAlignment="Left" Width="420"
+                                     AutomationProperties.Name="{Binding Label}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Secret}">
+                              <TextBox Text="{Binding NewSecret}" PasswordChar="•" Width="420" PlaceholderText="Paste a new value to save it"
+                                       AutomationProperties.Name="{Binding Label}" />
+                              <Button Content="Remove" Classes="subtle" IsVisible="{Binding HasSecret}"
+                                      Command="{Binding $parent[ContentControl].((vm:PluginItemViewModel)DataContext).RemoveSecretCommand}" CommandParameter="{Binding}" />
+                            </StackPanel>
+                            <TextBlock Classes="caption" Text="{Binding SecretStatus}" IsVisible="{Binding Secret}" />
                           </StackPanel>
-                        </Grid>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Classes="primary" Content="Save settings" Command="{Binding SaveSettingsCommand}" HorizontalAlignment="Left" />
+                  </StackPanel>
+                </Border>
 
-                <Expander Header="Recent activity" IsVisible="{Binding HasActivity}" HorizontalAlignment="Stretch">
-                  <ItemsControl ItemsSource="{Binding RecentActivity}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="x:String"><TextBlock Classes="mono" Text="{Binding}" TextTrimming="CharacterEllipsis" /></DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
+                <!-- Activity -->
+                <Border Classes="card" Padding="24,20">
+                  <StackPanel Spacing="10">
+                    <TextBlock Classes="subheading" Text="Recent activity" />
+                    <TextBlock Classes="caption" Text="Nothing recorded yet. Every request this plugin makes is logged here." IsVisible="{Binding !HasActivity}" />
+                    <ItemsControl ItemsSource="{Binding RecentActivity}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String"><TextBlock Classes="mono" Text="{Binding}" TextTrimming="CharacterEllipsis" Margin="0,2" /></DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+
+                <!-- Technical -->
+                <Expander Header="Technical details">
+                  <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto" Margin="0,4">
+                    <TextBlock Classes="caption" Text="Plugin id" />
+                    <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Id}" />
+                    <TextBlock Grid.Row="1" Classes="caption" Text="Version" Margin="0,6,0,0" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Version}" Margin="0,6,0,0" />
+                    <TextBlock Grid.Row="2" Classes="caption" Text="Publisher" Margin="0,6,0,0" />
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Publisher}" Margin="0,6,0,0" />
+                    <TextBlock Grid.Row="3" Classes="caption" Text="Isolation" Margin="0,6,0,0" />
+                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding IsolationText}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                  </Grid>
                 </Expander>
               </StackPanel>
-            </Border>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-    </StackPanel>
-  </ScrollViewer>
+            </DataTemplate>
+          </ContentControl.ContentTemplate>
+        </ContentControl>
+      </ScrollViewer>
+    </Grid>
+  </Grid>
 </UserControl>

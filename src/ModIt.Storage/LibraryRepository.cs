@@ -37,6 +37,50 @@ public sealed class LibraryRepository(SqliteDatabase db)
         return FindGame(c, gameId)!;
     }
 
+    /// <summary>A notable thing that happened, for activity feeds: Kind is "game", "mod", "deploy", "modlist-authored" or "modlist-imported".</summary>
+    public sealed record ActivityRow(string Kind, string GameName, string Subject, long At);
+
+    /// <summary>Most recent first: games added, mod versions installed, profiles deployed, modlists saved or imported.</summary>
+    public List<ActivityRow> RecentActivity(int limit)
+    {
+        using var c = Database.Open();
+        return c.Query(
+            "SELECT kind, game, subject, at FROM (" +
+            " SELECT 'game' AS kind, display_name AS game, '' AS subject, added_at AS at FROM games" +
+            " UNION ALL SELECT 'mod', g.display_name, m.name || ' ' || v.version, v.created_at FROM mod_versions v" +
+            "   JOIN mods m ON m.id = v.mod_id JOIN games g ON g.id = m.game_id WHERE m.name NOT LIKE '[%'" +
+            " UNION ALL SELECT 'deploy', g.display_name, p.name, p.last_deployed_at FROM profiles p" +
+            "   JOIN game_installations i ON i.id = p.installation_id JOIN games g ON g.id = i.game_id WHERE p.last_deployed_at IS NOT NULL" +
+            " UNION ALL SELECT 'modlist-' || l.origin, l.game_key, l.name, r.added_at FROM modlist_revisions r JOIN modlists l ON l.id = r.modlist_id" +
+            ") ORDER BY at DESC LIMIT $n;",
+            r => new ActivityRow(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt64(3)), ("$n", limit));
+    }
+
+    /// <summary>When each game was last touched (added, a mod installed, or a profile deployed), keyed by game row id.</summary>
+    public Dictionary<long, long> LastActivityByGame()
+    {
+        using var c = Database.Open();
+        return c.Query(
+            "SELECT game_id, MAX(at) FROM (" +
+            " SELECT id AS game_id, added_at AS at FROM games" +
+            " UNION ALL SELECT m.game_id, v.created_at FROM mod_versions v JOIN mods m ON m.id = v.mod_id" +
+            " UNION ALL SELECT i.game_id, p.last_deployed_at FROM profiles p JOIN game_installations i ON i.id = p.installation_id WHERE p.last_deployed_at IS NOT NULL" +
+            ") GROUP BY game_id;",
+            r => (r.GetInt64(0), r.GetInt64(1))).ToDictionary(x => x.Item1, x => x.Item2);
+    }
+
+    /// <summary>Staged mods in a profile that place any file under a folder (path key prefix, e.g. "resourcepacks/").</summary>
+    public HashSet<long> StagingsWithPathPrefix(long profileId, string pathKeyPrefix)
+    {
+        using var c = Database.Open();
+        var like = pathKeyPrefix.ToLowerInvariant().Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
+        return c.Query(
+            "SELECT DISTINCT f.staging_id FROM staging_files f JOIN profile_mods pm ON pm.staging_id = f.staging_id " +
+            "WHERE pm.profile_id = $p AND f.path_key LIKE $like ESCAPE '\\';",
+            r => r.GetInt64(0), ("$p", profileId), ("$like", like)).ToHashSet();
+    }
+
     public void UpdateGameDefinition(long gameDbId, string definitionJson)
     {
         using var c = Database.Open();

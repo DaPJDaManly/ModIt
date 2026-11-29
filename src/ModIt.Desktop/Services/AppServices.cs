@@ -9,6 +9,9 @@ public interface INavigator
     void GoHome();
 
     void GoToGames();
+
+    /// <summary>Opens a sidebar destination by key ("modlists", "plugins", "upload", …).</summary>
+    void Navigate(string key);
 }
 
 public enum ThemeChoice
@@ -74,6 +77,10 @@ public sealed class AppServices(ModItApp core, IDialogService dialogs, IThemeSer
         }
 
         public void GoHome()
+        {
+        }
+
+        public void Navigate(string key)
         {
         }
 

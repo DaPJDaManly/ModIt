@@ -5,56 +5,172 @@
              x:Class="ModIt.Desktop.Views.GamesView"
              x:DataType="vm:GamesViewModel">
   <ScrollViewer>
-    <StackPanel Margin="{StaticResource PagePadding}" Spacing="22">
+    <StackPanel Margin="{StaticResource PagePadding}" Spacing="24" MaxWidth="{StaticResource PageMaxWidth}">
+
+      <!-- Header -->
       <Grid ColumnDefinitions="*,Auto">
-        <StackPanel Spacing="4">
+        <StackPanel Spacing="4" VerticalAlignment="Center">
           <TextBlock Classes="title" Text="My Games" />
-          <TextBlock Classes="muted" Text="Each game gets its own management environment." />
+          <TextBlock Classes="muted" Text="{Binding CountText}" IsVisible="{Binding HasGames}" />
         </StackPanel>
-        <Button Grid.Column="1" Classes="primary" VerticalAlignment="Center" Command="{Binding AddGameCommand}">
+        <Button Grid.Column="1" Classes="primary" VerticalAlignment="Center" Command="{Binding OpenAddPanelCommand}"
+                IsVisible="{Binding !IsAddPanelOpen}">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <PathIcon Data="{StaticResource IconPlus}" />
-            <TextBlock Text="Add game" />
+            <TextBlock Text="Add a game" />
           </StackPanel>
         </Button>
       </Grid>
 
-      <Border Classes="callout">
-        <TextBlock TextWrapping="Wrap"
-                   Text="Game support comes from game plugins (see Plugins). The only one so far is 'Custom folder', which copies archive contents 1:1 into the folder you choose, so don't point it at an installed game yet. Plugins for specific games (with detection, load orders and launching) come in later milestones." />
+      <!-- Add a game -->
+      <Border Classes="card" Padding="24,22" IsVisible="{Binding IsAddPanelOpen}">
+        <StackPanel Spacing="20">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="3">
+              <TextBlock Classes="heading" Text="Add a game" />
+              <TextBlock Classes="muted" Text="Pick a game ModIt found, or choose what kind of game it is and point to its folder." TextWrapping="Wrap" />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="icon" Command="{Binding CloseAddPanelCommand}" VerticalAlignment="Top"
+                    AutomationProperties.Name="Close" ToolTip.Tip="Close">
+              <PathIcon Data="{StaticResource IconClose}" />
+            </Button>
+          </Grid>
+
+          <StackPanel Spacing="10" IsVisible="{Binding HasDetected}">
+            <TextBlock Classes="label" Text="Found on this PC" />
+            <ItemsControl ItemsSource="{Binding DetectedGames}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:DetectedGame">
+                  <Border Classes="well" Padding="12" Margin="0,0,0,8">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Border Width="112" Height="52" CornerRadius="8" ClipToBounds="True"
+                              Background="{Binding Name, Converter={x:Static v:NameToBrushConverter.Instance}}">
+                        <Image Stretch="UniformToFill" Source="{Binding Artwork, Converter={x:Static v:PathToBitmapConverter.Instance}, ConverterParameter=240}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="16,0" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock Classes="subheading" Text="{Binding Name}" />
+                        <TextBlock Classes="caption" Text="{Binding Folder}" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                      <Button Grid.Column="2" Classes="primary" Content="Add" VerticalAlignment="Center"
+                              Command="{Binding $parent[UserControl].((vm:GamesViewModel)DataContext).AddDetectedCommand}" CommandParameter="{Binding}"
+                              AutomationProperties.Name="{Binding Name, StringFormat='Add {0}'}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <StackPanel Spacing="10">
+            <TextBlock Classes="label" Text="Choose a kind of game" />
+            <ItemsControl ItemsSource="{Binding TypeChoices}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:GameTypeChoice">
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                    <StackPanel VerticalAlignment="Center" Spacing="1" Margin="2,8,16,8">
+                      <TextBlock Text="{Binding Name}" FontWeight="Medium" />
+                      <TextBlock Classes="caption" Text="{Binding Description}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="Choose folder…" VerticalAlignment="Center"
+                            Command="{Binding $parent[UserControl].((vm:GamesViewModel)DataContext).AddOfTypeCommand}" CommandParameter="{Binding}"
+                            AutomationProperties.Name="{Binding Name, StringFormat='Add {0} by choosing its folder'}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Classes="caption" TextWrapping="Wrap"
+                       Text="Missing a game? Plugins add support for more games; install one on the Plugins page." />
+          </StackPanel>
+        </StackPanel>
       </Border>
 
-      <TextBlock Classes="muted" Text="No games yet." IsVisible="{Binding !HasGames}" />
+      <!-- Toolbar -->
+      <Grid ColumnDefinitions="*,Auto,Auto" IsVisible="{Binding HasGames}">
+        <TextBox Classes="search" Width="340" HorizontalAlignment="Left" Text="{Binding SearchText}" PlaceholderText="Search your games"
+                 AutomationProperties.Name="Search games" />
+        <ComboBox Grid.Column="1" MinWidth="180" Margin="12,0" ItemsSource="{Binding SortOptions}" SelectedItem="{Binding SelectedSort}"
+                  AutomationProperties.Name="Sort games" />
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
+          <Button Classes="icon" Classes.selected="{Binding IsGridView}" Command="{Binding ShowGridCommand}"
+                  AutomationProperties.Name="Show as grid" ToolTip.Tip="Grid">
+            <PathIcon Data="{StaticResource IconGrid}" />
+          </Button>
+          <Button Classes="icon" Classes.selected="{Binding IsListView}" Command="{Binding ShowListCommand}"
+                  AutomationProperties.Name="Show as list" ToolTip.Tip="List">
+            <PathIcon Data="{StaticResource IconList}" />
+          </Button>
+        </StackPanel>
+      </Grid>
 
-      <ItemsControl ItemsSource="{Binding Games}">
+      <TextBlock Classes="muted" Text="No games match your search." IsVisible="{Binding NoMatches}" />
+
+      <!-- Grid -->
+      <ItemsControl ItemsSource="{Binding Games}" IsVisible="{Binding IsGridView}">
         <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+          <ItemsPanelTemplate>
+            <WrapPanel ItemWidth="300" />
+          </ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:GameSummary">
-            <Button Classes="subtle" Margin="0,0,18,18" Padding="0" Width="250"
+            <Button Classes="tile" Margin="0,0,16,16"
                     Command="{Binding $parent[UserControl].((vm:GamesViewModel)DataContext).OpenGameCommand}" CommandParameter="{Binding}"
-                    AutomationProperties.Name="{Binding Name}">
-              <Border Classes="card" Padding="0" ClipToBounds="True">
-                <StackPanel>
-                  <Border Height="150" Background="{Binding Name, Converter={x:Static v:NameToBrushConverter.Instance}}">
-                    <TextBlock Text="{Binding Initial}" FontSize="64" FontWeight="Bold" Opacity="0.85" Foreground="White"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" />
-                  </Border>
-                  <StackPanel Margin="14,12,14,14" Spacing="4">
-                    <TextBlock Classes="heading" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Classes="caption" Text="{Binding Path}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Path}" />
-                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,6,0,0">
-                      <Border Classes="pill"><TextBlock Classes="caption" Text="{Binding ProfileCount, StringFormat='{}{0} profile(s)'}" /></Border>
-                      <Border Classes="pill"><TextBlock Classes="caption" Text="{Binding ModCount, StringFormat='{}{0} mod(s)'}" /></Border>
-                    </StackPanel>
-                  </StackPanel>
-                </StackPanel>
-              </Border>
+                    AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}">
+              <v:GameTile />
             </Button>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
+
+      <!-- List -->
+      <Border Classes="surface" Padding="6" IsVisible="{Binding IsListView}">
+        <ListBox Classes="rows" ItemsSource="{Binding Games}" AutomationProperties.Name="Games">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:GameSummary">
+              <Grid ColumnDefinitions="Auto,2*,*,Auto,Auto" Height="56">
+                <Border Width="96" Height="45" CornerRadius="7" ClipToBounds="True" VerticalAlignment="Center"
+                        Background="{Binding Name, Converter={x:Static v:NameToBrushConverter.Instance}}">
+                  <Panel>
+                    <TextBlock Text="{Binding Initial}" FontWeight="SemiBold" FontSize="18" Foreground="#E6FFFFFF" IsVisible="{Binding NoArtwork}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Image Stretch="UniformToFill" Source="{Binding ArtworkHeader, Converter={x:Static v:PathToBitmapConverter.Instance}, ConverterParameter=200}" />
+                  </Panel>
+                </Border>
+                <StackPanel Grid.Column="1" Margin="16,0" VerticalAlignment="Center" Spacing="1">
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="caption" Text="{Binding TypeName}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="1">
+                  <TextBlock Classes="small" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="caption" Text="{Binding ModCountText}" />
+                </StackPanel>
+                <TextBlock Grid.Column="3" Classes="caption tertiary" Text="{Binding LastActiveText}" VerticalAlignment="Center" Margin="12,0" />
+                <Button Grid.Column="4" Content="Open" VerticalAlignment="Center"
+                        Command="{Binding $parent[UserControl].((vm:GamesViewModel)DataContext).OpenGameCommand}" CommandParameter="{Binding}"
+                        AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+
+      <!-- Empty state -->
+      <Border Classes="card" Padding="48,44" IsVisible="{Binding IsEmpty}">
+        <StackPanel Spacing="16" HorizontalAlignment="Center" MaxWidth="520">
+          <Border Width="64" Height="64" CornerRadius="18" HorizontalAlignment="Center" Background="{DynamicResource AccentSubtleBrush}">
+            <PathIcon Data="{StaticResource IconGames}" Width="28" Height="28" Foreground="{DynamicResource AccentBrush}" />
+          </Border>
+          <TextBlock Classes="heading" Text="No games yet" HorizontalAlignment="Center" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" TextAlignment="Center" LineHeight="22"
+                     Text="Add a game and ModIt will manage its mods: install, organize them into profiles, and deploy or undo with one click." />
+          <Button Classes="hero" HorizontalAlignment="Center" Command="{Binding OpenAddPanelCommand}" IsVisible="{Binding !IsAddPanelOpen}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="{StaticResource IconPlus}" />
+              <TextBlock Text="Add a game" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

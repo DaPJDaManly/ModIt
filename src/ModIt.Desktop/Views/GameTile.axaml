@@ -1,0 +1,43 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ModIt.Desktop.ViewModels"
+             xmlns:v="using:ModIt.Desktop.Views"
+             x:Class="ModIt.Desktop.Views.GameTile"
+             x:DataType="vm:GameSummary">
+  <!-- A game as a card: artwork (Steam's cached header, or a tinted fallback with the initial), then the essentials. -->
+  <Grid RowDefinitions="Auto,Auto">
+    <Panel Height="148" ClipToBounds="True">
+      <Border Background="{Binding Name, Converter={x:Static v:NameToBrushConverter.Instance}}" IsVisible="{Binding NoArtwork}">
+        <TextBlock Text="{Binding Initial}" FontSize="44" FontWeight="SemiBold" Foreground="#E6FFFFFF"
+                   HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="18,0,0,10" />
+      </Border>
+      <Image Stretch="UniformToFill" IsVisible="{Binding HasArtwork}"
+             Source="{Binding ArtworkHeader, Converter={x:Static v:PathToBitmapConverter.Instance}, ConverterParameter=460}" />
+    </Panel>
+    <StackPanel Grid.Row="1" Margin="16,14,16,16" Spacing="8">
+      <StackPanel Spacing="2">
+        <TextBlock Classes="subheading" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+        <TextBlock Classes="caption" Text="{Binding TypeName}" TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+      <WrapPanel>
+        <Border Classes="chip" Margin="0,0,6,6" IsVisible="{Binding ActiveProfile, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <TextBlock Text="{Binding ActiveProfile}" />
+        </Border>
+        <Border Classes="chip" Margin="0,0,6,6">
+          <TextBlock Text="{Binding ModCountText}" />
+        </Border>
+        <Border Classes="chip" Margin="0,0,6,6" IsVisible="{Binding SettingsText, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <TextBlock Text="{Binding SettingsText}" />
+        </Border>
+      </WrapPanel>
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Ellipse Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,8,0"
+                 Fill="{DynamicResource SuccessBrush}" IsVisible="{Binding IsDeployed}" />
+        <Ellipse Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,8,0"
+                 Fill="{DynamicResource TextTertiaryBrush}" IsVisible="{Binding !IsDeployed}" />
+        <TextBlock Grid.Column="1" Classes="small muted" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
+        <TextBlock Grid.Column="2" Classes="caption tertiary" Text="{Binding LastActiveText}" Margin="8,0,0,0" />
+      </Grid>
+    </StackPanel>
+  </Grid>
+</UserControl>

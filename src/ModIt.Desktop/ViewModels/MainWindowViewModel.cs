@@ -7,7 +7,14 @@ using ModIt.Storage;
 
 namespace ModIt.Desktop.ViewModels;
 
-public sealed record NavItem(string Key, string Title, string IconKey, Func<PageViewModel> Create);
+/// <summary>A sidebar destination. Secondary items (Plugins, Settings) sit at the bottom of the sidebar.</summary>
+public sealed record NavItem(string Key, string Title, string IconKey, Func<PageViewModel> Create)
+{
+    public bool Secondary { get; init; }
+
+    /// <summary>Shows a badge while background work (downloads, installs) is running.</summary>
+    public bool ShowsActivity { get; init; }
+}
 
 /// <summary>Shown at startup when a previous operation was interrupted (crash, power loss).</summary>
 public sealed partial class RecoveryViewModel(AppServices services, IReadOnlyList<TxnRow> interrupted, Action close) : ObservableObject
@@ -57,17 +64,67 @@ public sealed partial class MainWindowViewModel : ObservableObject, INavigator
             new("home", "Home", "IconHome", () => new HomeViewModel(services)),
             new("games", "My Games", "IconGames", () => new GamesViewModel(services)),
             new("modlists", "Modlists", "IconModlists", () => new ModlistsViewModel(services)),
+            new("downloads", "Downloads", "IconDownloads", () => new DownloadsViewModel(services)) { ShowsActivity = true },
             new("upload", "Upload Mods", "IconUpload", () => new UploadViewModel(services)),
-            new("downloads", "Downloads", "IconDownloads", () => new DownloadsViewModel(services)),
-            new("plugins", "Plugins", "IconPlugins", () => new PluginsViewModel(services)),
-            new("community", "Community", "IconCommunity", () => new PlaceholderViewModel(services, "Community",
-                "Optional online features such as shared modlist links and community lists. ModIt works fully without an account; this area stays optional.",
-                "Later (after public alpha)")),
-            new("settings", "Settings", "IconSettings", () => new SettingsViewModel(services)),
+            new("community", "Community", "IconCommunity", () => new CommunityViewModel(services)),
+            new("plugins", "Plugins", "IconPlugins", () => new PluginsViewModel(services)) { Secondary = true },
+            new("settings", "Settings", "IconSettings", () => new SettingsViewModel(services)) { Secondary = true },
         ];
 
+        PrimaryNav = NavItems.Where(n => !n.Secondary).ToList();
+        SecondaryNav = NavItems.Where(n => n.Secondary).ToList();
         SelectedNav = NavItems[0];
     }
+
+    public IReadOnlyList<NavItem> PrimaryNav { get; }
+
+    public IReadOnlyList<NavItem> SecondaryNav { get; }
+
+    // The two sidebar lists each select only their own items; SelectedNav is the single source of truth.
+    public NavItem? SelectedPrimary
+    {
+        get => SelectedNav is { Secondary: false } n ? n : null;
+        set
+        {
+            if (value is not null)
+            {
+                SelectedNav = value;
+            }
+        }
+    }
+
+    public NavItem? SelectedSecondary
+    {
+        get => SelectedNav is { Secondary: true } n ? n : null;
+        set
+        {
+            if (value is not null)
+            {
+                SelectedNav = value;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ sidebar collapse
+
+    /// <summary>The user collapsed the sidebar to icons.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SidebarCollapsed), nameof(SidebarWidth), nameof(SidebarExpanded))]
+    public partial bool UserCollapsed { get; set; }
+
+    /// <summary>The window is narrow, so the sidebar shows icons only.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SidebarCollapsed), nameof(SidebarWidth), nameof(SidebarExpanded))]
+    public partial bool IsNarrow { get; set; }
+
+    public bool SidebarCollapsed => UserCollapsed || IsNarrow;
+
+    public bool SidebarExpanded => !SidebarCollapsed;
+
+    public double SidebarWidth => SidebarCollapsed ? 76 : 248;
+
+    [RelayCommand]
+    private void ToggleSidebar() => UserCollapsed = !SidebarCollapsed;
 
     public AppServices Services { get; }
 
@@ -88,13 +145,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, INavigator
     [ObservableProperty]
     public partial RecoveryViewModel? Recovery { get; set; }
 
-    [ObservableProperty]
-    public partial bool IsJobsOpen { get; set; }
-
     private bool _openingGame;
 
     partial void OnSelectedNavChanged(NavItem? value)
     {
+        OnPropertyChanged(nameof(SelectedPrimary));
+        OnPropertyChanged(nameof(SelectedSecondary));
         if (value is null || _openingGame)
         {
             return;
@@ -143,9 +199,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, INavigator
         }
     }
 
-    [RelayCommand]
-    private void ToggleJobs() => IsJobsOpen = !IsJobsOpen;
-
     public void OpenGame(string gameId)
     {
         _openingGame = true;
@@ -158,8 +211,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, INavigator
 
     public void GoToGames() => Navigate("games");
 
-    private void Navigate(string key)
+    /// <summary>Opens a destination; "games/add" also asks the page to run an action (open its add panel).</summary>
+    public void Navigate(string key)
     {
+        var slash = key.IndexOf('/', StringComparison.Ordinal);
+        var action = slash < 0 ? null : key[(slash + 1)..];
+        key = slash < 0 ? key : key[..slash];
         var item = NavItems.First(n => n.Key == key);
         if (SelectedNav == item)
         {
@@ -168,6 +225,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, INavigator
         else
         {
             SelectedNav = item;
+        }
+
+        if (action is not null && CurrentPage is { } page)
+        {
+            page.Invoke(action);
         }
     }
 }

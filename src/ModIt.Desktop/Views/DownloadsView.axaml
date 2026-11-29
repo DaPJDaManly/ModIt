@@ -3,54 +3,144 @@
              xmlns:vm="using:ModIt.Desktop.ViewModels"
              xmlns:svc="using:ModIt.Desktop.Services"
              x:Class="ModIt.Desktop.Views.DownloadsView"
-             x:DataType="vm:DownloadsViewModel">
-  <ScrollViewer>
-    <StackPanel Margin="{StaticResource PagePadding}" Spacing="20" MaxWidth="900" HorizontalAlignment="Left">
-      <StackPanel Spacing="4">
-        <TextBlock Classes="title" Text="Downloads" />
-        <TextBlock Classes="muted" TextWrapping="Wrap"
-                   Text="Downloading from mod sites (Thunderstore, Nexus Mods, Modrinth…) arrives with source plugins, starting in Milestone 4, and only through the methods each site permits. For now, install archives you already have." />
-      </StackPanel>
-
-      <Border Classes="card">
-        <StackPanel Spacing="12">
-          <TextBlock Classes="heading" Text="Install an archive from your computer" />
-          <TextBlock Classes="muted" Text="No games yet. Add one in My Games first." IsVisible="{Binding !Games.Count}" />
-          <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding Games.Count}">
-            <ComboBox MinWidth="260" ItemsSource="{Binding Games}" SelectedItem="{Binding TargetGame}" AutomationProperties.Name="Target game">
-              <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:GameSummary"><TextBlock Text="{Binding Name}" /></DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-            <Button Classes="primary" Command="{Binding InstallFromFileCommand}">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <PathIcon Data="{StaticResource IconFolder}" />
-                <TextBlock Text="Choose archive…" />
+             x:DataType="vm:DownloadsViewModel"
+             DragDrop.AllowDrop="True">
+  <UserControl.Resources>
+    <!-- One row for any job: running, done, failed or cancelled. -->
+    <DataTemplate x:Key="JobRow" x:DataType="svc:JobItem">
+      <Border Classes="card" Padding="18,14" Margin="0,0,0,10">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Border Width="38" Height="38" CornerRadius="10" Background="{DynamicResource SurfaceOverlayBrush}" Margin="0,0,14,0" VerticalAlignment="Top">
+            <Panel>
+              <PathIcon Data="{StaticResource IconDownloads}" IsVisible="{Binding IsRunning}" Foreground="{DynamicResource AccentBrush}" />
+              <PathIcon Data="{StaticResource IconCheck}" IsVisible="{Binding IsSucceeded}" Foreground="{DynamicResource SuccessBrush}" />
+              <PathIcon Data="{StaticResource IconWarning}" IsVisible="{Binding IsFailed}" Foreground="{DynamicResource DangerBrush}" />
+              <PathIcon Data="{StaticResource IconClose}" IsVisible="{Binding IsCancelled}" Foreground="{DynamicResource TextTertiaryBrush}" />
+            </Panel>
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0">
+                <Border Classes="chip" IsVisible="{Binding HasSource}"><TextBlock Text="{Binding Source}" /></Border>
+                <Border Classes="chip accent" IsVisible="{Binding IsRunning}"><TextBlock Text="{Binding StageText}" /></Border>
+                <Border Classes="chip success" IsVisible="{Binding IsSucceeded}"><TextBlock Text="Done" /></Border>
+                <Border Classes="chip danger" IsVisible="{Binding IsFailed}"><TextBlock Text="Failed" /></Border>
+                <Border Classes="chip" IsVisible="{Binding IsCancelled}"><TextBlock Text="Cancelled" /></Border>
+              </StackPanel>
+            </Grid>
+            <ProgressBar IsVisible="{Binding IsRunning}" Value="{Binding Percent}" IsIndeterminate="{Binding IsIndeterminate}" Height="6" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="caption" Text="{Binding Message}" TextWrapping="Wrap" />
+              <TextBlock Grid.Column="1" Classes="caption" Margin="12,0,0,0" Text="{Binding Transfer}" IsVisible="{Binding IsRunning}" />
+            </Grid>
+            <TextBlock Classes="caption tertiary" Text="{Binding WhenText}" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" Margin="16,0,0,0" VerticalAlignment="Center">
+            <Button Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding IsRunning}"
+                    AutomationProperties.Name="{Binding Title, StringFormat='Cancel {0}'}" />
+            <Button Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}"
+                    AutomationProperties.Name="{Binding Title, StringFormat='Retry {0}'}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Data="{StaticResource IconRefresh}" />
+                <TextBlock Text="Retry" />
               </StackPanel>
             </Button>
           </StackPanel>
-          <TextBlock Classes="caption" Text="Supported: .zip, .7z, .rar, .tar(.gz). Archives are checked for unsafe paths before anything is extracted." />
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PagePadding}" Spacing="28" MaxWidth="{StaticResource PageMaxWidth}">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="title" Text="Downloads" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left"
+                     Text="Everything ModIt downloads or installs shows up here. Mods come from source plugins (only by the methods each site allows) or from archives you already have." />
+        </StackPanel>
+        <Button Grid.Column="1" Content="Clear finished" VerticalAlignment="Center" Command="{Binding Jobs.ClearHistoryCommand}" IsVisible="{Binding Jobs.HasHistory}" />
+      </Grid>
+
+      <!-- Install from a file: choose or drop, check the game, install -->
+      <Border Classes="card" Padding="24,22">
+        <StackPanel Spacing="14">
+          <TextBlock Classes="heading" Text="Install from a file" />
+          <TextBlock Classes="muted" Text="No games yet. Add one in My Games first." IsVisible="{Binding !Games.Count}" />
+          <StackPanel Spacing="14" IsVisible="{Binding Games.Count}">
+            <Border Classes="well" Padding="20" IsVisible="{Binding !HasPendingFile}">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <PathIcon Classes="large" Data="{StaticResource IconPackage}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,0,16,0" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="Drop a mod archive here, or choose one" FontWeight="SemiBold" />
+                  <TextBlock Classes="caption" Text=".zip, .7z, .rar or .tar(.gz). Archives are checked for unsafe paths before anything is extracted." TextWrapping="Wrap" />
+                </StackPanel>
+                <Button Grid.Column="2" Command="{Binding InstallFromFileCommand}" VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <PathIcon Data="{StaticResource IconFolder}" />
+                    <TextBlock Text="Choose archive…" />
+                  </StackPanel>
+                </Button>
+              </Grid>
+            </Border>
+            <Border Classes="well" Padding="20" IsVisible="{Binding HasPendingFile}">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <PathIcon Classes="large" Data="{StaticResource IconPackage}" Foreground="{DynamicResource AccentBrush}" Margin="0,0,16,0" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="{Binding PendingFileName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="caption" Text="{Binding PendingFileDetail}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <Button Grid.Column="2" Classes="subtle" Content="Remove" Command="{Binding ClearPendingCommand}" VerticalAlignment="Center" />
+              </Grid>
+            </Border>
+            <WrapPanel>
+              <TextBlock Classes="label" Text="Install for" VerticalAlignment="Center" Margin="0,0,12,8" />
+              <ComboBox MinWidth="260" Margin="0,0,10,8" ItemsSource="{Binding Games}" SelectedItem="{Binding TargetGame}" AutomationProperties.Name="Target game">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:GameSummary"><TextBlock Text="{Binding Name}" /></DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <Button Classes="primary" Margin="0,0,10,8" Content="Install" Command="{Binding InstallPendingCommand}" />
+            </WrapPanel>
+            <TextBlock Classes="caption" Text="The mod is stored once in your library; add it to a profile and deploy from the game's page." />
+          </StackPanel>
         </StackPanel>
       </Border>
 
-      <StackPanel Spacing="8">
-        <TextBlock Classes="overline" Text="RECENT ACTIVITY" />
-        <TextBlock Classes="caption" Text="Nothing yet in this session." IsVisible="{Binding !Jobs.HasHistory}" />
-        <ItemsControl ItemsSource="{Binding Jobs.History}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="svc:JobItem">
-              <Border Classes="card" Padding="14,10" Margin="0,0,0,6">
-                <Grid ColumnDefinitions="*,Auto">
-                  <StackPanel>
-                    <TextBlock Text="{Binding Title}" />
-                    <TextBlock Classes="caption" Text="{Binding Message}" TextWrapping="Wrap" />
-                  </StackPanel>
-                  <TextBlock Grid.Column="1" Classes="caption" Text="{Binding State}" VerticalAlignment="Center" />
-                </Grid>
-              </Border>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
+      <!-- Queue and history -->
+      <StackPanel Spacing="14">
+        <ListBox Classes="tabs" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}" />
+
+        <StackPanel IsVisible="{Binding IsActiveTab}">
+          <Border Classes="card" Padding="28,24" IsVisible="{Binding !Jobs.HasActive}">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="subheading" Text="Nothing running" />
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="Downloads and installs you start appear here with progress, size and speed. They run one after another in the background, so you can keep using ModIt." />
+            </StackPanel>
+          </Border>
+          <ItemsControl ItemsSource="{Binding Jobs.Active}" ItemTemplate="{StaticResource JobRow}" />
+        </StackPanel>
+
+        <StackPanel IsVisible="{Binding IsCompletedTab}">
+          <Border Classes="card" Padding="28,24" IsVisible="{Binding !Jobs.CompletedCount}">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="subheading" Text="Nothing finished yet" />
+              <TextBlock Classes="muted" Text="Completed downloads and installs from this session are listed here." />
+            </StackPanel>
+          </Border>
+          <ItemsControl ItemsSource="{Binding Jobs.Completed}" ItemTemplate="{StaticResource JobRow}" />
+        </StackPanel>
+
+        <StackPanel IsVisible="{Binding IsFailedTab}">
+          <Border Classes="card" Padding="28,24" IsVisible="{Binding !Jobs.ProblemCount}">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="subheading" Text="No failures" />
+              <TextBlock Classes="muted" Text="If something fails or is cancelled, it shows here with the reason and a Retry button." />
+            </StackPanel>
+          </Border>
+          <ItemsControl ItemsSource="{Binding Jobs.Problems}" ItemTemplate="{StaticResource JobRow}" />
+        </StackPanel>
       </StackPanel>
     </StackPanel>
   </ScrollViewer>

@@ -58,6 +58,7 @@ public sealed class ModlistService(ModItApp app)
         var profile = app.ResolveProfile(gameId, profileName);
         var gameKey = app.GameKey(gameId) ?? $"{game.PluginId}:{game.GameId}";
         var mods = new List<ModlistMod>();
+        var usedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in app.Library.ListProfileMods(profile.Id))
         {
             var staging = app.Library.GetStaging(row.StagingId);
@@ -80,7 +81,7 @@ public sealed class ModlistService(ModItApp app)
 
             mods.Add(new ModlistMod
             {
-                Key = row.ModName,
+                Key = KeyFor(row.ModName, usedKeys),
                 Name = row.ModName,
                 Version = row.Version,
                 Enabled = row.Enabled,
@@ -264,14 +265,14 @@ public sealed class ModlistService(ModItApp app)
                     break;
             }
 
-            var installed = app.InstallMod(gameId, archivePath, mod.Key, version, null, cancellationToken, packageHint, origin);
+            var installed = app.InstallMod(gameId, archivePath, LocalName(mod), version, null, cancellationToken, packageHint, origin);
             var planHash = "sha256:" + Hashing.Hex(installed.Staging.PlanHash);
             if (file.Install?.PlanHash is { } listed && listed != planHash)
             {
                 note = (note is null ? "" : note + "; ") + "files were laid out differently than on the sharer's PC (different game plugin version?)";
             }
 
-            app.AddModToProfile(gameId, profile, mod.Key, version, mod.Enabled);
+            app.AddModToProfile(gameId, profile, LocalName(mod), version, mod.Enabled);
             return new ImportItemResult(mod.Key, version, ImportOutcome.Installed, note);
         }
         catch (Exception ex) when (ex is ModItException or IOException or InvalidDataException or Archives.UnsafeArchiveException)
@@ -349,6 +350,28 @@ public sealed class ModlistService(ModItApp app)
     }
 
     /// <summary>Differences from a modlist (A) to a profile (B): "Added" = only in the profile, "Removed" = only in the list.</summary>
+    /// <summary>
+    /// A modlist key for a mod name: keys allow only letters, digits, '.', '_' and '-', so "Better Textures" becomes
+    /// "Better-Textures". The readable name travels in <see cref="ModlistMod.Name"/>. Unique within one list.
+    /// </summary>
+    internal static string KeyFor(string modName, HashSet<string> used)
+    {
+        var chars = modName.Select(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' ? c : '-').ToArray();
+        var key = string.Join('-', new string(chars).Split('-', StringSplitOptions.RemoveEmptyEntries));
+        key = key.Length == 0 ? "mod" : key.Length > 120 ? key[..120] : key;
+        var candidate = key;
+        for (var n = 2; !used.Add(candidate); n++)
+        {
+            candidate = $"{key}-{n}";
+        }
+
+        return candidate;
+    }
+
+    /// <summary>The name an imported mod gets in the library: its readable name, or its key when the name is unusable.</summary>
+    private static string LocalName(ModlistMod mod) =>
+        string.IsNullOrWhiteSpace(mod.Name) || mod.Name.Length > 200 || mod.Name.Any(char.IsControl) ? mod.Key : mod.Name.Trim();
+
     public ModlistDiff CompareWithProfile(Modlist list, string gameId, string profileName) =>
         ModlistDiffer.Diff(list, Build(gameId, profileName));
 

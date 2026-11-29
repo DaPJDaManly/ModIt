@@ -35,9 +35,29 @@ public sealed partial class ImportRowViewModel(ImportItem item) : ObservableObje
 
 public sealed record ResultRow(string Key, string Version, string Outcome, string? Detail);
 
-public sealed record DiffRow(string Key, string What);
+public sealed record DiffRow(string Key, string What)
+{
+    /// <summary>"Added" (only in your profile), "Removed" (only in the modlist), "VersionChanged", "EnabledChanged".</summary>
+    public string Kind { get; init; } = "";
+
+    public bool IsMissing => Kind == "Removed";
+
+    public bool IsExtra => Kind == "Added";
+
+    public bool IsDifferent => Kind is "VersionChanged" or "EnabledChanged";
+}
 
 public sealed record HistoryRow(string Name, int Revision, string Origin, string When, string Hash);
+
+/// <summary>A modlist in the library: its latest revision, what it's for, and how many revisions are kept.</summary>
+public sealed record ModlistLibraryItem(string ListUid, string Name, string Game, int ModCount, int Revision, int RevisionCount, string Origin, string Updated, string Document)
+{
+    public string Summary => $"{Game} · {(ModCount == 1 ? "1 mod" : $"{ModCount} mods")} · revision {Revision}";
+
+    public string RevisionsText => RevisionCount == 1 ? "1 revision" : $"{RevisionCount} revisions";
+
+    public IReadOnlyList<HistoryRow> Revisions { get; init; } = [];
+}
 
 /// <summary>Share profiles as .mwlist modlists, import them (or r2modman profiles), compare, and see history.</summary>
 public sealed partial class ModlistsViewModel(AppServices services) : PageViewModel(services)
@@ -88,6 +108,84 @@ public sealed partial class ModlistsViewModel(AppServices services) : PageViewMo
         {
             History.Add(new HistoryRow(h.Name, h.Revision, h.Origin == "authored" ? "Shared by you" : "Imported",
                 DateTimeOffset.FromUnixTimeMilliseconds(h.AddedAt).ToLocalTime().ToString("g"), h.DocHash[7..19]));
+        }
+
+        // The library: one entry per modlist, from its latest revision.
+        Library.Clear();
+        foreach (var group in history.GroupBy(h => h.ListUid).OrderByDescending(g => g.Max(h => h.AddedAt)))
+        {
+            var latest = group.OrderByDescending(h => h.Revision).First();
+            Modlist? doc = null;
+            try
+            {
+                doc = ModlistFile.Parse(System.Text.Encoding.UTF8.GetBytes(latest.Document));
+            }
+            catch (ModlistFormatException)
+            {
+            }
+
+            Library.Add(new ModlistLibraryItem(group.Key, latest.Name, doc?.Game.DisplayName ?? latest.GameKey, doc?.Mods.Count ?? 0, latest.Revision,
+                group.Count(), latest.Origin == "authored" ? "Shared by you" : "Imported", Ago.Text(DateTimeOffset.FromUnixTimeMilliseconds(group.Max(h => h.AddedAt))),
+                latest.Document)
+            {
+                Revisions = group.OrderByDescending(h => h.Revision).Select(h => new HistoryRow(h.Name, h.Revision, h.Origin == "authored" ? "Shared by you" : "Imported",
+                    DateTimeOffset.FromUnixTimeMilliseconds(h.AddedAt).ToLocalTime().ToString("g"), h.DocHash[7..19])).ToList(),
+            });
+        }
+
+        OnPropertyChanged(nameof(HasLibrary));
+    }
+
+    // ------------------------------------------------------------------ library
+
+    public ObservableCollection<ModlistLibraryItem> Library { get; } = [];
+
+    public bool HasLibrary => Library.Count > 0;
+
+    public override void Invoke(string action)
+    {
+        if (action == "import")
+        {
+            _ = OpenModlist();
+        }
+    }
+
+    /// <summary>Review a saved modlist again and import it as a new profile.</summary>
+    [RelayCommand]
+    private async Task ImportStored(ModlistLibraryItem item)
+    {
+        var outcome = await Services.Jobs.Run("Read modlist", (core, _, _) => core.Modlists.Preview(ModlistFile.Parse(System.Text.Encoding.UTF8.GetBytes(item.Document))));
+        if (outcome.Succeeded && outcome.Value is { } preview)
+        {
+            ShowPreview(preview);
+        }
+    }
+
+    /// <summary>Compare a saved modlist with the selected profile.</summary>
+    [RelayCommand]
+    private async Task CompareStored(ModlistLibraryItem item)
+    {
+        if (SelectedGame is not { } game || SelectedProfile is not { } profile)
+        {
+            Services.Notifications.Show(NotificationLevel.Info, "Choose a profile", "Pick the game and profile to compare with at the top of the page.");
+            return;
+        }
+
+        var outcome = await Services.Jobs.Run("Compare", (core, _, _) =>
+            core.Modlists.CompareWithProfile(ModlistFile.Parse(System.Text.Encoding.UTF8.GetBytes(item.Document)), game.GameId, profile));
+        if (outcome.Value is { } diff)
+        {
+            ShowDiff(diff, profile);
+        }
+    }
+
+    /// <summary>A .mwlist dropped onto the page opens like "Import…".</summary>
+    public async Task OpenPathAsync(string path)
+    {
+        var outcome = await Services.Jobs.Run("Read modlist", (core, _, _) => core.Modlists.Preview(ModlistFile.Read(path)));
+        if (outcome.Succeeded && outcome.Value is { } preview)
+        {
+            ShowPreview(preview);
         }
     }
 
@@ -150,12 +248,11 @@ public sealed partial class ModlistsViewModel(AppServices services) : PageViewMo
             return;
         }
 
-        var outcome = await Services.Jobs.Run("Read modlist", (core, _, _) => core.Modlists.Preview(ModlistFile.Read(path)));
-        if (!outcome.Succeeded || outcome.Value is not { } preview)
-        {
-            return;
-        }
+        await OpenPathAsync(path);
+    }
 
+    private void ShowPreview(ImportPreview preview)
+    {
         Preview = preview;
         _foreign = null;
         PreviewRows.Clear();
@@ -312,11 +409,14 @@ public sealed partial class ModlistsViewModel(AppServices services) : PageViewMo
         var game = SelectedGame!;
         var profile = SelectedProfile!;
         var outcome = await Services.Jobs.Run("Compare", (core, _, _) => core.Modlists.CompareWithProfile(ModlistFile.Read(path), game.GameId, profile));
-        if (outcome.Value is not { } diff)
+        if (outcome.Value is { } diff)
         {
-            return;
+            ShowDiff(diff, profile);
         }
+    }
 
+    private void ShowDiff(ModlistDiff diff, string profile)
+    {
         Differences.Clear();
         foreach (var d in diff.Changes)
         {
@@ -326,7 +426,7 @@ public sealed partial class ModlistsViewModel(AppServices services) : PageViewMo
                 ModChange.Removed => "Only in the modlist",
                 ModChange.VersionChanged => $"Modlist has {d.OldVersion}, you have {d.NewVersion}",
                 _ => $"{(d.OldEnabled == true ? "Enabled" : "Disabled")} in the modlist, {(d.NewEnabled == true ? "enabled" : "disabled")} for you",
-            }));
+            }) { Kind = d.Change.ToString() });
         }
 
         CompareSummary = diff.Identical ? $"\"{profile}\" matches the modlist exactly." :
