@@ -165,6 +165,50 @@ public sealed class MinecraftSetupTests : IAsyncDisposable
         Assert.Equal("fabric", core.SettingsOf("speedy-pack")["loader"]);
     }
 
+    /// <summary>
+    /// Deleting a modlist: with its folder (and its launcher profile), or keeping the folder with ModIt's files taken out.
+    /// A folder ModIt didn't create is never deleted.
+    /// </summary>
+    [Fact]
+    public void Modlists_CanBeDeleted_WithOrWithoutTheirFolder()
+    {
+        var (core, type) = Start();
+        var settings = new Dictionary<string, string> { ["loader"] = "fabric", ["gameVersion"] = "1.21.1" };
+        core.CreateManagedGame(type, "Gone", "gone", settings);
+        core.SetUpManagedGame("gone");
+        core.CreateManagedGame(type, "Kept", "kept", settings);
+        core.SetUpManagedGame("kept");
+        core.CreateProfile("kept", "Main");
+        var jar = Path.Combine(_root, "sodium-fabric-0.6.0.jar");
+        File.WriteAllBytes(jar, FakeModrinth.Jar("fabric", "sodium", "0.6.0"));
+        core.InstallMod("kept", jar);
+        core.AddModToProfile("kept", "Main", "sodium");
+        core.Deploy("kept", "Main");
+        var instances = Path.Combine(Home, "games", "Minecraft", "Instances");
+        File.WriteAllText(Path.Combine(instances, "Kept", "options.txt"), "the player's own file");
+        Assert.True(File.Exists(Path.Combine(instances, "Kept", "mods", "sodium-fabric-0.6.0.jar")));
+
+        core.RemoveGame("gone", deleteFolder: true);
+        Assert.False(Directory.Exists(Path.Combine(instances, "Gone")));
+        Assert.Null(core.Library.FindGame("gone"));
+        var profiles = JsonNode.Parse(File.ReadAllText(Path.Combine(Install, "launcher_profiles.json")))!["profiles"]!.AsObject();
+        Assert.False(profiles.ContainsKey(ModItApp.ManagedInstanceId("gone")));
+        Assert.True(profiles.ContainsKey(ModItApp.ManagedInstanceId("kept")));
+        Assert.True(File.Exists(Path.Combine(Install, "minecraft.exe"))); // shared by the other modlists
+
+        core.RemoveGame("kept", deleteFolder: false);
+        Assert.Null(core.Library.FindGame("kept"));
+        Assert.False(File.Exists(Path.Combine(instances, "Kept", "mods", "sodium-fabric-0.6.0.jar"))); // ModIt's files taken out
+        Assert.Equal("the player's own file", File.ReadAllText(Path.Combine(instances, "Kept", "options.txt")));
+
+        var own = Path.Combine(_root, "my-own-instance");
+        Directory.CreateDirectory(own);
+        core.AddGame(type, "Mine", own, "mine", settings);
+        Assert.Contains("wasn't created by ModIt", Assert.Throws<ModItException>(() => core.RemoveGame("mine", deleteFolder: true)).Message, StringComparison.Ordinal);
+        Assert.True(Directory.Exists(own));
+        Assert.NotNull(core.Library.FindGame("mine"));
+    }
+
     /// <summary>The host refuses plans that leave its folders, use other sites, skip verification or run unverified programs.</summary>
     [Fact]
     public void HostRefusesUnsafeSetupPlans()

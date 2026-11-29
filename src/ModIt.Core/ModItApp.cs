@@ -216,6 +216,68 @@ public sealed class ModItApp
         return outcome;
     }
 
+    /// <summary>
+    /// Removes a game (or one setup of a grouped game) from ModIt.
+    /// <list type="bullet">
+    /// <item><paramref name="deleteFolder"/>: deletes its folder too, everything in it (worlds, configs). Only allowed for
+    /// installations ModIt created in its own folder; a folder the user chose is never deleted.</item>
+    /// <item>Otherwise: everything ModIt deployed there is removed and originals are put back first, then the folder
+    /// is left as it is.</item>
+    /// </list>
+    /// Its profiles and mods go too; mod archives other games use stay. Launcher entries its setup created are removed.
+    /// </summary>
+    public void RemoveGame(string gameId, bool deleteFolder, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var game = ResolveGame(gameId);
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        var installations = Library.ListInstallations(game.Id);
+        foreach (var installation in installations)
+        {
+            EnsureNoInterrupted(installation);
+        }
+
+        if (deleteFolder)
+        {
+            var type = Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType);
+            var instances = type?.ManagedFolder is null ? null : Path.GetFullPath(Path.Combine(ManagedRoot(type), "Instances")) + Path.DirectorySeparatorChar;
+            foreach (var installation in installations)
+            {
+                var folder = Path.GetFullPath(installation.RootPath);
+                if (!definition.Managed || instances is null || !folder.StartsWith(instances, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new ModItException($"{game.DisplayName}'s folder wasn't created by ModIt, so ModIt won't delete it. Remove it from ModIt and keep the folder instead.");
+                }
+            }
+
+            foreach (var installation in installations.Where(i => Directory.Exists(i.RootPath)))
+            {
+                progress?.Report(new JobProgress("remove", 0, 0, Path.GetFileName(installation.RootPath)));
+                try
+                {
+                    Directory.Delete(installation.RootPath, recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    throw new ModItException($"Couldn't delete {installation.RootPath}: {ex.Message} Close the game (and anything else using the folder), then try again.");
+                }
+            }
+        }
+        else if (installations.Any(i => Library.FindDeployment(i.Id) is not null))
+        {
+            Purge(gameId, progress, cancellationToken); // leave the folder as it was before ModIt
+        }
+
+        foreach (var edit in definition.Launch?.OnRemove ?? [])
+        {
+            JsonFileEdit.Remove(edit.File, edit.Pointer);
+        }
+
+        foreach (var staging in Library.DeleteGame(game.Id))
+        {
+            Content.DiscardStaging(staging);
+        }
+    }
+
     /// <summary>A stable id for a managed installation (letters, digits, '-'), e.g. for a launcher profile key.</summary>
     public static string ManagedInstanceId(string gameId)
     {

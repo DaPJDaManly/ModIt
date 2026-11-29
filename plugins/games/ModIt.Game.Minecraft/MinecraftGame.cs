@@ -99,15 +99,20 @@ public sealed partial class MinecraftGame : GamePlugin
         //    When it holds nothing but separate mods and packs, say so: installed from a file, each becomes its own mod.
         var stripped = StripWrapper(files);
         var split = CollectionParts(files, stripped);
+
+        // Rules name paths as they are in the archive (ModIt's own top-folder stripping is off): a wrapper folder is
+        // written into each rule, while a single "mods/" folder stays what it is.
+        var wrapper = stripped.Count > 0 && !ReferenceEquals(stripped, files) ? files[0][..files[0].IndexOf('/')] : null;
+        string From(string dir) => wrapper is null ? dir : dir.Length == 0 ? wrapper : $"{wrapper}/{dir}";
         if (stripped.Count > 0 && stripped.All(f => !f.Contains('/') && f.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)))
         {
-            return new PlanInstallResult { Rules = [new MappingRuleDto("", "instance", "mods")], Notes = [$"{stripped.Count} mod jar(s) from one archive."], Split = split };
+            return new PlanInstallResult { Rules = [new MappingRuleDto(From(""), "instance", "mods")], StripSingleTopFolder = false, Notes = [$"{stripped.Count} mod jar(s) from one archive."], Split = split };
         }
 
         var folders = InstanceFolders.Where(d => stripped.Any(f => f.StartsWith(d + "/", StringComparison.OrdinalIgnoreCase))).ToList();
         if (folders.Count > 0)
         {
-            return new PlanInstallResult { Rules = folders.Select(d => new MappingRuleDto(d, "instance", d)).ToList(), Split = split };
+            return new PlanInstallResult { Rules = folders.Select(d => new MappingRuleDto(From(d), "instance", d)).ToList(), StripSingleTopFolder = false, Split = split };
         }
 
         throw new RpcErrorException(RpcErrorCodes.ApplicationError,

@@ -230,6 +230,13 @@ public sealed class RenderingTests : IDisposable
         ws.BackCommand.Execute(null);
         Assert.IsType<GameGroupViewModel>(shell.CurrentPage);
 
+        // Clicking the already-selected sidebar item goes back to that section's main page.
+        var gamesItem = shell.NavItems.Single(n => n.Key == "games");
+        shell.SidebarClicked(gamesItem);
+        Assert.Same(games, shell.CurrentPage);
+        shell.SidebarClicked(gamesItem); // already there: stays
+        Assert.Same(games, shell.CurrentPage);
+
         shell.SelectedNav = shell.NavItems.Single(n => n.Key == "modlists");
         var modlists = (ModlistsViewModel)shell.CurrentPage!;
         Ui.Wait(modlists.LoadAsync());

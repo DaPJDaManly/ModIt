@@ -78,6 +78,16 @@ public sealed class GameSetupRunner
 
                 Validate(b, scope, allowRun: false);
             }
+
+            foreach (var r in launch.OnRemove)
+            {
+                if (r.Kind != "setJson" || r.Target is null || r.Pointer is not { Count: > 0 and <= 16 })
+                {
+                    throw Invalid("only setJson key paths may be removed when an installation is removed");
+                }
+
+                Resolve(r.Target);
+            }
         }
 
         // Everything checked: do the work, in order. Consecutive downloads run a few at a time.
@@ -129,6 +139,7 @@ public sealed class GameSetupRunner
                 WorkingDirectory = _install,
                 Before = l.Before.Select(b => new JsonEdit(Resolve(b.Target!), b.Pointer!.ToList(),
                     (JsonFileEdit.Replace(b.Value, s => Placeholders(s, keepNow: true))?.ToJsonString() ?? "null"))).ToList(),
+                OnRemove = l.OnRemove.Select(r => new JsonEdit(Resolve(r.Target!), r.Pointer!.ToList(), "null")).ToList(),
             };
         }
 

@@ -19,6 +19,9 @@ public sealed record LaunchCommand
     public string? WorkingDirectory { get; init; }
 
     public List<JsonEdit> Before { get; init; } = [];
+
+    /// <summary>Key paths to delete from JSON files when the installation is removed (ValueJson is unused).</summary>
+    public List<JsonEdit> OnRemove { get; init; } = [];
 }
 
 /// <summary>Sets one property, found by its path of keys, in a JSON file.</summary>
@@ -79,6 +82,40 @@ public static class JsonFileEdit
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         var temp = file + ".modit-tmp";
         File.WriteAllText(temp, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(temp, file, overwrite: true);
+    }
+
+    /// <summary>Deletes the property at <paramref name="pointer"/> if the file and path exist. Other content is kept.</summary>
+    public static void Remove(string file, IReadOnlyList<string> pointer)
+    {
+        if (pointer.Count == 0 || !File.Exists(file) || new FileInfo(file).Length > MaxFileBytes)
+        {
+            return;
+        }
+
+        JsonObject? root;
+        try
+        {
+            root = JsonNode.Parse(File.ReadAllText(file), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            return; // not ours to repair
+        }
+
+        var node = root;
+        foreach (var key in pointer.Take(pointer.Count - 1))
+        {
+            node = node?[key] as JsonObject;
+        }
+
+        if (node is null || !node.Remove(pointer[^1]))
+        {
+            return;
+        }
+
+        var temp = file + ".modit-tmp";
+        File.WriteAllText(temp, root!.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         File.Move(temp, file, overwrite: true);
     }
 

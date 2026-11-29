@@ -640,6 +640,32 @@ public sealed class LibraryRepository(SqliteDatabase db)
     }
 
     /// <summary>
+    /// Removes a game and everything ModIt recorded for it: installations, profiles, deployment records, its mods and
+    /// their staged copies' records. Shared archives stay (other games may use them). Returns the staging uids whose
+    /// folders the caller should delete.
+    /// </summary>
+    public List<string> DeleteGame(long gameId)
+    {
+        using var c = Database.Open();
+        using var tx = c.BeginTransaction();
+        var stagings = c.Query(
+            "SELECT s.uid FROM stagings s JOIN mod_versions v ON v.id = s.mod_version_id JOIN mods m ON m.id = v.mod_id WHERE m.game_id = $g;",
+            r => r.GetString(0), tx, ("$g", gameId));
+        const string installations = "(SELECT id FROM game_installations WHERE game_id = $g)";
+        c.Execute($"DELETE FROM deployments WHERE installation_id IN {installations};", tx, ("$g", gameId));
+        c.Execute($"DELETE FROM baseline_files WHERE installation_id IN {installations};", tx, ("$g", gameId));
+        c.Execute($"DELETE FROM profiles WHERE installation_id IN {installations};", tx, ("$g", gameId));
+        c.Execute(
+            "DELETE FROM stagings WHERE mod_version_id IN (SELECT v.id FROM mod_versions v JOIN mods m ON m.id = v.mod_id WHERE m.game_id = $g);",
+            tx, ("$g", gameId));
+        c.Execute("DELETE FROM mods WHERE game_id = $g;", tx, ("$g", gameId));
+        c.Execute("DELETE FROM game_installations WHERE game_id = $g;", tx, ("$g", gameId));
+        c.Execute("DELETE FROM games WHERE id = $g;", tx, ("$g", gameId));
+        tx.Commit();
+        return stagings;
+    }
+
+    /// <summary>
     /// Removes a modlist and all its revisions from the library, and unlinks profiles made from it. The profiles, their
     /// mods and any .mwlist files on disk are not touched. Returns whether the modlist existed.
     /// </summary>

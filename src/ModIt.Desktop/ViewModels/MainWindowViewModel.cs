@@ -164,6 +164,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, INavigator
         Show(page);
     }
 
+    /// <summary>
+    /// A sidebar item was clicked. Always lands on that section's main page, also when it was already selected but a
+    /// page inside it (a game, a game's setups) is showing.
+    /// </summary>
+    public void SidebarClicked(NavItem item)
+    {
+        if (SelectedNav == item && (!_pages.TryGetValue(item.Key, out var root) || !ReferenceEquals(CurrentPage, root)))
+        {
+            Navigate(item.Key);
+        }
+    }
+
     private void Show(PageViewModel page)
     {
         CurrentPage = page;

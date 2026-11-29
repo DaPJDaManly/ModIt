@@ -200,6 +200,9 @@ public sealed record LaunchDto
     public IReadOnlyList<SetupArgDto> Args { get; init; } = [];
 
     public IReadOnlyList<SetupStepDto> Before { get; init; } = [];
+
+    /// <summary>When the installation is removed: setJson steps whose key path is deleted (Value is ignored), e.g. its launcher profile.</summary>
+    public IReadOnlyList<SetupStepDto> OnRemove { get; init; } = [];
 }
 
 /// <summary>

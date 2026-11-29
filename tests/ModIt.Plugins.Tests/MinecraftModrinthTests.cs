@@ -173,6 +173,14 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         File.WriteAllBytes(bundle, FakeThunderstore.Zip(("mods/sodium-fabric-0.6.0.jar", sodium), ("config/sodium-options.json", "{}"u8.ToArray())));
         Assert.Single(core.InstallMods("mc", bundle).Installed);
 
+        // A zip holding only a mods/ folder: its jars land in mods/ (not mods/mods/, not skipped).
+        var modsOnly = Path.Combine(_root, "Only mods.zip");
+        File.WriteAllBytes(modsOnly, FakeThunderstore.Zip(("mods/sodium-fabric-0.6.0.jar", sodium), ("mods/lithium-fabric-0.14.0.jar", lithium)));
+        var bundled = core.InstallMod("mc", modsOnly);
+        Assert.Empty(bundled.UnmappedFiles);
+        Assert.Equal(["mods/lithium-fabric-0.14.0.jar", "mods/sodium-fabric-0.6.0.jar"],
+            core.Library.GetStagingFiles(bundled.Staging.Id).Select(f => f.RelPath).Order(StringComparer.Ordinal));
+
         // Code that installs one archive as one mod (e.g. modlist imports) is unchanged.
         Assert.Equal("My mods", core.InstallMod("mc", collection).Mod.Name);
     }

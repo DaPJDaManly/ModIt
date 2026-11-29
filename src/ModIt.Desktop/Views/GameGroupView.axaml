@@ -56,7 +56,13 @@
           <DataTemplate x:DataType="vm:GameSummary">
             <Button Classes="tile" Margin="0,0,16,16" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                     Command="{Binding $parent[UserControl].((vm:GameGroupViewModel)DataContext).OpenInstanceCommand}" CommandParameter="{Binding}"
-                    AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}">
+                    AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}" ToolTip.Tip="Right-click for more">
+              <Button.ContextFlyout>
+                <MenuFlyout>
+                  <MenuItem Header="Open" Command="{Binding $parent[UserControl].((vm:GameGroupViewModel)DataContext).OpenInstanceCommand}" CommandParameter="{Binding}" />
+                  <MenuItem Header="Delete…" Command="{Binding $parent[UserControl].((vm:GameGroupViewModel)DataContext).DeleteInstanceCommand}" CommandParameter="{Binding}" />
+                </MenuFlyout>
+              </Button.ContextFlyout>
               <v:GameTile />
             </Button>
           </DataTemplate>

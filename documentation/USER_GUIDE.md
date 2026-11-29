@@ -33,6 +33,8 @@ Like the CurseForge app, ModIt keeps a **Minecraft** folder in its data folder (
 
 **Play** opens the official launcher with your instance selected. The first time, the launcher asks you to sign in with your Microsoft account and downloads the game; ModIt never sees your account. Your normal `.minecraft` folder isn't touched.
 
+To **delete** a modlist, right-click its tile and choose **Delete…**, or use **⋯ → Delete this modlist…** on its page. You can delete its folder too (worlds and configs included, which can't be undone), or remove it from ModIt and keep the folder, with ModIt's files taken out. Its entry in the launcher is removed as well.
+
 If something fails part-way (for example the internet drops), the instance is still listed: open it and choose **Set up now** (or **⋯ → Repair**). Files that were already downloaded and verified aren't downloaded again. Changing the loader or version under **Game settings** offers to set the instance up again.
 | Custom folder | Any folder | Archive contents are copied as they are. Don't point it at a real game unless you know the layout |
 

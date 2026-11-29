@@ -600,6 +600,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         IsManaged = GameDefinition.FromJson(data.game.DefinitionJson).Managed;
         RefreshSettings();
         OnPropertyChanged(nameof(BackText));
+        OnPropertyChanged(nameof(RemoveText));
 
         // Sections contributed by available mod sources.
         var available = Services.Core.GameKey(_gameId) is { } key
@@ -945,6 +946,26 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     private string? GroupKey => GameType() is { ManagedFolder: not null } t ? t.Key : null;
 
     public string BackText => GroupKey is not null ? GameType()!.DisplayName : "My Games";
+
+    /// <summary>Removes this game or setup (asking how), then goes back.</summary>
+    [RelayCommand]
+    private async Task Remove()
+    {
+        var back = GroupKey;
+        if (await GameAdding.RemoveAsync(Services, _gameId))
+        {
+            if (back is not null)
+            {
+                Services.Navigator.OpenGameGroup(back);
+            }
+            else
+            {
+                Services.Navigator.GoToGames();
+            }
+        }
+    }
+
+    public string RemoveText => IsManaged && GroupKey is not null && GameType() is { } t ? $"Delete this {t.InstanceTerm.ToLowerInvariant()}…" : "Remove from ModIt…";
 
     [RelayCommand]
     private void Back()

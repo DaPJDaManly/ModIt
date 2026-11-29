@@ -52,6 +52,8 @@
                   <MenuItem Header="Repair (set up again)" Command="{Binding RepairCommand}" IsVisible="{Binding IsManaged}" ToolTip.Tip="Download anything missing and fix the launcher profile" />
                   <MenuItem Header="-" />
                   <MenuItem Header="Open game folder" Command="{Binding OpenFolderCommand}" />
+                  <MenuItem Header="-" />
+                  <MenuItem Header="{Binding RemoveText}" Command="{Binding RemoveCommand}" />
                 </MenuFlyout>
               </Button.Flyout>
             </Button>

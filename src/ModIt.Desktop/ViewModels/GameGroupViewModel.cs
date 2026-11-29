@@ -73,6 +73,15 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
     private void Back() => Services.Navigator.GoToGames();
 
     [RelayCommand]
+    private async Task DeleteInstance(GameSummary game)
+    {
+        if (await GameAdding.RemoveAsync(Services, game.GameId))
+        {
+            await LoadAsync();
+        }
+    }
+
+    [RelayCommand]
     private async Task Create()
     {
         if (Type is { } type && await GameAdding.CreateManagedAsync(Services, type))
@@ -103,6 +112,53 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
 /// <summary>The ways to add a game or a setup of one, shared by My Games and a game's own page.</summary>
 internal static class GameAdding
 {
+    /// <summary>
+    /// Asks how to remove a game or setup, then removes it. One ModIt created can go with its folder (worlds and
+    /// configs too) or leave the folder; any other game always keeps its folder, with ModIt's files taken out first.
+    /// Returns whether it was removed.
+    /// </summary>
+    public static async Task<bool> RemoveAsync(AppServices services, string gameId)
+    {
+        var game = services.Core.ResolveGame(gameId);
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        var term = services.Core.Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType) is { ManagedFolder: not null } type
+            ? type.InstanceTerm.ToLowerInvariant()
+            : "game";
+        bool deleteFolder;
+        if (definition.Managed)
+        {
+            var choice = await services.Dialogs.ChooseAsync($"Delete \"{game.DisplayName}\"?",
+                $"This removes the {term}, its profiles and its mods from ModIt. You can also delete its folder, including its worlds, configs and screenshots. That can't be undone.",
+                [$"Delete the {term} and its folder", "Remove from ModIt, keep the folder"]);
+            if (choice is null)
+            {
+                return false;
+            }
+
+            deleteFolder = choice == 0;
+        }
+        else
+        {
+            if (!await services.Dialogs.ConfirmAsync($"Remove \"{game.DisplayName}\" from ModIt?",
+                    "Everything ModIt put in its folder is removed and the original files are put back first. The folder itself and anything else in it stay. Its profiles and mods are removed from ModIt.",
+                    "Remove", destructive: true))
+            {
+                return false;
+            }
+
+            deleteFolder = false;
+        }
+
+        var outcome = await services.Jobs.Run($"Remove {game.DisplayName}", (core, progress, ct) => core.RemoveGame(gameId, deleteFolder, progress, ct));
+        if (outcome.Succeeded)
+        {
+            services.Notifications.Show(NotificationLevel.Success, $"{game.DisplayName} removed",
+                deleteFolder ? "It and its folder were deleted." : "It was removed from ModIt; its folder is still there.");
+        }
+
+        return outcome.Succeeded;
+    }
+
     /// <summary>
     /// A new installation in ModIt's own folder for the game type (&lt;folder&gt;\Instances\&lt;name&gt;): asks for the
     /// settings and a name, then sets it up (launcher, runtime, loader) as a background job.

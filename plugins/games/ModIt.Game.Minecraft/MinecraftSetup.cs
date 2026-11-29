@@ -137,6 +137,7 @@ public sealed partial class MinecraftGame
                 Args = [new SetupArgDto(Text: "--workDir"), new SetupArgDto(Text: "${install}")],
                 // Mark this instance's profile as the most recent, so the launcher opens with it selected.
                 Before = [new SetupStepDto { Kind = "setJson", Target = Install("launcher_profiles.json"), Pointer = ["profiles", request.InstanceId, "lastUsed"], Value = JsonValue.Create("${now}") }],
+                OnRemove = [new SetupStepDto { Kind = "setJson", Target = Install("launcher_profiles.json"), Pointer = ["profiles", request.InstanceId] }],
             },
             Notes = notes,
         };
