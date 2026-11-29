@@ -17,3 +17,8 @@ TestResults/
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Plugin signing keys and built packages (never commit private keys)
+*.mitplugin
+*key*.json
+!**/package.json
