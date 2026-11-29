@@ -94,7 +94,12 @@ public sealed class FakeModrinth : HttpMessageHandler
         else if (path == "/v2/projects")
         {
             var ids = JsonSerializer.Deserialize<List<string>>(q["ids"]!)!;
-            body = Projects.Where(p => ids.Contains(p.Id) || ids.Contains(p.Slug)).Select(p => new { id = p.Id, slug = p.Slug, title = p.Title }).ToList();
+            body = Projects.Where(p => ids.Contains(p.Id) || ids.Contains(p.Slug)).Select(p => new
+            {
+                id = p.Id, slug = p.Slug, title = p.Title, project_type = "mod",
+                loaders = Versions.Where(v => v.ProjectId == p.Id).SelectMany(v => v.Loaders).Distinct(),
+                game_versions = Versions.Where(v => v.ProjectId == p.Id).SelectMany(v => v.GameVersions).Distinct(),
+            }).ToList();
         }
 
         return Task.FromResult(body is null

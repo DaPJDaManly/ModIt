@@ -392,6 +392,22 @@ public sealed class ParserFuzzTests : IDisposable
         typeof(JsonException), typeof(RpcErrorException));
 
     [Fact]
+    public void CurseForgeManifests() => Fuzz(nameof(CurseForgeManifests),
+        [Utf8("""
+            {"minecraft":{"version":"1.20.1","modLoaders":[{"id":"forge-47.2.0","primary":true}]},
+             "manifestType":"minecraftModpack","manifestVersion":1,"name":"Pack","version":"1","author":"a",
+             "files":[{"projectID":238222,"fileID":4712868,"required":true}],"overrides":"overrides"}
+            """)],
+        input => CurseForgePack.ParseManifest(Encoding.UTF8.GetString(input)),
+        typeof(RpcErrorException));
+
+    [Fact]
+    public void CurseForgeModLists() => Fuzz(nameof(CurseForgeModLists),
+        [Utf8("<ul>\n<li><a href=\"https://www.curseforge.com/minecraft/mc-mods/jei\">Just Enough Items (JEI) (by mezz)</a></li>\n" +
+              "<li><a href=\"https://www.curseforge.com/minecraft/texture-packs/faithful\">Faithful (by x)</a></li>\n</ul>")],
+        input => CurseForgePack.ParseModList(Encoding.UTF8.GetString(input)));
+
+    [Fact]
     public void R2modmanProfiles() => Fuzz(nameof(R2modmanProfiles),
         [Utf8("- manifestVersion: 1\n  name: BepInEx-BepInExPack\n  enabled: true\n  versionNumber:\n    major: 5\n    minor: 4\n    patch: 2305\n"),
          Utf8("profileName: Friday\nmods:\n  - name: Zehs-REPOLib\n    version:\n      major: 4\n      minor: 3\n      patch: 0\n    enabled: true\n")],

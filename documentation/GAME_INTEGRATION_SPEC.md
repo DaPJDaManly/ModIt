@@ -183,7 +183,7 @@ Declared in the manifest (`contributes.ui`). The plugin answers `ui/*` data requ
 - **Not done yet:**
   - **Loader and Java:** loader installation, Java management, and launcher profile integration. The user points an official-launcher installation's game directory at the instance folder. Writing `launcher_profiles.json` would change a file the launcher owns, so it waits for the owner's decision.
   - **Diagnostics:** dependency and version checks.
-  - **Export and import:** server packs, `.mrpack` export and CurseForge zips.
+  - **Export and import:** server packs and `.mrpack` export. CurseForge zips import by finding the same mods on Modrinth (no exact CurseForge versions, no overrides yet).
 
 ## 6. Adding a new game: checklist
 

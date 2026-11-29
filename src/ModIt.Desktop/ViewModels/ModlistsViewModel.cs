@@ -367,7 +367,7 @@ public sealed partial class ModlistsViewModel(AppServices services) : PageViewMo
         ForeignRows.Clear();
         foreach (var m in profile.Mods)
         {
-            ForeignRows.Add($"{m.PackageId} {m.Version}{(m.Enabled ? "" : " (disabled)")}");
+            ForeignRows.Add($"{m.PackageId}{(m.Version is "" ? " (newest compatible)" : " " + m.Version)}{(m.Enabled ? "" : " (disabled)")}");
         }
 
         ImportProfileName = UniqueProfileName(game.GameId, profile.Name ?? "Imported");

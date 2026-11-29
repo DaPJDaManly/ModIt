@@ -180,6 +180,62 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         Assert.True(File.Exists(Path.Combine(instance, "mods", "sodium-fabric-0.6.0.jar")));
     }
 
+    /// <summary>
+    /// A CurseForge app export: mods are found on Modrinth by slug (confirmed by title) or exact title, only when built
+    /// for the pack's loader and version; the rest are named in notes. CurseForge is never contacted.
+    /// </summary>
+    [Fact]
+    public void CurseForgeExport_IsMatchedOnModrinth_AndImported()
+    {
+        _web.Projects.Add(new("NEOONLY1", "neo-only", "Neo Only", "someone"));
+        _web.Versions.Add(new("NEOONLV1", "NEOONLY1", "1.0", ["neoforge"], ["1.21.1"], "neo-only-1.0.jar", FakeModrinth.Jar("neoforge", "neo_only", "1.0"), []));
+        _web.Projects.Add(new("IMPOSTR1", "jei", "Totally Different Mod", "someone")); // same slug as a CurseForge mod, different mod
+        _web.Versions.Add(new("IMPOSTV1", "IMPOSTR1", "1.0", ["fabric"], ["1.21.1"], "impostor.jar", FakeModrinth.Jar("fabric", "impostor", "1.0"), []));
+        var (core, _, instance) = Start();
+
+        var manifest = """
+            {"minecraft":{"version":"1.21.1","modLoaders":[{"id":"fabric-0.16.9","primary":true}]},
+             "manifestType":"minecraftModpack","manifestVersion":1,"name":"Friday Pack","version":"2.0","author":"pat",
+             "files":[{"projectID":1,"fileID":11,"required":true},{"projectID":2,"fileID":22,"required":true},
+                      {"projectID":3,"fileID":33,"required":true},{"projectID":4,"fileID":44,"required":true},
+                      {"projectID":5,"fileID":55,"required":true},{"projectID":6,"fileID":66,"required":true}],
+             "overrides":"overrides"}
+            """;
+        var modlist = """
+            <ul>
+            <li><a href="https://www.curseforge.com/minecraft/mc-mods/sodium">Sodium (by jellysquid3)</a></li>
+            <li><a href="https://www.curseforge.com/minecraft/mc-mods/lithium-cf">Lithium (by CaffeineMC)</a></li>
+            <li><a href="https://www.curseforge.com/minecraft/mc-mods/jei">Just Enough Items (JEI) (by mezz)</a></li>
+            <li><a href="https://www.curseforge.com/minecraft/mc-mods/neo-only">Neo Only (by someone)</a></li>
+            <li><a href="https://www.curseforge.com/minecraft/texture-packs/faithful-32x">Faithful 32x (by xMrVizzy)</a></li>
+            </ul>
+            """;
+        var zip = Path.Combine(_root, "Friday Pack-2.0.zip");
+        File.WriteAllBytes(zip, FakeThunderstore.Zip(("manifest.json", manifest), ("modlist.html", modlist), ("overrides/config/sodium-options.json", "{}")));
+
+        var importer = Assert.Single(core.Modlists.ForeignImporters("mc"));
+        Assert.Contains("*.zip", importer.ProfileImportPatterns);
+        var profile = core.Modlists.ReadForeignProfile("mc", Source, zip);
+        Assert.Equal("Friday Pack", profile.Name);
+        Assert.Equal("CurseForge modpack (.zip)", profile.Format);
+        Assert.Equal(["sodium", "lithium"], profile.Mods.Select(m => m.PackageId)); // jei's Modrinth namesake is a different mod
+        Assert.All(profile.Mods, m => Assert.Equal("", m.Version));
+        Assert.Contains(profile.Notes, n => n.Contains("found 2 of 4", StringComparison.Ordinal));
+        Assert.Contains(profile.Notes, n => n.StartsWith("Not found on Modrinth", StringComparison.Ordinal) && n.Contains("Just Enough Items (JEI)", StringComparison.Ordinal));
+        Assert.Contains(profile.Notes, n => n.StartsWith("On Modrinth, but not for fabric 1.21.1", StringComparison.Ordinal) && n.Contains("Neo Only", StringComparison.Ordinal));
+        Assert.Contains(profile.Notes, n => n.Contains("Faithful 32x", StringComparison.Ordinal));
+        Assert.Contains(profile.Notes, n => n.Contains("6 files but modlist.html names only 5", StringComparison.Ordinal));
+        Assert.Contains(profile.Notes, n => n.Contains("overrides", StringComparison.Ordinal));
+        Assert.DoesNotContain(_web.Requests, r => r.Contains("curseforge", StringComparison.OrdinalIgnoreCase));
+
+        var result = core.Modlists.ImportForeignProfile("mc", Source, profile, "Friday");
+        Assert.True(result.Complete, string.Join("; ", result.Items.Select(i => $"{i.Key} {i.Outcome} {i.Detail}")));
+        var mods = core.Library.ListProfileMods(core.ResolveProfile("mc", "Friday").Id).Select(m => m.ModName).Order().ToList();
+        Assert.Equal(["fabric-api", "lithium", "sodium"], mods);
+        core.Deploy("mc", "Friday");
+        Assert.True(File.Exists(Path.Combine(instance, "mods", "lithium-fabric-0.14.0.jar")));
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (_manager is not null)

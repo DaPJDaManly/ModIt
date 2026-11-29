@@ -2,10 +2,10 @@
   "id": "modit.source.modrinth",
   "kind": "source",
   "name": "Modrinth",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": { "id": "modit", "name": "ModIt" },
   "license": "MPL-2.0",
-  "description": "Browse and install Minecraft mods from Modrinth (modrinth.com) using its public API, filtered to your instance's mod loader and Minecraft version. Files are downloaded from Modrinth's CDN and checked against the SHA-512 Modrinth publishes. Also imports Modrinth modpacks (.mrpack).",
+  "description": "Browse and install Minecraft mods from Modrinth (modrinth.com) using its public API, filtered to your instance's mod loader and Minecraft version. Files are downloaded from Modrinth's CDN and checked against the SHA-512 Modrinth publishes. Also imports Modrinth modpacks (.mrpack) and CurseForge modpack exports (.zip), finding the CurseForge pack's mods on Modrinth; CurseForge itself is never contacted.",
   "api": { "version": "^1.0" },
   "entry": { "runtime": "dotnet", "path": "ModIt.Source.Modrinth.dll" },
   "permissions": [
@@ -16,7 +16,7 @@
     },
     {
       "name": "fs.archive.read",
-      "reason": "Read a Modrinth modpack (.mrpack) you choose to import"
+      "reason": "Read a modpack (.mrpack or CurseForge .zip) you choose to import"
     }
   ],
   "platforms": [ "windows-x64" ]

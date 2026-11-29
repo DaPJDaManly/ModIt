@@ -30,6 +30,7 @@ Open **My Games → Add game** and pick the kind of game:
 - **Imports:**
   - r2modman / Thunderstore Mod Manager profiles (`mods.yml`, `.r2z`) for R.E.P.O.
   - Modrinth modpacks (`.mrpack`) for Minecraft. Files hosted outside Modrinth, server-only files and the pack's config overrides aren't imported; ModIt lists them.
+  - CurseForge modpack exports (the `.zip` from the CurseForge app's **Export profile**) for Minecraft. ModIt doesn't download from CurseForge, so it finds the same mods on Modrinth and installs their newest builds for the pack's loader and Minecraft version (which may not be the exact versions the pack used). Mods it can't find there, resource packs, shaders and config overrides are listed so you can add them yourself.
 
 ## 3. Profiles and deploying
 

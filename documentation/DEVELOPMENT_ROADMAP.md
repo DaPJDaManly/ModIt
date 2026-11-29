@@ -247,12 +247,12 @@ See the detailed proposal at the end of this document.
   - **Core: download integrity.** The host verifies a download against the source's published SHA-512, when there is one.
   - **Core: import notes.** Foreign profiles carry notes about what wasn't imported.
   - **`modit.game.minecraft`:** instance folders; Fabric/Quilt/NeoForge/Forge jar metadata; loader-mismatch notes; resource and shader packs; data packs refused with an explanation; bundles.
-  - **`modit.source.modrinth`:** filtered search with compatible version numbers; resolve with required dependencies (by slug); downloads from the CDN with SHA-512 checks; `.mrpack` import.
+  - **`modit.source.modrinth`:** filtered search with compatible version numbers; resolve with required dependencies (by slug); downloads from the CDN with SHA-512 checks; `.mrpack` import, and CurseForge app exports (`.zip` with `manifest.json` + `modlist.html`): each mod is found on Modrinth by its CurseForge slug (confirmed by title) or exact title, only if it has builds for the pack's loader and version, at the newest compatible version. CurseForge is never contacted; unmatched mods, resource packs and overrides are listed in import notes.
   - **Desktop:** settings prompts when adding a game, and a **Game settings** card with **Change…** on the Overview. Search uses the game's settings.
   - **Tests:** 5 end-to-end tests through the real sandboxed plugins against a fake Modrinth (filtering, dependencies, whole-jar hardlink deploy, purge, Quilt→Fabric builds, missing-version message, SHA-512 mismatch rejection, local jars, resource packs, data packs, `.mrpack` import). Also a desktop settings test and an opt-in read-only live Modrinth check, which passed against the real API.
 - **Not done yet (some need the owner's decision):**
   - **Loader installation and launch:** Fabric/Quilt/NeoForge/Forge installation, Java runtime management, and launching through the official launcher. These need writing to `.minecraft/versions` and `launcher_profiles.json` (files the launcher owns), so they need the owner's go-ahead. For now the user points a launcher installation at the instance folder.
-  - **Export, import and diagnostics:** `.mrpack` export, server packs, applying `.mrpack` overrides, CurseForge zips, and dependency/version diagnostics.
+  - **Export, import and diagnostics:** `.mrpack` export, server packs, applying modpack overrides, exact CurseForge file versions (would need the CurseForge API), and dependency/version diagnostics.
   - **CurseForge:** deferred by the owner. It needs an approved API key and a terms review (MOD_SOURCE_INTEGRATION_SPEC.md §5.4).
   - **Modrinth requirements before public release:** a public User-Agent with a project URL or contact, and honoring `X-Ratelimit-*` headers.
   - **Exit criterion:** the 50-mod launch criterion hasn't been demonstrated on a real launcher. No Minecraft instance on this PC was touched.

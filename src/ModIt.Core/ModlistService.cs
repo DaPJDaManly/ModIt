@@ -331,7 +331,7 @@ public sealed class ModlistService(ModItApp app)
             progress?.Report(new JobProgress("import", ++n, profile.Mods.Count, mod.PackageId));
             try
             {
-                var installed = app.InstallFromSource(gameId, sourcePluginId, mod.PackageId, mod.Version, profileName, null, cancellationToken);
+                var installed = app.InstallFromSource(gameId, sourcePluginId, mod.PackageId, mod.Version is "" ? null : mod.Version, profileName, null, cancellationToken); // "" = newest compatible
                 var top = installed.Steps.LastOrDefault(s => !s.Dependency) ?? installed.Steps[^1]; // the source may name it differently
                 if (!mod.Enabled)
                 {

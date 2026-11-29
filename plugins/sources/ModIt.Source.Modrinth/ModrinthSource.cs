@@ -23,7 +23,7 @@ public sealed partial class ModrinthSource : SourcePlugin
     public override Task<SourceDescribeResult> DescribeAsync(CancellationToken cancellationToken) =>
         Task.FromResult(new SourceDescribeResult("Modrinth", [new SourceGameDto(GameKey, null)], "https://modrinth.com/legal/terms")
         {
-            ProfileImport = new ProfileImportDto("Modrinth modpack (.mrpack)", ["*.mrpack"]),
+            ProfileImport = new ProfileImportDto("modpack (.mrpack or CurseForge .zip)", ["*.mrpack", "*.zip"]),
         });
 
     public override async Task<SourceSearchResult> SearchAsync(SourceSearchParams request, CancellationToken cancellationToken)
@@ -110,18 +110,167 @@ public sealed partial class ModrinthSource : SourcePlugin
         };
     }
 
-    /// <summary>Reads modrinth.index.json from an extracted .mrpack (Modrinth's modpack format, version 1).</summary>
+    /// <summary>Reads an extracted .mrpack (modrinth.index.json) or a CurseForge modpack export (manifest.json + modlist.html).</summary>
     public override async Task<SourceReadProfileResult> ReadProfileAsync(SourceReadProfileParams request, CancellationToken cancellationToken)
     {
         var entries = await Host.ListAsync(request.Handle, "", cancellationToken);
-        if (!entries.Contains("modrinth.index.json", StringComparer.OrdinalIgnoreCase))
+        bool Has(string name) => entries.Contains(name, StringComparer.OrdinalIgnoreCase);
+        if (Has("manifest.json") && !Has("modrinth.index.json"))
         {
-            throw new RpcErrorException(RpcErrorCodes.InvalidParams, "Not a Modrinth modpack (no modrinth.index.json).");
+            return await ReadCurseForgeAsync(request.Handle, entries, cancellationToken);
+        }
+
+        if (!Has("modrinth.index.json"))
+        {
+            throw new RpcErrorException(RpcErrorCodes.InvalidParams, "Not a Modrinth modpack (no modrinth.index.json) or a CurseForge modpack export (no manifest.json).");
         }
 
         var text = await Host.ReadTextAsync(request.Handle, "modrinth.index.json", 8 * 1024 * 1024, cancellationToken);
-        var overrides = entries.Any(e => e.Equals("overrides", StringComparison.OrdinalIgnoreCase) || e.Equals("client-overrides", StringComparison.OrdinalIgnoreCase));
+        var overrides = Has("overrides") || Has("client-overrides");
         return ParseIndex(text.Text, overrides);
+    }
+
+    private async Task<SourceReadProfileResult> ReadCurseForgeAsync(string handle, IReadOnlyList<string> entries, CancellationToken cancellationToken)
+    {
+        var manifest = CurseForgePack.ParseManifest((await Host.ReadTextAsync(handle, "manifest.json", 4 * 1024 * 1024, cancellationToken)).Text);
+        if (!entries.Contains("modlist.html", StringComparer.OrdinalIgnoreCase))
+        {
+            throw new RpcErrorException(RpcErrorCodes.InvalidParams,
+                "This CurseForge export has no modlist.html, so ModIt can't tell which mods it contains without CurseForge's own API. Export it again from the CurseForge app (Export profile), which includes the list.");
+        }
+
+        var (listed, other) = CurseForgePack.ParseModList((await Host.ReadTextAsync(handle, "modlist.html", 4 * 1024 * 1024, cancellationToken)).Text);
+        var target = string.Join(" ", new[] { manifest.Loader, manifest.GameVersion }.Where(s => s is not null));
+        var context = new Dictionary<string, string>();
+        if (manifest.Loader is not null)
+        {
+            context["loader"] = manifest.Loader;
+        }
+
+        if (manifest.GameVersion is not null)
+        {
+            context["gameVersion"] = manifest.GameVersion;
+        }
+
+        var (loaders, gameVersion) = Filters(context);
+        bool Fits(MrProject p) =>
+            (loaders.Count == 0 || (p.Loaders ?? []).Intersect(loaders).Any()) && (gameVersion is null || (p.GameVersions ?? []).Contains(gameVersion));
+        bool SameTitle(string? title, string name) => title is not null && CurseForgePack.Normalize(title) == CurseForgePack.Normalize(name);
+
+        // 1. The same slug on Modrinth, confirmed by its title (one request per 100 mods).
+        var slugs = listed.Where(e => e.Slug is not null).Select(e => e.Slug!).Distinct().ToList();
+        var bySlug = new Dictionary<string, MrProject>(StringComparer.OrdinalIgnoreCase);
+        foreach (var chunk in slugs.Chunk(100))
+        {
+            foreach (var p in await GetAsync<List<MrProject>>($"{Api}/projects?ids={Uri.EscapeDataString(JsonSerializer.Serialize(chunk))}", cancellationToken))
+            {
+                if (p.Slug is not null)
+                {
+                    bySlug[p.Slug] = p;
+                }
+            }
+        }
+
+        var matched = new Dictionary<int, string>();
+        var incompatible = new List<string>();
+        var missing = new List<string>();
+        var needSearch = new List<int>();
+        for (var i = 0; i < listed.Count; i++)
+        {
+            var e = listed[i];
+            if (e.Slug is not null && bySlug.TryGetValue(e.Slug, out var p) && p.ProjectType is null or "mod" && SameTitle(p.Title, e.Name) && Fits(p))
+            {
+                matched[i] = p.Slug!;
+            }
+            else
+            {
+                needSearch.Add(i);
+            }
+        }
+
+        // 2. Otherwise an exact title match among mods for this loader and version (a few searches at a time).
+        var facets = new List<string[]> { new[] { "project_type:mod" } };
+        if (loaders.Count > 0)
+        {
+            facets.Add(loaders.Select(l => "categories:" + l).ToArray());
+        }
+
+        if (gameVersion is not null)
+        {
+            facets.Add(["versions:" + gameVersion]);
+        }
+
+        var facetText = Uri.EscapeDataString(JsonSerializer.Serialize(facets));
+        using var gate = new SemaphoreSlim(6);
+        var searches = needSearch.Select(async i =>
+        {
+            await gate.WaitAsync(cancellationToken);
+            try
+            {
+                var url = $"{Api}/search?query={Uri.EscapeDataString(listed[i].Name)}&limit=5&index=relevance&facets={facetText}";
+                var hits = (await GetAsync<SearchResponse>(url, cancellationToken)).Hits ?? [];
+                return (Index: i, Hit: hits.FirstOrDefault(h => SameTitle(h.Title, listed[i].Name)));
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }).ToList();
+
+        foreach (var (i, hit) in await Task.WhenAll(searches))
+        {
+            if (hit is not null)
+            {
+                matched[i] = hit.Slug ?? hit.ProjectId;
+            }
+            else if (listed[i].Slug is { } s && bySlug.TryGetValue(s, out var sameSlug) && SameTitle(sameSlug.Title, listed[i].Name))
+            {
+                incompatible.Add(listed[i].Name); // the mod is on Modrinth, just not for this loader/version
+            }
+            else
+            {
+                missing.Add(listed[i].Name);
+            }
+        }
+
+        var mods = matched.OrderBy(m => m.Key).Select(m => m.Value).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(slug => new ForeignModDto(slug, "", true)).ToList();
+        var notes = new List<string>
+        {
+            $"CurseForge pack{(target.Length > 0 ? $" for {target}" : "")}. ModIt doesn't download from CurseForge, so it looked for the same mods on Modrinth and found {mods.Count} of {listed.Count}. " +
+            "Each gets the newest Modrinth build for that loader and Minecraft version, which may not be the exact version the pack used.",
+        };
+        if (manifest.Loader is not null)
+        {
+            notes.Add($"The pack is made for {manifest.Loader} {manifest.LoaderVersion} on Minecraft {manifest.GameVersion}. Check that this instance's settings match.");
+        }
+
+        if (manifest.FileCount > listed.Count + other.Count)
+        {
+            notes.Add($"The manifest lists {manifest.FileCount} files but modlist.html names only {listed.Count + other.Count}; the rest can't be identified.");
+        }
+
+        if (missing.Count > 0)
+        {
+            notes.AddRange(CurseForgePack.NameNotes("Not found on Modrinth (install these from a file if you need them):", missing));
+        }
+
+        if (incompatible.Count > 0)
+        {
+            notes.AddRange(CurseForgePack.NameNotes($"On Modrinth, but not for {(target.Length > 0 ? target : "this setup")}:", incompatible));
+        }
+
+        if (other.Count > 0)
+        {
+            notes.AddRange(CurseForgePack.NameNotes("Resource packs, shaders and other extras aren't imported:", other));
+        }
+
+        if (manifest.Overrides is { Length: > 0 } o && entries.Contains(o, StringComparer.OrdinalIgnoreCase))
+        {
+            notes.Add("The pack's overrides (configuration files and other extras) were not imported; that isn't supported yet.");
+        }
+
+        return new SourceReadProfileResult(manifest.Name, mods, CurseForgePack.Format) { Notes = notes };
     }
 
     public static SourceReadProfileResult ParseIndex(string json, bool hasOverrides)
@@ -248,7 +397,14 @@ public sealed partial class ModrinthSource : SourcePlugin
     private async Task<T> GetAsync<T>(string url, CancellationToken cancellationToken, string? notFound = null)
     {
         string body;
-        if (_cache.TryGetValue(url, out var cached) && DateTimeOffset.UtcNow - cached.At < CacheAge)
+        (DateTimeOffset At, string Body) cached;
+        bool hit;
+        lock (_cache)
+        {
+            hit = _cache.TryGetValue(url, out cached);
+        }
+
+        if (hit && DateTimeOffset.UtcNow - cached.At < CacheAge)
         {
             body = cached.Body;
         }
@@ -271,12 +427,15 @@ public sealed partial class ModrinthSource : SourcePlugin
             }
 
             body = result.Text;
-            if (_cache.Count > 500)
+            lock (_cache)
             {
-                _cache.Clear();
-            }
+                if (_cache.Count > 500)
+                {
+                    _cache.Clear();
+                }
 
-            _cache[url] = (DateTimeOffset.UtcNow, body);
+                _cache[url] = (DateTimeOffset.UtcNow, body);
+            }
         }
 
         try
@@ -319,6 +478,14 @@ internal sealed class MrProject
     public string Id { get; set; } = "";
 
     public string? Slug { get; set; }
+
+    public string? Title { get; set; }
+
+    public string? ProjectType { get; set; }
+
+    public List<string>? Loaders { get; set; }
+
+    public List<string>? GameVersions { get; set; }
 }
 
 internal sealed class MrVersion

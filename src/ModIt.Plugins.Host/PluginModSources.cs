@@ -161,7 +161,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
         var handle = manager.Handles.Register(sourcePluginId, folder, "import");
         try
         {
-            var r = Call<SourceReadProfileResult>(sourcePluginId, Methods.SourceReadProfile, new SourceReadProfileParams(gameKey, handle), TimeSpan.FromSeconds(30), cancellationToken);
+            var r = Call<SourceReadProfileResult>(sourcePluginId, Methods.SourceReadProfile, new SourceReadProfileParams(gameKey, handle), TimeSpan.FromMinutes(3), cancellationToken); // may look up hundreds of mods
             return new ForeignProfile(r.ProfileName, r.Format, r.Mods.Select(m => new ForeignMod(m.PackageId, m.Version, m.Enabled)).ToList())
             {
                 Notes = r.Notes.Take(200).Select(n => n.Length > 300 ? n[..300] : n).ToList(),
