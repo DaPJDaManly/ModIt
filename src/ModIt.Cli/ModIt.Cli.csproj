@@ -7,5 +7,6 @@
   <ItemGroup>
     <ProjectReference Include="..\ModIt.Core\ModIt.Core.csproj" />
     <ProjectReference Include="..\ModIt.Platform.Windows\ModIt.Platform.Windows.csproj" />
+    <ProjectReference Include="..\ModIt.Plugins.Protocol\ModIt.Plugins.Protocol.csproj" />
   </ItemGroup>
 </Project>

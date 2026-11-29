@@ -9,6 +9,7 @@
   <Folder Name="/plugins/sources/">
     <Project Path="plugins/sources/ModIt.Source.Thunderstore/ModIt.Source.Thunderstore.csproj" />
     <Project Path="plugins/sources/ModIt.Source.Modrinth/ModIt.Source.Modrinth.csproj" />
+    <Project Path="samples/ModIt.Sample.HelloGame/ModIt.Sample.HelloGame.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/ModIt.Archives/ModIt.Archives.csproj" />
@@ -31,6 +32,7 @@
     <Project Path="tests/ModIt.Desktop.Tests/ModIt.Desktop.Tests.csproj" />
     <Project Path="tests/ModIt.Installation.Tests/ModIt.Installation.Tests.csproj" />
     <Project Path="tests/ModIt.Modlists.Tests/ModIt.Modlists.Tests.csproj" />
+    <Project Path="tests/ModIt.Fuzz.Tests/ModIt.Fuzz.Tests.csproj" />
     <Project Path="tests/ModIt.Plugins.Tests/ModIt.Plugins.Tests.csproj" />
     <Project Path="tests/ModIt.Storage.Tests/ModIt.Storage.Tests.csproj" />
     <Project Path="tests/ModIt.TestPlugins.Chaos/ModIt.TestPlugins.Chaos.csproj" />

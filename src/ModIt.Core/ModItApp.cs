@@ -54,7 +54,7 @@ public sealed record VerifyReport(
 /// </summary>
 public sealed class ModItApp
 {
-    public const string AppVersion = "0.1.0-dev";
+    public const string AppVersion = "0.8.0-alpha";
 
     private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(30);
     private readonly DeploymentPlanner _planner;

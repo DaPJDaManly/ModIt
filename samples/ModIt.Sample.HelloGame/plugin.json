@@ -1,0 +1,13 @@
+{
+  "id": "sample.hellogame",
+  "kind": "game",
+  "name": "Hello Game (sample)",
+  "version": "1.0.0",
+  "publisher": { "id": "sample-studio", "name": "Sample Studio" },
+  "license": "MPL-2.0",
+  "description": "A sample third-party plugin: a made-up game whose mods go into a 'mods' folder and whose config files go into 'config'.",
+  "api": { "version": "^1.0" },
+  "entry": { "runtime": "dotnet", "path": "ModIt.Sample.HelloGame.dll" },
+  "permissions": [],
+  "platforms": [ "windows-x64" ]
+}

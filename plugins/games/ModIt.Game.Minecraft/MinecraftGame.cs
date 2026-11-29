@@ -185,7 +185,7 @@ public sealed partial class MinecraftGame : GamePlugin
     public static ModMetadata ParseQuilt(string json)
     {
         using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
-        if (!doc.RootElement.TryGetProperty("quilt_loader", out var ql))
+        if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("quilt_loader", out var ql) || ql.ValueKind != JsonValueKind.Object)
         {
             return new ModMetadata("quilt", null, null, null);
         }

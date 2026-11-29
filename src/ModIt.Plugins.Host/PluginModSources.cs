@@ -22,7 +22,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
             try
             {
                 var node = await manager.RequestAsync(plugin.Id, Methods.SourceDescribe, null, cancellationToken: cancellationToken).ConfigureAwait(false);
-                var described = node.Deserialize<SourceDescribeResult>(JsonRpcConnection.JsonOptions);
+                var described = ProtocolJson.Read<SourceDescribeResult>(node);
                 foreach (var g in described?.Games ?? [])
                 {
                     result.Add(new ModSourceInfo(plugin.Id, described!.DisplayName, g.GameKey)
@@ -123,12 +123,12 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
         }
     }
 
-    private T Call<T>(string pluginId, string method, object request, TimeSpan timeout, CancellationToken cancellationToken)
+    private T Call<T>(string pluginId, string method, object request, TimeSpan timeout, CancellationToken cancellationToken) where T : class
     {
         try
         {
             var node = manager.RequestAsync(pluginId, method, request, timeout, cancellationToken).GetAwaiter().GetResult();
-            return node.Deserialize<T>(JsonRpcConnection.JsonOptions) ?? throw new ModItException($"The mod source '{pluginId}' returned nothing.");
+            return ProtocolJson.Read<T>(node);
         }
         catch (PluginUnavailableException ex)
         {
@@ -137,6 +137,10 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
         catch (RemoteRpcException ex)
         {
             throw new ModItException(ex.Message);
+        }
+        catch (JsonException ex)
+        {
+            throw new ModItException($"The mod source '{pluginId}' sent an invalid response: {ex.Message}");
         }
     }
 }

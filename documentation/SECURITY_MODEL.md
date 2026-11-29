@@ -173,3 +173,39 @@ ModIt cannot guarantee that mods are safe. They contain code (DLLs, scripts, jar
 - Threat model reviewed at each milestone that adds an attack surface (plugins, archives, protocol handlers, online services).
 - Fuzzing: archive path validator, manifest parser, `.mwlist` parser, UI document parser, and JSON-RPC framing (SharpFuzz).
 - A dependency vulnerability scan (`dotnet list package --vulnerable`) in CI. Reproducible builds where feasible.
+
+## 12. Threat-model review: Milestone 8 (2026-11-29)
+
+Scope: everything added through M8 (plugin protocol and host broker, game/source plugins, archives, modlists, `.mwlist`/`.mrpack`/r2modman imports, plugin packages, the registry, diagnostics). Method: the threats in §1, checked against the code, plus a mutation-fuzzing pass (`tests/ModIt.Fuzz.Tests`, 12 targets, 20,000 iterations each, reproducible seeds). **Seven real bugs were found and fixed:**
+
+| # | Area (threat) | Finding | Status |
+|---|---|---|---|
+| 1 | Plugin responses (T1) | System.Text.Json accepts `null` for non-nullable members and inside lists/dictionaries, so a hostile plugin could crash host code (e.g. `{"games":[null]}`). | **Fixed:** `ProtocolJson.Read` checks every non-nullable value against the contracts' nullability annotations. The host uses it for every plugin response and request; the SDK uses it for host messages. |
+| 2 | Plugin manifests (T1) | A missing `publisher.name` or permission name crashed validation (null key). | **Fixed:** manifests are null-checked when parsed. |
+| 3 | Archives (T3) | Corrupt archives surfaced 5+ exception types from the decoder; some reached the user as "internal error". | **Fixed:** all decoder failures are reported as `UnsafeArchiveException` ("damaged or not a valid archive"). Fuzzing confirmed nothing is ever written outside the destination. |
+| 4 | Plugin packages (T1/T2) | A malformed publisher key made signature checking throw instead of failing. | **Fixed:** treated as an invalid signature. |
+| 5 | Plugin packages (T1) | Control characters (NUL) in package file names reached the file system API. | **Fixed:** rejected as unsafe paths, along with names over 260 characters. |
+| 6 | Modlists (T5) | Duplicate keys or invalid UTF-8 in the free-form JSON parts (source references, extensions) escaped as unexpected exceptions. | **Fixed:** reported as invalid modlists. |
+| 7 | Minecraft plugin | `quilt.mod.json` whose root isn't an object threw inside the plugin. | **Fixed** (the plugin is sandboxed, so the impact was a failed install). |
+
+**Supply chain (T2), implemented in M8:**
+- **Signed packages:** `.mitplugin` packages carry `package.json` (SHA-256 and size of every file) and `package.sig`, a signature over it. Any missing, extra or changed file fails verification.
+- **Re-checked on every load:** installed packaged plugins are verified again each time they load, so tampering after install stops the plugin.
+- **Publisher pinning:** an update must be signed by the same publisher key as the installed version.
+- **No shadowing:** a package can't replace a plugin that ships with ModIt.
+- **Installed off:** new plugins arrive disabled with nothing granted.
+- **Signed registry index:** it is verified against pinned root keys and refused when expired or older than the last accepted one (rollback). Package downloads must match the index's SHA-256 and be signed by the listed publisher.
+- **Revocation:** a plugin version or a publisher key can be revoked. Revocations take effect immediately, stop running instances, and persist while offline.
+- **Algorithm change:** **ECDSA P-256 / SHA-256**, in the .NET base library on every platform, replaces the Ed25519 planned in §6, which would have needed a third-party native library. The trust model is unchanged.
+
+**Privacy:**
+- **Diagnostics bundles and crash reports:** these remove the user's profile path, account name, e-mail addresses and credential-like values. They stay on the PC; nothing is uploaded, and the user decides whether to share a bundle.
+- **Dependency scan:** `dotnet list package --vulnerable --include-transitive` found no known-vulnerable packages on 2026-11-29.
+
+**Still open (most need the owner):**
+- **Code signing and updates:** Authenticode signing of ModIt itself, and a signed updater. Both need a certificate or Azure Trusted Signing, plus a decision on update hosting. Bundled plugins aren't re-verified at load; they rely on the (future) signed app install.
+- **Registry operations:** no registry is configured in builds. Running one needs hosting, a root key generated and kept offline by the owner, and publisher verification.
+- **Installed plugin folders** aren't yet read-only to the user's other processes (ACLs).
+- **Secrets storage** (Credential Manager) isn't needed yet: no plugin stores credentials.
+- **Optional AMSI scanning of mod content (T4)** isn't implemented.
+- **CI:** CI with the vulnerability scan and fuzzing needs CI hosting (an open decision).

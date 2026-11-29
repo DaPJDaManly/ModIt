@@ -31,6 +31,19 @@ public static class SafeArchiveExtractor
 {
     public static ExtractionResult Extract(string archivePath, string destinationDirectory, ExtractionLimits? limits = null, CancellationToken cancellationToken = default)
     {
+        try
+        {
+            return ExtractCore(archivePath, destinationDirectory, limits, cancellationToken);
+        }
+        catch (Exception ex) when (ex is SharpCompressException or EndOfStreamException or NotSupportedException or IndexOutOfRangeException or ArgumentException or InvalidDataException or OverflowException)
+        {
+            // Corrupt or truncated archives surface from the decoder in many forms; report them as one kind of problem.
+            throw new UnsafeArchiveException($"'{Path.GetFileName(archivePath)}' is damaged or not a valid archive: {ex.Message}");
+        }
+    }
+
+    private static ExtractionResult ExtractCore(string archivePath, string destinationDirectory, ExtractionLimits? limits, CancellationToken cancellationToken)
+    {
         limits ??= ExtractionLimits.Default;
         if (Directory.Exists(destinationDirectory) && Directory.EnumerateFileSystemEntries(destinationDirectory).Any())
         {

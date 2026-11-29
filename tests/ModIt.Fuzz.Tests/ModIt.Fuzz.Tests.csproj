@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>ModIt.Fuzz.Tests</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ModIt.Plugins.Protocol\ModIt.Plugins.Protocol.csproj" />
+    <ProjectReference Include="..\..\src\ModIt.Modlists\ModIt.Modlists.csproj" />
+    <ProjectReference Include="..\..\src\ModIt.Archives\ModIt.Archives.csproj" />
+    <!-- Plugin-side parsers of untrusted files (their public static parse methods). -->
+    <ProjectReference Include="..\..\plugins\games\ModIt.Game.SkyrimSE\ModIt.Game.SkyrimSE.csproj" />
+    <ProjectReference Include="..\..\plugins\games\ModIt.Game.Minecraft\ModIt.Game.Minecraft.csproj" />
+    <ProjectReference Include="..\..\plugins\sources\ModIt.Source.Modrinth\ModIt.Source.Modrinth.csproj" />
+    <ProjectReference Include="..\..\plugins\sources\ModIt.Source.Thunderstore\ModIt.Source.Thunderstore.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

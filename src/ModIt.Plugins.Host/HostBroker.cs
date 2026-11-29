@@ -410,6 +410,16 @@ internal sealed class HostBroker
         return null;
     }
 
-    private static T Parse<T>(JsonNode? node) =>
-        node.Deserialize<T>(JsonRpcConnection.JsonOptions) ?? throw new RpcErrorException(RpcErrorCodes.InvalidParams, "Missing parameters.");
+    /// <summary>Strictly reads a plugin request: malformed or null-laden parameters are an invalid request, not a host crash.</summary>
+    private static T Parse<T>(JsonNode? node) where T : class
+    {
+        try
+        {
+            return ProtocolJson.Read<T>(node);
+        }
+        catch (JsonException ex)
+        {
+            throw new RpcErrorException(RpcErrorCodes.InvalidParams, "Invalid parameters: " + ex.Message);
+        }
+    }
 }

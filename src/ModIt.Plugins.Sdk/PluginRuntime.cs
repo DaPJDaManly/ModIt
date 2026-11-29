@@ -164,7 +164,21 @@ public static class PluginRuntime
     }
 
     public static T Deserialize<T>(JsonNode? node) =>
-        node.Deserialize<T>(JsonRpcConnection.JsonOptions) ?? throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"Missing parameters for {typeof(T).Name}.");
+        node is null ? throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"Missing parameters for {typeof(T).Name}.") : StrictRead<T>(node);
+
+    private static T StrictRead<T>(JsonNode node)
+    {
+        try
+        {
+            var value = node.Deserialize<T>(JsonRpcConnection.JsonOptions) ?? throw new JsonException("empty");
+            ProtocolJson.EnsureNoNulls(value);
+            return value;
+        }
+        catch (JsonException ex)
+        {
+            throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"Invalid parameters for {typeof(T).Name}: {ex.Message}");
+        }
+    }
 
     public static JsonNode? Serialize<T>(T value) => JsonSerializer.SerializeToNode(value, JsonRpcConnection.JsonOptions);
 

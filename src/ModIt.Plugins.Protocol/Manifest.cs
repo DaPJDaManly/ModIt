@@ -33,8 +33,10 @@ public sealed record PluginManifest
     {
         try
         {
-            return JsonSerializer.Deserialize<PluginManifest>(json, ManifestJson.Options)
-                   ?? throw new ManifestException("plugin.json is empty.");
+            var manifest = JsonSerializer.Deserialize<PluginManifest>(json, ManifestJson.Options)
+                           ?? throw new ManifestException("plugin.json is empty.");
+            ProtocolJson.EnsureNoNulls(manifest); // required values that are missing or null are a format error, not a crash later
+            return manifest;
         }
         catch (JsonException ex)
         {

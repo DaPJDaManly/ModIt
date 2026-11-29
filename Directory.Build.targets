@@ -19,4 +19,29 @@
           DestinationFiles="@(_ModItPluginFile->'$(OutDir)plugins\%(PluginFolder)\%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
   </Target>
+
+  <!-- dotnet publish: the bundled plugins travel with the app (into $(PublishDir)plugins\). -->
+  <Target Name="ModItPublishBundledPlugins" AfterTargets="Publish" Condition="'@(BundledPlugin)' != ''">
+    <ItemGroup>
+      <_ModItBuiltPluginFile Include="$(OutDir)plugins\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ModItBuiltPluginFile)" DestinationFiles="@(_ModItBuiltPluginFile->'$(PublishDir)plugins\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- Sample (third-party style) plugins for tests: copied to $(OutDir)samples\<AssemblyName>\, NOT bundled as first-party. -->
+  <ItemGroup Condition="'@(SamplePlugin)' != ''">
+    <ProjectReference Include="@(SamplePlugin)" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+  </ItemGroup>
+
+  <Target Name="ModItCopySamplePlugins" AfterTargets="Build" Condition="'@(SamplePlugin)' != ''">
+    <MSBuild Projects="@(SamplePlugin)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_ModItSampleDll" />
+    </MSBuild>
+    <ItemGroup>
+      <_ModItSampleFile Include="%(_ModItSampleDll.RootDir)%(_ModItSampleDll.Directory)**\*.*" PluginFolder="%(_ModItSampleDll.Filename)" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ModItSampleFile)"
+          DestinationFiles="@(_ModItSampleFile->'$(OutDir)samples\%(PluginFolder)\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
 </Project>

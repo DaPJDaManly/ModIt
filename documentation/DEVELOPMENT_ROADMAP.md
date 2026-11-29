@@ -267,6 +267,32 @@ See the detailed proposal at the end of this document.
 
 **Exit:** signed public alpha with R.E.P.O., Skyrim SE, and Minecraft support.
 
+### M8 status (2026-11-29): hardening done; signing, updates and hosting wait on owner decisions
+
+- **Done and tested:**
+  - **Plugin packages (`.mitplugin`):** the CLI creates keys, packs and verifies (`modit plugin keygen|pack|verify`). Packages are signed with ECDSA P-256 over a file manifest, and any added, missing or changed file fails verification. Installing from a file shows a consent dialog with the signature state and permissions, and installs the plugin turned off. Updates are pinned to the publisher's key, packages can't replace bundled plugins, and integrity is re-checked at every load.
+  - **Registry v0 (client and tools):** a signed static index, verified against pinned root keys, with expiry and rollback protection and a cache used offline. It provides verified-publisher trust and hash-checked installs (`PluginRegistry`). Revocation by plugin version or publisher key stops plugins immediately and persists offline. `modit registry sign` signs an index.
+  - **Hardening:** strict reading of all plugin messages, so `null`s can't crash the host. A fuzzing pass over 12 parsers found and fixed 7 bugs, and the dependency vulnerability scan is clean. Findings are in SECURITY_MODEL.md §12.
+  - **Diagnostics:** a redacted diagnostics bundle (Settings, and `modit diagnostics`); local crash reports from unhandled exceptions. Opt-in by design: nothing is uploaded.
+  - **Release build:** `scripts/publish.ps1` builds a release with the bundled plugins outside the repository, and signs it when given a certificate thumbprint. A framework-dependent build was verified to include all six plugins.
+  - **Docs:** USER_GUIDE.md, SDK §9 (packaging, signing, registry), and the sample third-party plugin `samples/ModIt.Sample.HelloGame` with a walkthrough. It is used by the package tests.
+  - **Version:** the app is now `0.8.0-alpha`, used for the User-Agent and the plugin host version.
+  - **Tests:** package, registry and revocation tests through the real sandbox (3), diagnostics and redaction (2), 12 fuzz targets, plus all earlier tests.
+- **Not done, waiting on owner decisions:**
+  - **Code signing:** a certificate, or Azure Trusted Signing.
+  - **Updater and installer:** Velopack or an equivalent, plus update hosting.
+  - **Registry hosting:** a location, plus an offline root key generated and kept by the owner.
+  - **Crash-report upload:** none exists, and none is planned without an owner decision.
+  - **SDK docs site hosting.**
+  - **Public contact for the Modrinth User-Agent.**
+  - **CI** (vulnerability scan, fuzzing).
+  - **Nexus:** there's no Nexus plugin, so "Nexus excluded from public builds" holds automatically.
+- **Not done (engineering):**
+  - **Registry UI:** registry browsing in the desktop app (pointless until a registry exists).
+  - **Plugin folder protection:** read-only ACLs on installed plugin folders.
+  - **AMSI scanning** of mod content.
+  - **Known intermittent failure:** a timing-sensitive desktop test (`PluginUiTests.TurningPluginOff…`) failed once in a full run and passed on rerun.
+
 ## M9+ — Later
 
 - Online services (optional accounts, modlist links, community lists, plugin publishing). These are designed as separate, replaceable services, and the app stays fully functional without them.

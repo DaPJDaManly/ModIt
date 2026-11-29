@@ -332,6 +332,40 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     partial void OnSelectedThemeChanged(ThemeChoice value) => Services.Theme.Apply(value);
 
+    /// <summary>Writes a redacted diagnostics zip where the user chooses. Nothing is uploaded.</summary>
+    [RelayCommand]
+    private async Task CreateDiagnostics()
+    {
+        var target = await Services.Dialogs.SaveFileAsync("Save diagnostics bundle", $"modit-diagnostics-{DateTime.Now:yyyyMMdd-HHmm}.zip", ".zip");
+        if (target is null)
+        {
+            return;
+        }
+
+        var plugins = Services.Plugins;
+        var outcome = await Services.Jobs.Run("Create diagnostics bundle", (core, _, _) =>
+        {
+            var extra = new List<(string, string)>();
+            if (plugins is not null)
+            {
+                var list = plugins.List();
+                extra.Add(("plugins.txt", string.Join("\n", list.Select(p =>
+                    $"{p.Id} {p.Version} ({p.Kind}) enabled={p.Enabled} state={p.State} isolation={p.Isolation} trust={p.Trust}" +
+                    $"{(p.Revoked is null ? "" : " REVOKED")} granted=[{string.Join(",", p.Permissions.Where(x => x.Granted).Select(x => x.Name))}]" +
+                    $"{(p.LastError is null ? "" : " lastError=" + p.LastError)}{(p.Problems.Count == 0 ? "" : " problems=" + string.Join(" | ", p.Problems))}"))));
+                extra.Add(("plugin-activity.txt", string.Join("\n", list.SelectMany(p => plugins.Audit.Recent(p.Id).Take(100))
+                    .Select(a => $"{a.At:u} {a.PluginId} {a.Method} {a.Outcome} {a.Detail}"))));
+            }
+
+            return DiagnosticsBundle.Write(core, target, extra);
+        });
+        if (outcome.Succeeded)
+        {
+            Services.Notifications.Show(NotificationLevel.Success, "Diagnostics bundle saved",
+                $"Saved to {target}. Your user folder, account name, e-mail addresses and keys were removed. Nothing was sent; attach the file to a bug report if you choose.");
+        }
+    }
+
     [RelayCommand]
     private void OpenDataDirectory()
     {

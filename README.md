@@ -2,7 +2,7 @@
 
 A universal, extensible, user-controlled mod manager for PC games. Licensed under the [Mozilla Public License 2.0](LICENSE).
 
-**Status: Milestones 1–7 (M3–M7 partially).** Implemented so far:
+**Status: 0.8.0-alpha: Milestones 1–8 (M3–M8 partially; not yet signed or released).** Implemented so far:
 - **Core engine:** content store, safe archive extraction, transactional deployment with crash recovery, and profiles.
 - **Desktop app.**
 - **Sandboxed plugin platform.**
@@ -10,6 +10,7 @@ A universal, extensible, user-controlled mod manager for PC games. Licensed unde
 - **Modlists:** share profiles as `.mwlist` files, import them (hash-verified, mods fetched from their original sources), and compare. You can also import r2modman / Thunderstore Mod Manager profiles.
 - **Skyrim Special Edition:** found through Steam. Mods go into Data or next to the game (SKSE). The plugin load order is computed from plugin headers and `Plugins.txt` is written at deploy, with diagnostics such as missing masters and plugin limits. Not yet: Nexus Mods, FOMOD installers, or manual load-order editing.
 - **Minecraft: Java Edition:** instance folders with a chosen mod loader (Fabric, Quilt, NeoForge, Forge) and Minecraft version. **Modrinth** browsing and installation is filtered to that loader and version, with dependencies and SHA-512 checks. Mods are deployed as .jar files; resource and shader packs are supported; Modrinth modpacks (.mrpack) can be imported. Not yet: installing the loader or launching (point an official-launcher installation at the instance folder), CurseForge.
+- **Hardening for a public alpha:** signed third-party plugin packages (`.mitplugin`) with consent and tamper checks, a signed plugin registry client with revocation, diagnostics bundles and local crash reports (redacted, never uploaded), and a fuzzing pass over every parser of untrusted input. See the [user guide](documentation/USER_GUIDE.md).
 
 See [documentation/DEVELOPMENT_ROADMAP.md](documentation/DEVELOPMENT_ROADMAP.md).
 
@@ -94,5 +95,6 @@ Run `modit help` for all commands. Don't point the test game at a real game inst
 | [MODLIST_FORMAT](documentation/MODLIST_FORMAT.md) | `.mwlist` specification |
 | [DATABASE_SCHEMA](documentation/DATABASE_SCHEMA.md) | SQLite schema |
 | [SECURITY_MODEL](documentation/SECURITY_MODEL.md) | Threat model and sandbox |
+| [USER_GUIDE](documentation/USER_GUIDE.md) | Using ModIt (alpha) |
 | [DEVELOPMENT_ROADMAP](documentation/DEVELOPMENT_ROADMAP.md) | Milestones and status |
 | [DEPENDENCIES](documentation/DEPENDENCIES.md) | Third-party package register |

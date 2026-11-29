@@ -11,7 +11,10 @@
           <TextBlock Classes="muted" TextWrapping="Wrap"
                      Text="Plugins teach ModIt about games and mod sites. Each runs in its own sandbox with no access to your files or the network; ModIt does everything on its behalf, and only what you allow." />
         </StackPanel>
-        <Button Grid.Column="1" Classes="subtle" Content="Refresh" Command="{Binding RefreshCommand}" VerticalAlignment="Top" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+          <Button Content="Install from file…" Command="{Binding InstallFromFileCommand}" />
+          <Button Classes="subtle" Content="Refresh" Command="{Binding RefreshCommand}" />
+        </StackPanel>
       </Grid>
 
       <Border Classes="callout warning" IsVisible="{Binding PluginsUnavailable}">
@@ -48,6 +51,7 @@
 
                 <WrapPanel>
                   <Border Classes="pill" Margin="0,0,8,0"><TextBlock Classes="caption" Text="{Binding StateText}" /></Border>
+                  <Border Classes="pill" Classes.warning="{Binding IsTrustWarning}" Margin="0,0,8,0"><TextBlock Classes="caption" Text="{Binding Trust}" /></Border>
                   <Border Classes="pill success" IsVisible="{Binding !IsUnsandboxed}">
                     <StackPanel Orientation="Horizontal" Spacing="4">
                       <PathIcon Data="{StaticResource IconShield}" Width="11" Height="11" Foreground="{DynamicResource SuccessBrush}" />

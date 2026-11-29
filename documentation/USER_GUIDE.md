@@ -1,0 +1,88 @@
+# ModIt user guide (alpha)
+
+ModIt installs mods without changing your games for good. It keeps every mod in its own library and puts the files
+into the game folder when you **deploy**. It backs up any game file it has to replace, and **Restore game folder**
+puts everything back exactly as it was.
+
+> This is an alpha. It works fully offline and needs no account. Back up anything you can't afford to lose (saves,
+> hand-made configs) before you start; that's good practice with any mod manager.
+
+## 1. Add a game
+
+Open **My Games → Add game** and pick the kind of game:
+
+| Game | How ModIt finds it | Notes |
+|---|---|---|
+| R.E.P.O. | Steam (detected automatically) | Mods from Thunderstore; BepInEx is installed like any other mod |
+| Skyrim Special Edition / Anniversary Edition | Steam (detected automatically) | The plugin load order and `Plugins.txt` are generated at deploy |
+| Minecraft: Java Edition | An **instance folder** you choose (it can be empty) | You pick the mod loader (Fabric, Quilt, NeoForge, Forge) and Minecraft version. You can change them later under **Overview → Game settings** |
+| Custom folder | Any folder | Archive contents are copied as they are. Don't point it at a real game unless you know the layout |
+
+## 2. Get mods
+
+- **Browse** (R.E.P.O. through Thunderstore, Minecraft through Modrinth):
+  - **Search:** results match your game. For Minecraft, that means your instance's loader and version.
+  - **Install:** **Install** brings in every required dependency.
+  - **Downloads:** files come from the site itself and are checked against the size and hash it publishes.
+- **Install from file…:** any `.zip`, `.7z` or `.rar`, or a `.jar` for Minecraft. ModIt decides where the files go, and tells you about anything unusual:
+  - Skyrim FOMOD installers and Minecraft data packs aren't supported yet. ModIt says so instead of guessing.
+  - A Minecraft mod made for a different loader gets a warning.
+- **Imports:**
+  - r2modman / Thunderstore Mod Manager profiles (`mods.yml`, `.r2z`) for R.E.P.O.
+  - Modrinth modpacks (`.mrpack`) for Minecraft. Files hosted outside Modrinth, server-only files and the pack's config overrides aren't imported; ModIt lists them.
+
+## 3. Profiles and deploying
+
+A **profile** is a set of mods in priority order: when two mods contain the same file, the one lower in the list wins.
+Turning a mod off keeps it in the profile without deploying it.
+
+**Deploy** makes the game folder match the profile:
+- Files are hard-linked when possible (instant, no extra disk space), otherwise copied.
+- Before deploying, the **Overview** shows what will change and any problems the game's plugin found. For Skyrim, that includes missing masters, too many plugins, and SKSE notes.
+
+If ModIt or your PC stops mid-operation, ModIt finds the interrupted operation at the next start and offers to undo
+it or finish it. Nothing is left half-done.
+
+**Restore game folder** removes everything ModIt deployed and restores the originals it backed up.
+**Verify** checks that deployed files still match; **Verify and repair** fixes them.
+
+## 4. Sharing setups (modlists)
+
+**Modlists → Save as modlist** writes a `.mwlist` file: mod names, exact versions, file hashes, and where each mod came
+from (never the mod files themselves). On another PC, **Open modlist** does three things:
+1. It shows what's already in the library, what will be downloaded, and what needs a file from you.
+2. It installs everything into a new profile.
+3. It checks every file against the list's hashes.
+
+**Compare** shows how a profile differs from a modlist, which is handy for checking that everyone in a multiplayer
+group has the same mods.
+
+## 5. Plugins
+
+Plugins teach ModIt about games and mod sites. Every plugin runs in a Windows sandbox with **no access to your files
+or the network**: ModIt does everything on its behalf, and only what you allow on the **Plugins** page. There you
+can also see what each plugin did recently.
+
+**Install from file…** on the Plugins page installs a third-party `.mitplugin`:
+- **Before installing:** ModIt shows who signed it and what it asks for.
+- **Unsigned packages:** clearly flagged. Install those only if you trust where you got them.
+- **After installing:** new plugins are turned off until you turn them on.
+- **Tampering:** a plugin whose files changed after installation is stopped.
+
+## 6. When something goes wrong
+
+- **Crashes:** crash reports are saved on your PC (in `logs` inside the data folder). Nothing is sent anywhere.
+- **Bug reports:** **Settings → Create diagnostics bundle…** writes one zip with versions, your games and profiles (not your mods), recent operations, plugin states and crash reports. Your user folder, account name, e-mail addresses and keys are removed. Attach it to a bug report if you choose.
+- **Command line:** `modit status` lists interrupted operations; `modit recover` undoes them (`--resume` finishes them instead).
+
+## 7. Where things are
+
+- **Data folder:** `%LOCALAPPDATA%\ModIt` holds the library, mod store, backups, operation journal and plugins. Start ModIt with `--home <folder>` to use another location. Don't put it in a cloud-synced folder.
+- **Your game folders:** they only contain what you deployed, and **Restore game folder** removes it.
+
+## 8. Not there yet
+
+- **Skyrim:** Nexus Mods, FOMOD installers, manual load-order editing, LOOT, launching through SKSE.
+- **Minecraft:** CurseForge; installing mod loaders and launching. For now, create an installation in the official launcher and set its game directory to your instance folder.
+- **Releases:** signed releases and automatic updates.
+- **Sharing:** links (`modit://`) and online sharing.

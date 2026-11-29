@@ -33,6 +33,15 @@
       </Border>
 
       <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="heading" Text="Troubleshooting" />
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="If ModIt crashes, a crash report is saved on this PC (in the logs folder). Nothing is ever sent automatically. A diagnostics bundle collects versions, your games and profiles (not your mods), recent operations, plugin states and crash reports into one zip, with your user folder, account name, e-mail addresses and keys removed, so you can attach it to a bug report." />
+          <Button Content="Create diagnostics bundle…" Command="{Binding CreateDiagnosticsCommand}" HorizontalAlignment="Left" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
         <StackPanel Spacing="6">
           <TextBlock Classes="heading" Text="About" />
           <TextBlock Text="{Binding Version, StringFormat='ModIt {0}'}" />

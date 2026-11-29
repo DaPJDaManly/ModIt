@@ -21,7 +21,26 @@ internal static class Program
 
         DeveloperMode = args.Contains("--developer");
 
-        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        // Crash reports stay on this PC (redacted); the user can include them in a diagnostics bundle.
+        var logs = Path.Combine(HomeOverride ?? ModIt.Platform.KnownFolders.DefaultModItHome(), "logs");
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            if (e.ExceptionObject is Exception ex)
+            {
+                ModIt.Core.CrashLog.Write(logs, ex, "unhandled");
+            }
+        };
+        TaskScheduler.UnobservedTaskException += (_, e) => ModIt.Core.CrashLog.Write(logs, e.Exception, "unobserved task");
+
+        try
+        {
+            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        }
+        catch (Exception ex)
+        {
+            ModIt.Core.CrashLog.Write(logs, ex, "startup/UI");
+            throw;
+        }
     }
 
     public static AppBuilder BuildAvaloniaApp() =>

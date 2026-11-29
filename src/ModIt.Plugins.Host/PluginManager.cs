@@ -23,7 +23,7 @@ public sealed record PluginHostOptions
     /// <summary>Developer mode: run plugins without a sandbox when none is available. Off by default.</summary>
     public bool AllowUnsandboxed { get; init; }
 
-    public string HostVersion { get; init; } = "0.3.0-dev";
+    public string HostVersion { get; init; } = ModIt.Core.ModItApp.AppVersion;
 
     public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
@@ -38,7 +38,7 @@ public sealed record PluginHostOptions
     public HttpMessageHandler? HttpHandler { get; init; }
 
     /// <summary>Identifies ModIt to mod sites (no user data).</summary>
-    public string UserAgent { get; init; } = "ModIt/0.4.0-dev (open-source mod manager; development build)";
+    public string UserAgent { get; init; } = $"ModIt/{ModIt.Core.ModItApp.AppVersion} (open-source mod manager)";
 
     /// <summary>Largest mod archive the host will download.</summary>
     public long MaxDownloadBytes { get; init; } = 2L * 1024 * 1024 * 1024;
@@ -59,7 +59,21 @@ public sealed record PluginInfo(
     IsolationLevel? Isolation,
     string? LastError,
     IReadOnlyList<PermissionInfo> Permissions,
-    IReadOnlyList<string> Problems);
+    IReadOnlyList<string> Problems)
+{
+    /// <summary>Where the plugin's trust comes from, in words ("Included with ModIt", "Verified publisher: …", "Unverified publisher", "Unsigned").</summary>
+    public string Trust { get; init; } = "";
+
+    /// <summary>Set when the registry revoked this plugin (it can't run).</summary>
+    public string? Revoked { get; init; }
+}
+
+/// <summary>What a .mitplugin package is, before the user decides to install it.</summary>
+public sealed record PackageInspection(string Id, string Name, string Version, string Kind, string PublisherName, string? Description,
+    bool Signed, string? PublisherKeyId, string? VerifiedPublisher, IReadOnlyList<PermissionInfo> Permissions, bool IsUpdate, IReadOnlyList<string> Problems)
+{
+    public bool CanInstall => Problems.Count == 0;
+}
 
 /// <summary>
 /// Discovers, installs, runs and supervises plugins. All plugin processes are children of this manager and are
@@ -81,6 +95,7 @@ public sealed class PluginManager : IAsyncDisposable
         _state = new PluginStateStore(Path.Combine(options.PluginsRoot, "state.json"));
         Audit = new PluginAuditLog(options.LogsRoot);
         Http = new ScopedHttp(options.HttpHandler, options.UserAgent);
+        LoadRevocations();
     }
 
     public HandleRegistry Handles { get; } = new();
@@ -161,7 +176,7 @@ public sealed class PluginManager : IAsyncDisposable
         lock (_gate)
         {
             _packages.Clear();
-            foreach (var idDir in Directory.GetDirectories(_options.PluginsRoot))
+            foreach (var idDir in Directory.GetDirectories(_options.PluginsRoot).Where(d => !Path.GetFileName(d).StartsWith('.') && Path.GetFileName(d) != "registry"))
             {
                 foreach (var versionDir in Directory.GetDirectories(idDir).OrderByDescending(d => Version.TryParse(Path.GetFileName(d).Split('-')[0], out var v) ? v : new Version(0, 0)))
                 {
@@ -182,7 +197,17 @@ public sealed class PluginManager : IAsyncDisposable
                         }
 
                         var bundled = _bundledIds.Contains(id);
-                        _packages[id] = (problems.Count == 0 ? new PluginPackage(manifest, versionDir, bundled) : null, problems, versionDir);
+                        string? keyId = null;
+                        var packaged = !bundled && File.Exists(Path.Combine(versionDir, Packaging.IndexFile));
+                        if (packaged)
+                        {
+                            // Re-checked on every load: files changed after install (tampering, disk damage) stop the plugin.
+                            var check = Packaging.Verify(versionDir);
+                            problems.AddRange(check.Problems.Select(p => "Integrity check failed: " + p));
+                            keyId = check.PublisherKeyId;
+                        }
+
+                        _packages[id] = (problems.Count == 0 ? new PluginPackage(manifest, versionDir, bundled) { PublisherKeyId = keyId, Packaged = packaged } : null, problems, versionDir);
                         if (problems.Count == 0)
                         {
                             break;
@@ -231,14 +256,196 @@ public sealed class PluginManager : IAsyncDisposable
             instance?.Isolation,
             instance?.LastError,
             m?.Permissions.Select(p => new PermissionInfo(p.Name, Permissions.Known.GetValueOrDefault(p.Name, p.Name), p.Reason, user.Granted.Contains(p.Name), p.Scope ?? [])).ToList() ?? [],
-            problems);
+            problems)
+        {
+            Trust = package is null ? "" : TrustOf(package),
+            Revoked = package is null ? null : RevokedReason(package),
+        };
+    }
+
+    private string TrustOf(PluginPackage package) => package switch
+    {
+        { Bundled: true } => "Included with ModIt",
+        { PublisherKeyId: { } k } when TrustedPublishers.TryGetValue(k, out var name) => $"Verified publisher: {name}",
+        { PublisherKeyId: not null } => "Signed by an unverified publisher",
+        { Packaged: true } => "Unsigned",
+        _ => "Developer folder (not installed from a package)",
+    };
+
+    // ------------------------------------------------------------------ trust and revocation (fed by the registry)
+
+    private RegistryRevocations _revocations = new();
+
+    /// <summary>Publisher key id → publisher name, from the last verified registry index.</summary>
+    public IReadOnlyDictionary<string, string> TrustedPublishers { get; private set; } = new Dictionary<string, string>();
+
+    private string RevocationsPath => Path.Combine(_options.PluginsRoot, "registry", "revocations.json");
+
+    /// <summary>Loads the last revocation list accepted from the registry (it stays in force while offline).</summary>
+    private void LoadRevocations()
+    {
+        try
+        {
+            if (File.Exists(RevocationsPath))
+            {
+                _revocations = System.Text.Json.JsonSerializer.Deserialize<RegistryRevocations>(File.ReadAllText(RevocationsPath), RegistryFiles.Json) ?? new();
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // Unreadable: keep what we have; the next registry refresh rewrites it.
+        }
+    }
+
+    /// <summary>Called with data from a verified registry index only. Revoked plugins are stopped immediately.</summary>
+    public async Task ApplyRegistryAsync(RegistryRevocations revocations, IReadOnlyDictionary<string, string> trustedPublishers)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(RevocationsPath)!);
+        File.WriteAllText(RevocationsPath, System.Text.Json.JsonSerializer.Serialize(revocations, RegistryFiles.Json));
+        List<PluginInstance> stop;
+        lock (_gate)
+        {
+            _revocations = revocations;
+            TrustedPublishers = trustedPublishers;
+            stop = _packages.Values.Where(p => p.Package is not null && RevokedReason(p.Package) is not null)
+                .Select(p => _instances.GetValueOrDefault(p.Package!.Id)).Where(i => i is not null).Select(i => i!).ToList();
+        }
+
+        foreach (var instance in stop)
+        {
+            await instance.StopAsync().ConfigureAwait(false);
+        }
+    }
+
+    private string? RevokedReason(PluginPackage package)
+    {
+        var r = _revocations;
+        if (package.PublisherKeyId is { } key && r.PublisherKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
+        {
+            return "Its publisher's signing key was revoked.";
+        }
+
+        return r.Plugins.FirstOrDefault(p => p.Id == package.Id && (p.Versions.Contains("*") || p.Versions.Contains(package.Manifest.Version)))?.Reason;
+    }
+
+    // ------------------------------------------------------------------ installing packages (.mitplugin)
+
+    /// <summary>Reads and verifies a package without installing it, so the user can decide.</summary>
+    public PackageInspection InspectPackage(string packageFile) => WithExtracted(packageFile, (dir, verification, manifest, problems) =>
+        Inspection(verification, manifest, problems));
+
+    /// <summary>
+    /// Installs a verified package. New plugins arrive disabled with nothing granted; the user enables them and grants
+    /// permissions on the Plugins page. An update must come from the same publisher key as the installed version.
+    /// <paramref name="requiredPublisherKeys"/> (from the registry) demands a signature by one of those keys.
+    /// </summary>
+    public PackageInspection InstallPackage(string packageFile, IReadOnlyCollection<string>? requiredPublisherKeys = null) => WithExtracted(packageFile, (dir, verification, manifest, problems) =>
+    {
+        if (requiredPublisherKeys is not null && (verification.PublisherKeyId is not { } k || !requiredPublisherKeys.Contains(k, StringComparer.OrdinalIgnoreCase)))
+        {
+            problems.Add("The package isn't signed by the publisher the registry lists for it.");
+        }
+
+        var inspection = Inspection(verification, manifest, problems);
+        if (!inspection.CanInstall)
+        {
+            return inspection;
+        }
+
+        var target = Path.Combine(_options.PluginsRoot, manifest!.Id, manifest.Version);
+        lock (_gate)
+        {
+            if (_instances.Remove(manifest.Id, out var running))
+            {
+                running.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+        }
+
+        CopyPackage(dir, target);
+        if (!_state.Has(manifest.Id))
+        {
+            _state.Set(manifest.Id, new PluginUserState { Enabled = false, Granted = [], DecidedForVersion = null });
+        }
+
+        Discover();
+        return inspection;
+    });
+
+    private PackageInspection Inspection(PackageVerification verification, PluginManifest? manifest, List<string> problems)
+    {
+        PluginPackage? installed = null;
+        if (manifest is not null)
+        {
+            lock (_gate)
+            {
+                installed = _packages.GetValueOrDefault(manifest.Id).Package;
+            }
+
+            if (_bundledIds.Contains(manifest.Id))
+            {
+                problems.Add($"'{manifest.Id}' is a plugin included with ModIt; it can't be replaced by a package.");
+            }
+            else if (installed?.PublisherKeyId is { } installedKey && !string.Equals(installedKey, verification.PublisherKeyId, StringComparison.OrdinalIgnoreCase))
+            {
+                problems.Add("This package is signed by a different publisher than the installed version, so it was refused.");
+            }
+        }
+
+        var verified = verification.PublisherKeyId is { } key && TrustedPublishers.TryGetValue(key, out var name) ? name : null;
+        return new PackageInspection(
+            manifest?.Id ?? "?", manifest?.Name ?? "?", manifest?.Version ?? "?", manifest?.Kind ?? "?", manifest?.Publisher?.Name ?? "Unknown publisher",
+            manifest?.Description, verification.Signed, verification.PublisherKeyId, verified,
+            manifest?.Permissions.Select(p => new PermissionInfo(p.Name, Permissions.Known.GetValueOrDefault(p.Name, p.Name), p.Reason, false, p.Scope ?? [])).ToList() ?? [],
+            installed is not null, problems);
+    }
+
+    private T WithExtracted<T>(string packageFile, Func<string, PackageVerification, PluginManifest?, List<string>, T> action)
+    {
+        var temp = Path.Combine(_options.PluginsRoot, ".incoming", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var problems = new List<string>();
+            PackageVerification verification;
+            PluginManifest? manifest = null;
+            try
+            {
+                Packaging.ExtractSafely(packageFile, temp);
+                verification = Packaging.Verify(temp);
+                problems.AddRange(verification.Problems);
+                if (verification.Ok)
+                {
+                    manifest = PluginManifest.Parse(File.ReadAllText(Path.Combine(temp, "plugin.json")));
+                    problems.AddRange(ManifestValidator.Validate(manifest));
+                }
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or ManifestException or UnauthorizedAccessException)
+            {
+                verification = new PackageVerification(null, false, null, []);
+                problems.Add(ex is InvalidDataException ? "Not a valid plugin package: " + ex.Message : ex.Message);
+            }
+
+            return action(temp, verification, manifest, problems);
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(temp))
+                {
+                    Directory.Delete(temp, recursive: true);
+                }
+            }
+            catch (IOException)
+            {
+            }
+        }
     }
 
     public bool IsUsable(string pluginId)
     {
         lock (_gate)
         {
-            return _packages.TryGetValue(pluginId, out var p) && p.Package is not null && _state.Get(pluginId).Enabled &&
+            return _packages.TryGetValue(pluginId, out var p) && p.Package is not null && _state.Get(pluginId).Enabled && RevokedReason(p.Package) is null &&
                    !(_instances.TryGetValue(pluginId, out var i) && i.State == PluginRunState.Disabled);
         }
     }
@@ -256,6 +463,11 @@ public sealed class PluginManager : IAsyncDisposable
             if (!_state.Get(pluginId).Enabled)
             {
                 throw new PluginUnavailableException($"Plugin '{p.Package.Manifest.Name}' is disabled.");
+            }
+
+            if (RevokedReason(p.Package) is { } reason)
+            {
+                throw new PluginUnavailableException($"Plugin '{p.Package.Manifest.Name}' was revoked by the plugin registry: {reason}");
             }
 
             if (!_instances.TryGetValue(pluginId, out instance!))

@@ -21,7 +21,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
             try
             {
                 var node = await manager.RequestAsync(plugin.Id, Methods.GameDescribe, null, cancellationToken: cancellationToken).ConfigureAwait(false);
-                var described = node.Deserialize<GameDescribeResult>(JsonRpcConnection.JsonOptions);
+                var described = ProtocolJson.Read<GameDescribeResult>(node);
                 foreach (var g in described?.Games ?? [])
                 {
                     if (g.Roots.Count == 0)
@@ -88,7 +88,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                 Files = context.Files.Select(f => new DeployedFileDto(f.RootId, f.RelPath, f.ModName)).ToList(),
             };
             var node = manager.RequestAsync(pluginId, Methods.GameGenerateFiles, request, TimeSpan.FromSeconds(60), cancellationToken).GetAwaiter().GetResult();
-            var result = node.Deserialize<GenerateFilesResult>(JsonRpcConnection.JsonOptions) ?? new GenerateFilesResult();
+            var result = ProtocolJson.Read<GenerateFilesResult>(node);
             return new GeneratedFiles(
                 result.Files.Select(f => new GeneratedFile(f.RootId, f.RelPath, f.Content)).ToList(),
                 result.Diagnostics.Take(200).Select(d => new GameDiagnostic(d.Severity, d.Code, d.Message.Length > 500 ? d.Message[..500] : d.Message)).ToList(),
@@ -101,6 +101,10 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
         catch (RemoteRpcException ex)
         {
             throw new ModItException($"The game plugin '{pluginId}' couldn't prepare the deployment: {ex.Message}");
+        }
+        catch (JsonException ex)
+        {
+            throw new ModItException($"The game plugin '{pluginId}' sent an invalid response: {ex.Message}");
         }
         finally
         {
@@ -122,7 +126,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
             var request = new PlanInstallParams { GameType = gameType, Files = files, ArchiveHandle = handle, ArchiveFileName = archiveFileName, PackageHint = packageHint, Settings = settings };
             var node = manager.RequestAsync(pluginId, Methods.GamePlanInstall, request, TimeSpan.FromSeconds(60), cancellationToken)
                 .GetAwaiter().GetResult(); // called on a background job thread, never the UI thread
-            var result = node.Deserialize<PlanInstallResult>(JsonRpcConnection.JsonOptions)
+            var result = ProtocolJson.Read<PlanInstallResult>(node)
                          ?? throw new ModItException($"The game plugin '{pluginId}' returned no install plan.");
             var plan = new InstallPlan
             {
@@ -139,6 +143,10 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
         catch (RemoteRpcException ex)
         {
             throw new ModItException($"The game plugin '{pluginId}' could not plan this install: {ex.Message}");
+        }
+        catch (JsonException ex)
+        {
+            throw new ModItException($"The game plugin '{pluginId}' sent an invalid install plan: {ex.Message}");
         }
         finally
         {

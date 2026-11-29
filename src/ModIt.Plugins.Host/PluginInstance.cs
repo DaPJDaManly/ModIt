@@ -19,6 +19,12 @@ public sealed class PluginUnavailableException(string message, Exception? inner 
 public sealed record PluginPackage(PluginManifest Manifest, string Directory, bool Bundled)
 {
     public string Id => Manifest.Id;
+
+    /// <summary>Key id of the publisher that signed the installed package (null: bundled, unsigned or a developer folder).</summary>
+    public string? PublisherKeyId { get; init; }
+
+    /// <summary>Installed from a .mitplugin package (has package.json, checked on every load).</summary>
+    public bool Packaged { get; init; }
 }
 
 /// <summary>

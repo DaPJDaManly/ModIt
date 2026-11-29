@@ -284,9 +284,49 @@ Other languages: any language that can speak JSON-RPC on stdio can implement the
 | First-party | Bundled or official registry | ModIt key | Enabled; permissions pre-shown at first run |
 | Verified | Official registry, verified publisher | Publisher key countersigned by registry | Installable with a permission prompt |
 | Community | Registry, unverified | Publisher key | Warning plus permission prompt |
-| Local / sideloaded | `.mitplugin` file | Optional | "Developer mode" toggle required, with a prominent warning |
+| Local / sideloaded | `.mitplugin` file | Optional | Installed turned off after a confirmation that shows the signature state (unsigned packages are flagged as such) and the permissions it asks for |
 
 See SECURITY_MODEL.md for signature formats and revocation.
+
+### 9.1 Packaging and signing (implemented in M8)
+
+```powershell
+modit plugin keygen --out my-key.json               # once; keep the file private, publish only the public key
+dotnet build -c Release                             # your plugin project
+modit plugin pack bin\Release\net10.0 --out my.plugin-1.0.0.mitplugin --key my-key.json
+modit plugin verify my.plugin-1.0.0.mitplugin
+```
+
+**What's inside a `.mitplugin`:**
+- **Contents:** a zip of the plugin's build folder (`plugin.json` plus your files).
+- **`package.json`:** lists every file with its SHA-256 and size, plus your public key.
+- **`package.sig`:** an ECDSA P-256 / SHA-256 signature over `package.json`.
+
+**How ModIt treats it:**
+- **On install:** ModIt verifies the package and shows the user who signed it and what it asks for. It installs the plugin turned off with nothing granted.
+- **On load:** ModIt verifies the package again every time it loads it.
+- **Updates:** keep your key. An update signed with a different key is refused.
+- **Bundled ids:** a package can't use an id that ships with ModIt.
+
+### 9.2 Registry (implemented in M8; no public registry yet)
+
+**What the registry is:** a static `index.json` plus `index.json.sig`, signed by a registry root key pinned in the app (`RegistryOptions`).
+
+**The index lists:**
+- publishers with their keys;
+- packages, each with a download URL, SHA-256 and size;
+- revocations: plugin versions, or publisher key ids.
+
+**How ModIt uses it:**
+- **Index checks:** ModIt refuses an expired index, and one older than the last it accepted.
+- **Installs:** packages must match the index's hash and be signed by the listed publisher.
+- **Trust labels:** plugins signed by a listed publisher are shown as "Verified publisher".
+- **Revocations:** a revoked plugin stops immediately, and stays stopped while offline.
+- **Signing the index:** `modit registry sign index.json --key root-key.json` signs an index.
+
+### 9.3 Sample
+
+`samples/ModIt.Sample.HelloGame` is a complete third-party game plugin (publisher "Sample Studio", no permissions). Its README walks through building, packing, signing and installing it.
 
 ## 10. Error reporting
 

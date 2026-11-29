@@ -12,7 +12,7 @@ namespace ModIt.Cli;
 public static class CliApp
 {
     private const string Usage = """
-        ModIt 0.1.0-dev (Milestone 1: core engine, developer CLI)
+        ModIt 0.8.0-alpha (developer CLI)
 
         Usage: modit [--home <dir>] <command> [options]
 
@@ -35,6 +35,14 @@ public static class CliApp
           verify <game> [--repair]                      Check deployed files and the staging store
           recover [<game>] [--resume]                   Roll back (default) or finish interrupted operations
           status                                        Summary of games, deployments and interrupted operations
+          diagnostics [--out <file.zip>]                Write a diagnostics bundle (redacted) to share when reporting a problem
+
+        Plugin publishing tools (no data directory needed):
+          plugin keygen --out <key.json>                Create a signing key (keep the file private; publish only its public key)
+          plugin pack <plugin-folder> --out <file.mitplugin> [--key <key.json>]
+                                                        Package a built plugin, signed when a key is given
+          plugin verify <file.mitplugin>                Check a package's files and signature
+          registry sign <index.json> --key <key.json>   Sign a registry index (writes index.json.sig)
 
         Data directory: --home, else MODIT_HOME, else %LOCALAPPDATA%\ModIt
         """;
@@ -48,6 +56,11 @@ public static class CliApp
             {
                 output.WriteLine(Usage);
                 return parsed.Positional.Count == 0 && !parsed.Has("help") ? 1 : 0;
+            }
+
+            if (parsed.Positional[0] is "plugin" or "registry")
+            {
+                return PluginTools.Run(parsed, output);
             }
 
             var home = parsed.Get("home") ?? KnownFolders.DefaultModItHome();
@@ -84,6 +97,15 @@ public static class CliApp
         var cmd = a.Positional[0];
         switch (cmd)
         {
+            case "diagnostics":
+            {
+                var path = Path.GetFullPath(a.Get("out") ?? $"modit-diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
+                var sections = DiagnosticsBundle.Write(app, path);
+                o.WriteLine($"Wrote {path} ({sections.Count} section(s): {string.Join(", ", sections)}).");
+                o.WriteLine("Personal data (your user folder, account name, e-mail addresses, keys) was removed. Nothing was sent; share the file only if you choose to.");
+                return 0;
+            }
+
             case "games":
                 foreach (var g in app.Library.ListGames())
                 {

@@ -67,9 +67,11 @@ public sealed partial class PluginItemViewModel : ObservableObject
         Publisher = info.Publisher;
         Description = info.Description;
         KindLabel = info.Kind == "game" ? "Game plugin" : info.Kind == "source" ? "Source plugin" : info.Kind;
-        Problems = info.Problems;
+        Problems = info.Revoked is { } revoked ? [.. info.Problems, "Revoked by the plugin registry: " + revoked] : info.Problems;
+        Trust = info.Trust;
+        IsTrustWarning = !info.Bundled && !info.Trust.StartsWith("Verified", StringComparison.Ordinal);
         Enabled = info.Enabled;
-        StateText = info.Problems.Count > 0 ? "Invalid" : info.State switch
+        StateText = info.Revoked is not null ? "Revoked" : info.Problems.Count > 0 ? "Invalid" : info.State switch
         {
             PluginRunState.Running => "Running",
             PluginRunState.Starting => "Starting",
@@ -101,6 +103,10 @@ public sealed partial class PluginItemViewModel : ObservableObject
     public string? Description { get; }
 
     public string KindLabel { get; }
+
+    public string Trust { get; }
+
+    public bool IsTrustWarning { get; }
 
     public string StateText { get; }
 
@@ -162,6 +168,59 @@ public sealed partial class PluginsViewModel(AppServices services) : PageViewMod
 
     [RelayCommand]
     private Task Refresh() => LoadAsync();
+
+    /// <summary>
+    /// Installs a .mitplugin the user chose. The package is verified first and the user sees who signed it and what it
+    /// asks for; it arrives turned off with nothing granted.
+    /// </summary>
+    [RelayCommand]
+    private async Task InstallFromFile()
+    {
+        if (Services.Plugins is not { } manager)
+        {
+            return;
+        }
+
+        var file = await Services.Dialogs.PickFileAsync("Install a plugin", "ModIt plugin", ["*.mitplugin"]);
+        if (file is null)
+        {
+            return;
+        }
+
+        var inspection = await Task.Run(() => manager.InspectPackage(file));
+        if (!inspection.CanInstall)
+        {
+            Services.Notifications.Show(NotificationLevel.Error, "Can't install this plugin", string.Join(" ", inspection.Problems));
+            return;
+        }
+
+        var trust = inspection.VerifiedPublisher is { } verified
+            ? $"Signed by verified publisher {verified}."
+            : inspection.Signed
+                ? $"Signed by a publisher ModIt can't verify (key {inspection.PublisherKeyId}). Only install it if you trust where you got it."
+                : "NOT signed: anyone could have made or changed this file. Only install it if you trust where you got it.";
+        var permissions = inspection.Permissions.Count == 0
+            ? "It asks for no permissions."
+            : "It asks for: " + string.Join("; ", inspection.Permissions.Select(p => p.Scope.Count > 0 ? $"{p.Description} ({string.Join(", ", p.Scope)})" : p.Description)) + ".";
+        var message = $"{inspection.Name} {inspection.Version} by {inspection.PublisherName}{(inspection.IsUpdate ? " (update)" : "")}\n\n{trust}\n\n{permissions}\n\n" +
+                      "It runs in a sandbox and is installed turned off; you choose what it may do before turning it on.";
+        if (!await Services.Dialogs.ConfirmAsync("Install plugin?", message, "Install", destructive: !inspection.Signed))
+        {
+            return;
+        }
+
+        var outcome = await Services.Jobs.Run($"Install {inspection.Name}", (_, _, _) =>
+        {
+            var result = manager.InstallPackage(file);
+            return result.CanInstall ? result : throw new ModIt.Core.ModItException(string.Join(" ", result.Problems));
+        });
+        if (outcome.Succeeded)
+        {
+            Services.Notifications.Show(NotificationLevel.Success, "Plugin installed", $"{inspection.Name} is installed and turned off. Review its permissions below, then turn it on.");
+            await Services.RefreshGameTypesAsync();
+            await LoadAsync();
+        }
+    }
 
     internal async Task SetEnabledAsync(PluginItemViewModel plugin, bool enabled)
     {

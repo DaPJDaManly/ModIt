@@ -57,7 +57,7 @@ public static partial class ModlistFile
         {
             list = JsonSerializer.Deserialize<Modlist>(bytes, Json);
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
         {
             throw new ModlistFormatException("This isn't a valid modlist: " + ex.Message);
         }
@@ -67,7 +67,17 @@ public static partial class ModlistFile
             throw new ModlistFormatException("The modlist is empty.");
         }
 
-        var problems = Validate(list);
+        List<string> problems;
+        try
+        {
+            problems = Validate(list).ToList();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or FormatException or JsonException)
+        {
+            // Free-form JSON parts (source references, extensions) with the wrong types or invalid text.
+            throw new ModlistFormatException("The modlist is invalid: " + ex.Message);
+        }
+
         if (problems.Count > 0)
         {
             throw new ModlistFormatException("The modlist is invalid: " + string.Join("; ", problems.Take(10)) + (problems.Count > 10 ? "; …" : ""));
