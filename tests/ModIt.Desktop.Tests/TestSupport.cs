@@ -117,6 +117,14 @@ public sealed class FakeDialogs : IDialogService
     public Task<string?> SaveFileAsync(string title, string suggestedName, string extension) => Task.FromResult(SaveTargets.Dequeue());
 
     public Task<int?> ChooseAsync(string title, string message, IReadOnlyList<string> options) => Task.FromResult(Choices.Dequeue());
+
+    public string? CopiedText { get; private set; }
+
+    public Task CopyTextAsync(string text)
+    {
+        CopiedText = text;
+        return Task.CompletedTask;
+    }
 }
 
 public sealed class FakeTheme : IThemeService
@@ -130,7 +138,8 @@ public sealed class FakeTheme : IThemeService
 public sealed class DesktopTestEnv : IDisposable
 {
     /// <param name="withUploadSource">Also installs the GitHub upload source (from the test output's samples folder) and plugin mod sources.</param>
-    public DesktopTestEnv(bool withPlugins = false, bool withUploadSource = false)
+    /// <param name="gameTypes">Game types to offer without plugins (e.g. a fake one whose setups are grouped).</param>
+    public DesktopTestEnv(bool withPlugins = false, bool withUploadSource = false, ModIt.Core.IGameIntegrations? gameTypes = null)
     {
         Root = Path.Combine(Path.GetTempPath(), "modit-tests", "desktop-" + Guid.NewGuid().ToString("N")[..10]);
         GameDir = Path.Combine(Root, "game");
@@ -160,7 +169,7 @@ public sealed class DesktopTestEnv : IDisposable
             }
         }
 
-        Core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), integrations: integrations);
+        Core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), integrations: (ModIt.Core.IGameIntegrations?)integrations ?? gameTypes);
         Services = new AppServices(Core, Dialogs, new FakeTheme(), new NotificationsViewModel(TimeSpan.FromMilliseconds(50)), Plugins, integrations, Sources);
     }
 

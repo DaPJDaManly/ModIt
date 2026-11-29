@@ -207,6 +207,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, INavigator
         Show(new GameWorkspaceViewModel(Services, gameId));
     }
 
+    public void OpenGameGroup(string typeKey)
+    {
+        _openingGame = true;
+        SelectedNav = NavItems.First(n => n.Key == "games");
+        _openingGame = false;
+        Show(new GameGroupViewModel(Services, typeKey));
+    }
+
     public void GoHome() => Navigate("home");
 
     public void GoToGames() => Navigate("games");

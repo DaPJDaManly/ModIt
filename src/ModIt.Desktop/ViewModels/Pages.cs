@@ -55,7 +55,16 @@ public sealed record GameSummary(string GameId, string Name, string Path, string
 
     public string ModCountText => ModCount == 1 ? "1 mod" : $"{ModCount} mods";
 
-    public string StatusText => IsDeployed ? $"Deployed: {ActiveProfile}" : ProfileCount == 0 ? "No profile yet" : "Not deployed";
+    /// <summary>Set for a game type whose setups are grouped (e.g. one per mod loader and version): its type key.</summary>
+    public string? GroupKey { get; init; }
+
+    /// <summary>This tile stands for all setups of one game (opens their page).</summary>
+    public bool IsGroup { get; init; }
+
+    /// <summary>Replaces the deploy status line (e.g. "2 of 3 modlists deployed" on a group).</summary>
+    public string? StatusOverride { get; init; }
+
+    public string StatusText => StatusOverride ?? (IsDeployed ? $"Deployed: {ActiveProfile}" : ProfileCount == 0 ? "No profile yet" : "Not deployed");
 
     public string LastActiveText => LastActive is { } t ? Ago.Text(t) : "";
 }
@@ -218,11 +227,39 @@ internal static class GameQueries
                     ArtworkHeader = Art("header"),
                     ArtworkHero = Art("hero"),
                     ArtworkLogo = Art("logo"),
+                    GroupKey = type?.ManagedFolder is not null ? type.Key : null,
                 });
             }
         }
 
         return result.OrderByDescending(s => s.LastActive ?? DateTimeOffset.MinValue).ToList();
+    }
+
+    /// <summary>
+    /// What My Games shows: each ordinary game, and one tile per grouped game type standing for all its setups.
+    /// </summary>
+    public static List<GameSummary> LibraryTiles(ModItApp core, IReadOnlyList<GameSummary> summaries)
+    {
+        var tiles = summaries.Where(s => s.GroupKey is null).ToList();
+        foreach (var group in summaries.Where(s => s.GroupKey is not null).GroupBy(s => s.GroupKey!))
+        {
+            var type = core.Integrations.GameTypes.FirstOrDefault(t => t.Key == group.Key);
+            var term = (type?.InstanceTerm ?? "Installation").ToLowerInvariant();
+            var count = group.Count();
+            var deployed = group.Count(g => g.IsDeployed);
+            tiles.Add(new GameSummary("group:" + group.Key, type?.DisplayName ?? group.First().TypeName, "", "", group.Sum(g => g.ModCount), 0)
+            {
+                IsGroup = true,
+                GroupKey = group.Key,
+                TypeName = count == 1 ? $"1 {term}" : $"{count} {term}s",
+                IsDeployed = deployed > 0,
+                StatusOverride = deployed == 0 ? "Nothing deployed" : $"{deployed} of {count} deployed",
+                LastActive = group.Max(g => g.LastActive),
+                ArtworkHeader = group.Select(g => g.ArtworkHeader).FirstOrDefault(a => a is not null),
+            });
+        }
+
+        return tiles.OrderByDescending(s => s.LastActive ?? DateTimeOffset.MinValue).ToList();
     }
 }
 
@@ -281,7 +318,7 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
 
     public override async Task LoadAsync()
     {
-        _all = await Task.Run(() => GameQueries.Summaries(Services.Core));
+        _all = await Task.Run(() => GameQueries.LibraryTiles(Services.Core, GameQueries.Summaries(Services.Core)));
         HasGames = _all.Count > 0;
         IsLoaded = true;
         OnPropertyChanged(nameof(CountText));
@@ -406,121 +443,42 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
         }
     }
 
-    /// <summary>
-    /// A new installation in ModIt's own folder for the game type (&lt;folder&gt;\Instances\&lt;name&gt;): asks for the
-    /// settings and a name, then sets it up (launcher, runtime, loader) as a background job.
-    /// </summary>
+    /// <summary>A new installation in ModIt's own folder for the game type, set up for the user.</summary>
     [RelayCommand]
     private async Task CreateManaged(GameTypeChoice choice)
     {
-        if (choice.Type is not { } type)
+        if (choice.Type is { } type)
         {
-            return;
+            IsAddPanelOpen = false;
+            await GameAdding.CreateManagedAsync(Services, type);
+            await LoadAsync();
         }
-
-        var settings = await AskSettingsAsync(Services, type, null);
-        if (settings is null)
-        {
-            return;
-        }
-
-        var suggested = string.Join(" ", settings.Values.Select(v => v.Length > 0 ? char.ToUpperInvariant(v[0]) + v[1..] : v));
-        var name = await Services.Dialogs.PromptAsync($"Name the new {type.InstanceTerm.ToLowerInvariant()}", "Name", suggested.Length > 0 ? suggested : type.DisplayName);
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            return;
-        }
-
-        IsAddPanelOpen = false;
-        await CreateAndSetUpAsync(type, name, settings, null);
     }
 
-    /// <summary>A modpack (as offered by a mod source plugin) becomes a new installation with its loader, version and mods.</summary>
+    /// <summary>A modpack becomes a new installation with its loader, version and mods.</summary>
     [RelayCommand]
     private async Task ImportPackAsNew(GameTypeChoice choice)
     {
-        if (choice.Type is not { } type || Services.Core.Modlists.ForeignImportersFor(type).FirstOrDefault() is not { } source)
+        if (choice.Type is { } type)
         {
-            return;
-        }
-
-        var path = await Services.Dialogs.PickFileAsync($"Choose a {source.ProfileImportLabel}", source.ProfileImportLabel!, source.ProfileImportPatterns);
-        if (path is null)
-        {
-            return;
-        }
-
-        var read = await Services.Jobs.Run($"Read {Path.GetFileName(path)}", (core, _, ct) => core.Modlists.ReadForeignProfileFor(type.Key, source.PluginId, path, ct));
-        if (!read.Succeeded || read.Value is not { } pack)
-        {
-            return;
-        }
-
-        var made = string.Join(" ", type.Settings.Select(s => pack.Settings.GetValueOrDefault(s.Key)).Where(v => v is not null));
-        var message = $"{pack.Format}: {pack.Mods.Count} mod(s){(made.Length > 0 ? $", made for {made}" : "")}.\n\n" +
-                      string.Join("\n\n", pack.Notes.Take(4)) +
-                      $"\n\nModIt will create a new {type.InstanceTerm.ToLowerInvariant()} for it, set it up, install the mods and deploy them.";
-        var name = pack.Name ?? Path.GetFileNameWithoutExtension(path);
-        if (!await Services.Dialogs.ConfirmAsync($"Create \"{name}\"?", message, "Create"))
-        {
-            return;
-        }
-
-        IsAddPanelOpen = false;
-        await CreateAndSetUpAsync(type, name, pack.Settings, (source.PluginId, pack));
-    }
-
-    private async Task CreateAndSetUpAsync(GameTypeDescriptor type, string name, IReadOnlyDictionary<string, string> settings, (string SourceId, ForeignProfile Pack)? pack)
-    {
-        string? gameId = null;
-        var outcome = await Services.Jobs.Run($"Create {name}", (core, progress, ct) =>
-        {
-            gameId = UniqueGameId(core, name);
-            core.CreateManagedGame(type, name, gameId, settings);
-            if (pack is null)
-            {
-                core.CreateProfile(gameId, "Main");
-            }
-
-            var setup = core.SetUpManagedGame(gameId, progress, ct);
-            ModlistImportResult? imported = null;
-            if (pack is { } p)
-            {
-                imported = core.Modlists.ImportForeignProfile(gameId, p.SourceId, p.Pack, "Main", progress, ct);
-                core.Deploy(gameId, "Main");
-            }
-
-            return (setup, imported);
-        });
-        await LoadAsync();
-        if (gameId is null || Services.Core.Library.FindGame(gameId) is null)
-        {
-            return;
-        }
-
-        if (outcome.Succeeded)
-        {
-            var (setup, imported) = outcome.Value;
-            var mods = imported is null ? "" : $" {imported.Items.Count(i => i.Outcome == ImportOutcome.Installed)} of {imported.Items.Count} mods installed.";
-            Services.Notifications.Show(NotificationLevel.Success, $"{name} is ready", $"Press Play to open the game's launcher with it selected.{mods} {string.Join(" ", setup.Notes.TakeLast(1))}");
-        }
-        else
-        {
-            Services.Notifications.Show(NotificationLevel.Warning, $"{name} isn't fully set up", "It was created; open it and choose Set up now to try the rest again.");
-        }
-
-        Services.Navigator.OpenGame(gameId);
-        if (pack is { Pack.Unavailable.Count: > 0 } missing)
-        {
-            var list = missing.Pack.Unavailable;
-            var lines = string.Join("\n", list.Take(25).Select(u => $"• {u.Name}: {u.Reason}")) + (list.Count > 25 ? $"\n…and {list.Count - 25} more" : "");
-            await Services.Dialogs.ConfirmAsync(list.Count == 1 ? "1 mod couldn't be downloaded" : $"{list.Count} mods couldn't be downloaded",
-                $"{lines}\n\nDownload these yourself, then use Install from file on the Mods tab. To get a link to each one's page, import the same file on the Modlists page.", "OK");
+            IsAddPanelOpen = false;
+            await GameAdding.ImportPackAsync(Services, type);
+            await LoadAsync();
         }
     }
 
     [RelayCommand]
-    private void OpenGame(GameSummary game) => Services.Navigator.OpenGame(game.GameId);
+    private void OpenGame(GameSummary game)
+    {
+        if (game is { IsGroup: true, GroupKey: { } key })
+        {
+            Services.Navigator.OpenGameGroup(key);
+        }
+        else
+        {
+            Services.Navigator.OpenGame(game.GameId);
+        }
+    }
 
     /// <summary>
     /// Adds a game. The kinds of game on offer come from game plugins; with none available, a built-in
@@ -550,70 +508,15 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
         await AddAsync(type, null, null);
     }
 
-    /// <summary>
-    /// Adds one game: its folder (given, found through Steam, or chosen), a name (given or asked), and its settings.
-    /// Returns whether it was added.
-    /// </summary>
     private async Task<bool> AddAsync(GameTypeDescriptor? type, string? knownFolder, string? knownName)
     {
-        // Store detection first (the core scans store libraries; plugins never scan disks).
-        var folder = knownFolder;
-        if (folder is null && type?.SteamAppId is { } appId && Services.Core.Stores.FindSteamApp(appId) is { } found &&
-            await Services.Dialogs.ConfirmAsync($"Found {type.DisplayName}", $"{type.DisplayName} is installed through Steam at:\n{found}\n\nManage this installation?", "Use this folder"))
+        var added = await GameAdding.AddFolderAsync(Services, type, knownFolder, knownName);
+        if (added)
         {
-            folder = found;
-        }
-
-        folder ??= await Services.Dialogs.PickFolderAsync(type is null ? "Choose the game's folder" : $"Choose the {type.DisplayName} folder");
-        if (folder is null)
-        {
-            return false;
-        }
-
-        var defaultName = type is { AddMode: "detect" } ? type.DisplayName : Path.GetFileName(folder.TrimEnd('\\', '/'));
-        var name = knownName ?? await Services.Dialogs.PromptAsync("Name this game", "Display name", defaultName);
-        if (name is null)
-        {
-            return false;
-        }
-
-        IReadOnlyDictionary<string, string>? settings = null;
-        if (type is { Settings.Count: > 0 })
-        {
-            settings = await AskSettingsAsync(Services, type, null);
-            if (settings is null)
-            {
-                return false;
-            }
-        }
-
-        var outcome = await Services.Jobs.Run($"Add {name}", (core, _, _) =>
-        {
-            var id = UniqueGameId(core, name);
-            if (type is not null)
-            {
-                core.AddGame(type, name, folder, id, settings);
-            }
-            else
-            {
-                core.RegisterGame(id, name, FolderGamePluginId, new GameDefinition
-                {
-                    Roots = new() { ["game"] = "" },
-                    DefaultInstallPlan = InstallPlan.Everything("game"),
-                });
-                core.AddInstallation(id, folder);
-            }
-
-            return id;
-        });
-
-        if (outcome.Succeeded)
-        {
-            Services.Notifications.Show(NotificationLevel.Success, "Game added", $"{name} is ready. Install mods from archives on your computer.");
             await LoadAsync();
         }
 
-        return outcome.Succeeded;
+        return added;
     }
 
     /// <summary>Asks for each setting the game's plugin declares (a choice, or text). Null when the user cancels.</summary>

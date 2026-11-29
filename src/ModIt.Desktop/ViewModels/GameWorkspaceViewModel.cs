@@ -599,6 +599,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         Launchable = Services.Core.CanLaunch(_gameId);
         IsManaged = GameDefinition.FromJson(data.game.DefinitionJson).Managed;
         RefreshSettings();
+        OnPropertyChanged(nameof(BackText));
 
         // Sections contributed by available mod sources.
         var available = Services.Core.GameKey(_gameId) is { } key
@@ -940,8 +941,23 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
     }
 
+    /// <summary>Where Back goes: the game's own page when its setups are grouped (e.g. all modlists of one game), else My Games.</summary>
+    private string? GroupKey => GameType() is { ManagedFolder: not null } t ? t.Key : null;
+
+    public string BackText => GroupKey is not null ? GameType()!.DisplayName : "My Games";
+
     [RelayCommand]
-    private void Back() => Services.Navigator.GoToGames();
+    private void Back()
+    {
+        if (GroupKey is { } key)
+        {
+            Services.Navigator.OpenGameGroup(key);
+        }
+        else
+        {
+            Services.Navigator.GoToGames();
+        }
+    }
 
     [RelayCommand]
     private void OpenFolder()

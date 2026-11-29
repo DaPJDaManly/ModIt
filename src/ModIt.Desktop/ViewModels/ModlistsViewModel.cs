@@ -309,6 +309,7 @@ public sealed partial class ModlistsViewModel(AppServices services) : PageViewMo
         PreviewRows.Clear();
         Unavailable.Clear();
         OnPropertyChanged(nameof(HasUnavailable));
+        OnPropertyChanged(nameof(UnavailableText));
     }
 
     [RelayCommand]
@@ -392,14 +393,7 @@ public sealed partial class ModlistsViewModel(AppServices services) : PageViewMo
             ForeignRows.Add($"{m.PackageId}{(m.Version is "" ? " (newest compatible)" : " " + m.Version)}{(m.Enabled ? "" : " (disabled)")}");
         }
 
-        Unavailable.Clear();
-        foreach (var u in profile.Unavailable)
-        {
-            Unavailable.Add(new UnavailableRow(u.Name, u.Reason, u.Url));
-        }
-
-        OnPropertyChanged(nameof(HasUnavailable));
-        OnPropertyChanged(nameof(UnavailableTitle));
+        ShowUnavailable(profile.Unavailable);
         ImportProfileName = UniqueProfileName(game.GameId, profile.Name ?? "Imported");
         PreviewSummary = $"{profile.Format}: {profile.Mods.Count} mod(s). They'll be downloaded from {source.DisplayName}; your other mod manager isn't changed.";
         ForeignVisible = true;
@@ -408,7 +402,31 @@ public sealed partial class ModlistsViewModel(AppServices services) : PageViewMo
     /// <summary>Mods in the foreign profile or pack that can't be downloaded automatically.</summary>
     public ObservableCollection<UnavailableRow> Unavailable { get; } = [];
 
+    /// <summary>Shows the mods a profile or pack can't get automatically (replacing any shown before).</summary>
+    public void ShowUnavailable(IEnumerable<ModIt.Core.UnavailableMod> mods)
+    {
+        Unavailable.Clear();
+        foreach (var u in mods)
+        {
+            Unavailable.Add(new UnavailableRow(u.Name, u.Reason, u.Url));
+        }
+
+        OnPropertyChanged(nameof(HasUnavailable));
+        OnPropertyChanged(nameof(UnavailableText));
+        OnPropertyChanged(nameof(UnavailableTitle));
+    }
+
     public bool HasUnavailable => Unavailable.Count > 0;
+
+    /// <summary>The same list as plain text (one mod per line: name — reason — page), to paste anywhere.</summary>
+    public string UnavailableText => UnavailableList.Format(Unavailable.Select(u => (u.Name, u.Reason, u.Url)));
+
+    [RelayCommand]
+    private async Task CopyUnavailable()
+    {
+        await Services.Dialogs.CopyTextAsync(UnavailableText);
+        Services.Notifications.Show(NotificationLevel.Info, "List copied", $"{Unavailable.Count} mod(s) with their pages, ready to paste.");
+    }
 
     public string UnavailableTitle => Unavailable.Count == 1 ? "1 mod can't be downloaded automatically" : $"{Unavailable.Count} mods can't be downloaded automatically";
 

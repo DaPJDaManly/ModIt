@@ -20,5 +20,6 @@
     <DataTemplate DataType="vm:ModlistsViewModel"><views:ModlistsView /></DataTemplate>
     <DataTemplate DataType="vm:UploadViewModel"><views:UploadView /></DataTemplate>
     <DataTemplate DataType="vm:CommunityViewModel"><views:CommunityView /></DataTemplate>
+    <DataTemplate DataType="vm:GameGroupViewModel"><views:GameGroupView /></DataTemplate>
   </Application.DataTemplates>
 </Application>

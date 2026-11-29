@@ -1,0 +1,67 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ModIt.Desktop.ViewModels"
+             xmlns:v="using:ModIt.Desktop.Views"
+             x:Class="ModIt.Desktop.Views.GameGroupView"
+             x:DataType="vm:GameGroupViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PagePadding}" Spacing="24" MaxWidth="{StaticResource PageMaxWidth}">
+      <Button Classes="subtle" Command="{Binding BackCommand}" HorizontalAlignment="Left" Padding="10,6" Margin="-10,-8,0,-8"
+              AutomationProperties.Name="Back to My Games" ToolTip.Tip="Back to My Games">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <PathIcon Data="{StaticResource IconBack}" Width="14" Height="14" />
+          <TextBlock Text="My Games" />
+        </StackPanel>
+      </Button>
+
+      <!-- Header -->
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4" VerticalAlignment="Center">
+          <TextBlock Classes="title" Text="{Binding Title}" />
+          <TextBlock Classes="muted" Text="{Binding CountText}" IsVisible="{Binding HasInstances}" />
+        </StackPanel>
+        <WrapPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+          <Button Content="Use existing folder" Command="{Binding UseFolderCommand}" Margin="0,0,10,0"
+                  ToolTip.Tip="Manage a folder you already have" />
+          <Button Content="{Binding ImportText}" Command="{Binding ImportPackCommand}" IsVisible="{Binding CanImport}" Margin="0,0,10,0"
+                  ToolTip.Tip="Creates a new one with the pack's loader, version and mods" />
+          <Button Classes="primary" Command="{Binding CreateCommand}" ToolTip.Tip="ModIt creates it in its own folder and sets it up for you">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="{StaticResource IconPlus}" />
+              <TextBlock Text="{Binding CreateText}" />
+            </StackPanel>
+          </Button>
+        </WrapPanel>
+      </Grid>
+
+      <TextBlock Classes="heading" Text="{Binding Heading}" IsVisible="{Binding HasInstances}" />
+
+      <!-- Empty state -->
+      <Border Classes="card" Padding="32,36" IsVisible="{Binding IsEmpty}">
+        <StackPanel Spacing="8" HorizontalAlignment="Center" MaxWidth="560">
+          <PathIcon Classes="large" Data="{StaticResource IconGames}" Foreground="{DynamicResource AccentBrush}" />
+          <TextBlock Classes="subheading" Text="{Binding Heading}" HorizontalAlignment="Center" />
+          <TextBlock Classes="muted" Text="{Binding EmptyText}" TextWrapping="Wrap" TextAlignment="Center" />
+        </StackPanel>
+      </Border>
+
+      <!-- One tile per setup -->
+      <ItemsControl ItemsSource="{Binding Instances}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel ItemWidth="300" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:GameSummary">
+            <Button Classes="tile" Margin="0,0,16,16" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                    Command="{Binding $parent[UserControl].((vm:GameGroupViewModel)DataContext).OpenInstanceCommand}" CommandParameter="{Binding}"
+                    AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}">
+              <v:GameTile />
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

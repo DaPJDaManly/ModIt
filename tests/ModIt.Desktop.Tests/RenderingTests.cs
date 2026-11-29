@@ -179,6 +179,102 @@ public sealed class RenderingTests : IDisposable
         big.Close();
     });
 
+    /// <summary>
+    /// A game whose plugin manages several setups shows as one tile in My Games; it opens a page of setup tiles, each
+    /// opening its workspace (whose Back returns there). Also the list of mods an import can't download, as text.
+    /// </summary>
+    [Fact]
+    public Task GroupedGame_AndUnavailableList_Render() => Ui.Run(() =>
+    {
+        var blocks = new GroupedGameTypes();
+        using var env = new DesktopTestEnv(gameTypes: blocks);
+        var type = blocks.GameTypes[0];
+        foreach (var (id, name, loader) in new[] { ("fab", "Speedy Fabric", "fabric"), ("neo", "Create Pack", "neoforge"), ("van", "Plain", "fabric") })
+        {
+            var folder = Path.Combine(env.Root, "instances", id);
+            Directory.CreateDirectory(folder);
+            env.Core.AddGame(type, name, folder, id, new Dictionary<string, string> { ["loader"] = loader, ["gameVersion"] = "1.21.1" });
+            env.Core.CreateProfile(id, "Main");
+        }
+
+        env.Core.RegisterGame("other", "Other Game", GamesViewModel.FolderGamePluginId, new ModIt.Core.GameDefinition
+        {
+            Roots = new() { ["game"] = "" },
+            DefaultInstallPlan = ModIt.Installation.InstallPlan.Everything("game"),
+        });
+        env.Core.AddInstallation("other", env.GameDir);
+
+        var shell = new MainWindowViewModel(env.Services, new DialogHost());
+        var window = new MainWindow { DataContext = shell, Width = 1360, Height = 860 };
+        window.Show();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Key == "games");
+        var games = (GamesViewModel)shell.CurrentPage!;
+        Ui.Wait(games.LoadAsync());
+        Assert.Equal(["Block Game: Java Edition", "Other Game"], games.Games.Select(g => g.Name).Order(StringComparer.Ordinal));
+        var tile = games.Games.Single(g => g.IsGroup);
+        Assert.Equal("3 modlists", tile.TypeName);
+        Capture(window, "grouped-games");
+
+        games.OpenGameCommand.Execute(tile);
+        var group = Assert.IsType<GameGroupViewModel>(shell.CurrentPage);
+        Ui.Wait(group.LoadAsync());
+        Assert.Equal(["Create Pack", "Plain", "Speedy Fabric"], group.Instances.Select(i => i.Name).Order(StringComparer.Ordinal));
+        Assert.Equal("Create new modlist", group.CreateText);
+        Capture(window, "group-page");
+        AssertInteractiveControlsLabelled(window, "group page");
+
+        group.OpenInstanceCommand.Execute(group.Instances.Single(i => i.Name == "Speedy Fabric"));
+        var ws = Assert.IsType<GameWorkspaceViewModel>(shell.CurrentPage);
+        Ui.Wait(ws.LoadAsync());
+        Assert.Equal("Block Game: Java Edition", ws.BackText);
+        ws.BackCommand.Execute(null);
+        Assert.IsType<GameGroupViewModel>(shell.CurrentPage);
+
+        shell.SelectedNav = shell.NavItems.Single(n => n.Key == "modlists");
+        var modlists = (ModlistsViewModel)shell.CurrentPage!;
+        Ui.Wait(modlists.LoadAsync());
+        modlists.ShowUnavailable(
+        [
+            new ModIt.Core.UnavailableMod("Just Enough Items (JEI)", "Not on Modrinth; download it from CurseForge", "https://www.curseforge.com/minecraft/mc-mods/jei"),
+            new ModIt.Core.UnavailableMod("Neo Only", "On Modrinth, but not for fabric 1.21.1", "https://www.curseforge.com/minecraft/mc-mods/neo-only"),
+            new ModIt.Core.UnavailableMod("Faithful 32x", "Resource packs, shaders and other extras aren't imported", null),
+        ]);
+        Assert.Equal(
+            "Just Enough Items (JEI) — Not on Modrinth; download it from CurseForge — https://www.curseforge.com/minecraft/mc-mods/jei" + Environment.NewLine +
+            "Neo Only — On Modrinth, but not for fabric 1.21.1 — https://www.curseforge.com/minecraft/mc-mods/neo-only" + Environment.NewLine +
+            "Faithful 32x — Resource packs, shaders and other extras aren't imported",
+            modlists.UnavailableText);
+        Capture(window, "modlists-unavailable");
+        AssertInteractiveControlsLabelled(window, "unavailable list");
+        Ui.Wait(modlists.CopyUnavailableCommand.ExecuteAsync(null));
+        Assert.Equal(modlists.UnavailableText, env.Dialogs.CopiedText);
+        window.Close();
+    });
+
+    /// <summary>A game type whose setups are grouped, like one per mod loader and version.</summary>
+    private sealed class GroupedGameTypes : ModIt.Core.IGameIntegrations
+    {
+        public IReadOnlyList<ModIt.Core.GameTypeDescriptor> GameTypes { get; } =
+        [
+            new("test.blocks", "instance", "Block Game: Java Edition", "Setups with their own mods.", new Dictionary<string, string> { ["instance"] = "" }, "folder")
+            {
+                ManagedFolder = "BlockGame",
+                InstanceTerm = "Modlist",
+                Settings =
+                [
+                    new ModIt.Core.GameSetting("loader", "Mod loader", ["fabric", "neoforge"], "fabric", null),
+                    new ModIt.Core.GameSetting("gameVersion", "Version", [], "1.21.1", null),
+                ],
+            },
+        ];
+
+        public bool IsAvailable(string pluginId) => true;
+
+        public ModIt.Core.InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName,
+            string? packageHint, IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) =>
+            new(ModIt.Installation.InstallPlan.Everything("instance"), null, null, []);
+    }
+
     [Fact]
     public Task LightTheme_Renders() => Ui.Run(() =>
     {

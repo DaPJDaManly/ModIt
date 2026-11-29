@@ -93,10 +93,18 @@
       <Border Classes="card" Padding="24,20" IsVisible="{Binding HasUnavailable}">
         <StackPanel Spacing="12">
           <StackPanel Spacing="4">
+            <Grid ColumnDefinitions="*,Auto">
             <StackPanel Orientation="Horizontal" Spacing="10">
               <PathIcon Data="{StaticResource IconWarning}" Foreground="{DynamicResource WarningBrush}" />
               <TextBlock Classes="heading" Text="{Binding UnavailableTitle}" />
             </StackPanel>
+            <Button Grid.Column="1" Command="{Binding CopyUnavailableCommand}" ToolTip.Tip="Copy the list as text, with each mod's page">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Data="{StaticResource IconModlists}" />
+                <TextBlock Text="Copy list" />
+              </StackPanel>
+            </Button>
+            </Grid>
             <TextBlock Classes="muted small" TextWrapping="Wrap"
                        Text="Download these from their pages yourself, then install each with Install from file on the game's Mods tab (or drop them on the Downloads page)." />
           </StackPanel>
@@ -123,6 +131,11 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </Border>
+          <StackPanel Spacing="6">
+            <TextBlock Classes="label" Text="As text (one mod per line: name — reason — page)" />
+            <TextBox Classes="mono" Text="{Binding UnavailableText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                     MaxHeight="180" AutomationProperties.Name="Mods that can't be downloaded, as text" />
+          </StackPanel>
         </StackPanel>
       </Border>
 

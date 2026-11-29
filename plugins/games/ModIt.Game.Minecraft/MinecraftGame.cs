@@ -27,11 +27,11 @@ public sealed partial class MinecraftGame : GamePlugin
                 Description = "An instance with its own mods, resource packs and shader packs. ModIt can create one for you (with the official launcher, Java and your mod loader), or manage an instance folder you already have.",
                 Roots = new Dictionary<string, string> { ["instance"] = "" },
                 AddMode = "folder",
-                Managed = new ManagedGameDto("Minecraft", "Instance"),
+                Managed = new ManagedGameDto("Minecraft", "Modlist"),
                 ProfileTerm = "Profile",
                 Views =
                 [
-                    new GameViewDto("overview", "Instance", "overview"),
+                    new GameViewDto("overview", "Overview", "overview"),
                     new GameViewDto("mods", "Mods", "mods", "mods/"),
                     new GameViewDto("resourcepacks", "Resource packs", "mods", "resourcepacks/"),
                     new GameViewDto("shaderpacks", "Shader packs", "mods", "shaderpacks/"),

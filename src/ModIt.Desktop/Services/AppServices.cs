@@ -6,6 +6,9 @@ public interface INavigator
 {
     void OpenGame(string gameId);
 
+    /// <summary>Opens the page listing every setup of a grouped game type ("pluginId:gameType").</summary>
+    void OpenGameGroup(string typeKey);
+
     void GoHome();
 
     void GoToGames();
@@ -73,6 +76,10 @@ public sealed class AppServices(ModItApp core, IDialogService dialogs, IThemeSer
         public static NullNavigator Instance { get; } = new();
 
         public void OpenGame(string gameId)
+        {
+        }
+
+        public void OpenGameGroup(string typeKey)
         {
         }
 

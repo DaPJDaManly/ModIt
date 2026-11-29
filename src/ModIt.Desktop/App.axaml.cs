@@ -87,6 +87,14 @@ internal sealed class AvaloniaThemeService(Application app) : IThemeService
 
 internal sealed class AvaloniaDialogService(Window owner, DialogHost host) : IDialogService
 {
+    public async Task CopyTextAsync(string text)
+    {
+        if (owner.Clipboard is { } clipboard)
+        {
+            await Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(clipboard, text);
+        }
+    }
+
     public async Task<string?> PickArchiveAsync(string title)
     {
         var files = await owner.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions

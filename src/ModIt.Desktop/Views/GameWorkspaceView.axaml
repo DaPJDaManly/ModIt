@@ -24,10 +24,10 @@
       </Border>
       <Grid Margin="32,18,32,22" RowDefinitions="Auto,*,Auto">
         <Button Classes="subtle" Command="{Binding BackCommand}" HorizontalAlignment="Left" Padding="10,6"
-                AutomationProperties.Name="Back to My Games" ToolTip.Tip="Back to My Games">
+                AutomationProperties.Name="{Binding BackText, StringFormat='Back to {0}'}" ToolTip.Tip="{Binding BackText, StringFormat='Back to {0}'}">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <PathIcon Data="{StaticResource IconBack}" Foreground="White" Width="14" Height="14" />
-            <TextBlock Text="My Games" Foreground="White" />
+            <TextBlock Text="{Binding BackText}" Foreground="White" />
           </StackPanel>
         </Button>
         <Grid Grid.Row="2" ColumnDefinitions="*,Auto">

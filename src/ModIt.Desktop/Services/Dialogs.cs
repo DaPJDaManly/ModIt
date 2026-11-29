@@ -20,6 +20,9 @@ public interface IDialogService
     Task<string?> PickFileAsync(string title, string filterName, IReadOnlyList<string> patterns);
 
     Task<string?> SaveFileAsync(string title, string suggestedName, string extension);
+
+    /// <summary>Puts text on the clipboard.</summary>
+    Task CopyTextAsync(string text) => Task.CompletedTask;
 }
 
 /// <summary>A modal dialog shown as an overlay inside the main window.</summary>

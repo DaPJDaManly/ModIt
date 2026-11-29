@@ -121,7 +121,7 @@
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:GameSummary">
-            <Button Classes="tile" Margin="0,0,16,16"
+            <Button Classes="tile" Margin="0,0,16,16" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                     Command="{Binding $parent[UserControl].((vm:GamesViewModel)DataContext).OpenGameCommand}" CommandParameter="{Binding}"
                     AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}">
               <v:GameTile />
