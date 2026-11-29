@@ -1,0 +1,259 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using ModIt.Plugins.Protocol;
+
+namespace ModIt.Game.Minecraft;
+
+/// <summary>
+/// Plans a Minecraft installation the way CurseForge's app lays one out: ModIt's "Minecraft" folder holds a shared
+/// Install folder (the official launcher, Java, and the launcher's own assets/libraries/versions) and one folder per
+/// instance under Instances. Only official sources are used, and the host verifies everything it downloads:
+/// <list type="bullet">
+/// <item>the official launcher (Minecraft.exe) from Mojang, checked by its Mojang Authenticode signature;</item>
+/// <item>the Java runtime Mojang lists for that Minecraft version, file by file with Mojang's SHA-1s, into Install/java;</item>
+/// <item>Fabric / Quilt: the version file from their official metadata service (the launcher fetches the libraries);</item>
+/// <item>NeoForge / Forge: their official installer (SHA-1 from their Maven), run with that Java to install the client.</item>
+/// </list>
+/// Each instance gets a launcher profile whose game directory is its instance folder. The official launcher signs the
+/// player in (ModIt never sees the account) and downloads the game itself on first start.
+/// </summary>
+public sealed partial class MinecraftGame
+{
+    public const string LauncherUrl = "https://launcher.mojang.com/download/Minecraft.exe";
+    public const string VersionManifestUrl = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+    public const string JavaRuntimesUrl = "https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
+
+    private static readonly string[] LauncherSigners = ["Mojang AB", "Microsoft Corporation"];
+
+    /// <summary>The launcher's default memory flags with more memory, since mod packs need it.</summary>
+    private const string ModdedJavaArgs = "-Xmx4G -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M";
+
+    public override async Task<GameSetupResult> SetupAsync(GameSetupParams request, CancellationToken cancellationToken)
+    {
+        var loader = request.Settings.GetValueOrDefault("loader") is { Length: > 0 } l ? l : "vanilla";
+        var mc = request.Settings.GetValueOrDefault("gameVersion")?.Trim() ?? "";
+        if (!GameVersionPattern().IsMatch(mc))
+        {
+            throw Fail($"'{mc}' isn't a Minecraft version (for example 1.21.1).");
+        }
+
+        var steps = new List<SetupStepDto>
+        {
+            new() { Kind = "download", Label = "Minecraft launcher", Url = LauncherUrl, Target = Install("minecraft.exe"), Signers = LauncherSigners },
+        };
+        var notes = new List<string>();
+
+        // 1. The Minecraft version and the Java it needs.
+        var manifest = await JsonAsync(VersionManifestUrl, cancellationToken);
+        var entry = (manifest["versions"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(v => (string?)v["id"] == mc)
+                    ?? throw Fail($"Minecraft {mc} doesn't exist (check the version in this instance's settings).");
+        var version = await JsonAsync((string)entry["url"]!, cancellationToken);
+        var component = (string?)version["javaVersion"]?["component"] is { } c && ComponentPattern().IsMatch(c) ? c : "jre-legacy";
+        var java = await JavaStepsAsync(component, cancellationToken);
+        steps.AddRange(java);
+        var javaw = $"${{install}}/java/{component}/bin/javaw.exe";
+
+        // 2. The mod loader's version, so the launcher can start it.
+        string versionId;
+        switch (loader)
+        {
+            case "vanilla":
+                versionId = mc;
+                break;
+            case "fabric":
+            case "quilt":
+            {
+                var (meta, name) = loader == "fabric" ? ("https://meta.fabricmc.net/v2", "Fabric") : ("https://meta.quiltmc.org/v3", "Quilt");
+                var loaders = await JsonAsync($"{meta}/versions/loader/{mc}", cancellationToken) as JsonArray;
+                var chosen = loaders?.OfType<JsonObject>().Select(o => o["loader"] as JsonObject).OfType<JsonObject>()
+                    .Where(o => (bool?)o["stable"] ?? !UnstablePattern().IsMatch((string?)o["version"] ?? ""))
+                    .Select(o => (string?)o["version"]).FirstOrDefault(v => v is not null && LoaderVersionPattern().IsMatch(v))
+                    ?? throw Fail($"{name} doesn't support Minecraft {mc} yet.");
+                var profileText = await TextAsync($"{meta}/versions/loader/{mc}/{chosen}/profile/json", cancellationToken);
+                versionId = (string?)JsonNode.Parse(profileText)?["id"] is { } id && VersionIdPattern().IsMatch(id) ? id : throw Fail($"{name}'s version file is malformed.");
+                steps.Add(new SetupStepDto { Kind = "writeText", Label = $"{name} loader {chosen}", Target = Install($"versions/{versionId}/{versionId}.json"), Text = profileText });
+                notes.Add($"{name} loader {chosen}.");
+                break;
+            }
+
+            case "forge":
+            case "neoforge":
+            {
+                var (installerUrl, id, name) = loader == "forge" ? await ForgeAsync(mc, cancellationToken) : await NeoForgeAsync(mc, cancellationToken);
+                versionId = id;
+                var sha1 = (await TextAsync(installerUrl + ".sha1", cancellationToken)).Trim();
+                if (!Sha1Pattern().IsMatch(sha1))
+                {
+                    throw Fail($"{name}'s download site didn't publish a checksum for its installer, so ModIt won't run it.");
+                }
+
+                var jar = Install($"installers/{Path.GetFileName(new Uri(installerUrl).AbsolutePath)}");
+                steps.Add(new SetupStepDto { Kind = "download", Label = $"{name} installer", Url = installerUrl, Target = jar, Sha1 = sha1 });
+                steps.Add(EnsureProfiles()); // the installer insists the launcher folder has a profile list
+                steps.Add(new SetupStepDto
+                {
+                    Kind = "run",
+                    Label = $"Installing {name}",
+                    Program = Install($"java/{component}/bin/java.exe"),
+                    Args = [new SetupArgDto(Text: "-jar"), new SetupArgDto(Path: jar), new SetupArgDto(Text: "--installClient=${install}")],
+                    Unless = Install($"versions/{versionId}/{versionId}.json"),
+                });
+                notes.Add($"{name} {versionId}.");
+                break;
+            }
+
+            default:
+                throw Fail($"Unknown mod loader '{loader}'.");
+        }
+
+        // 3. The launcher profile for this instance.
+        var profile = new JsonObject
+        {
+            ["name"] = request.InstanceName.Length <= 60 ? request.InstanceName : request.InstanceName[..60],
+            ["type"] = "custom",
+            ["created"] = "${now}",
+            ["lastUsed"] = "${now}",
+            ["icon"] = loader == "vanilla" ? "Grass" : "Furnace",
+            ["lastVersionId"] = versionId,
+            ["gameDir"] = "${instance}",
+            ["javaDir"] = javaw,
+        };
+        if (loader != "vanilla")
+        {
+            profile["javaArgs"] = ModdedJavaArgs;
+        }
+
+        steps.Add(new SetupStepDto { Kind = "setJson", Label = "Launcher profile", Target = Install("launcher_profiles.json"), Pointer = ["profiles", request.InstanceId], Value = profile });
+        notes.Add("The first time you press Play, the Minecraft launcher asks you to sign in with your Microsoft account and downloads the game. ModIt never sees your account.");
+
+        return new GameSetupResult
+        {
+            Steps = steps,
+            Launch = new LaunchDto
+            {
+                Program = Install("minecraft.exe"),
+                Args = [new SetupArgDto(Text: "--workDir"), new SetupArgDto(Text: "${install}")],
+                // Mark this instance's profile as the most recent, so the launcher opens with it selected.
+                Before = [new SetupStepDto { Kind = "setJson", Target = Install("launcher_profiles.json"), Pointer = ["profiles", request.InstanceId, "lastUsed"], Value = JsonValue.Create("${now}") }],
+            },
+            Notes = notes,
+        };
+    }
+
+    /// <summary>Every file of Mojang's Java runtime for Windows, with Mojang's SHA-1s, into Install/java/&lt;component&gt;.</summary>
+    private async Task<List<SetupStepDto>> JavaStepsAsync(string component, CancellationToken cancellationToken)
+    {
+        var all = await JsonAsync(JavaRuntimesUrl, cancellationToken);
+        var runtime = (all["windows-x64"]?[component] as JsonArray)?.OfType<JsonObject>().FirstOrDefault()
+                      ?? throw Fail($"Mojang lists no Windows Java runtime '{component}'.");
+        var files = (await JsonAsync((string)runtime["manifest"]!["url"]!, cancellationToken))["files"] as JsonObject
+                    ?? throw Fail("Mojang's Java runtime list is malformed.");
+        var label = $"Java runtime ({(string?)runtime["version"]?["name"] ?? component})";
+        var steps = new List<SetupStepDto>();
+        foreach (var (path, node) in files)
+        {
+            if ((string?)node?["type"] != "file" || node["downloads"]?["raw"] is not JsonObject raw)
+            {
+                continue; // directories are created as needed; Windows runtimes have no links
+            }
+
+            steps.Add(new SetupStepDto
+            {
+                Kind = "download",
+                Label = label,
+                Url = (string?)raw["url"],
+                Target = Install($"java/{component}/{path}"),
+                Sha1 = (string?)raw["sha1"],
+                Size = (long?)raw["size"],
+            });
+        }
+
+        return steps.Count > 0 ? steps : throw Fail("Mojang's Java runtime list is empty.");
+    }
+
+    private async Task<(string Url, string VersionId, string Name)> ForgeAsync(string mc, CancellationToken cancellationToken)
+    {
+        var promos = (await JsonAsync("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json", cancellationToken))["promos"];
+        var v = (string?)promos?[$"{mc}-recommended"] ?? (string?)promos?[$"{mc}-latest"] ?? throw Fail($"Forge doesn't support Minecraft {mc}.");
+        if (!LoaderVersionPattern().IsMatch(v))
+        {
+            throw Fail("Forge's version list is malformed.");
+        }
+
+        return ($"https://maven.minecraftforge.net/net/minecraftforge/forge/{mc}-{v}/forge-{mc}-{v}-installer.jar", $"{mc}-forge-{v}", "Forge");
+    }
+
+    private async Task<(string Url, string VersionId, string Name)> NeoForgeAsync(string mc, CancellationToken cancellationToken)
+    {
+        var prefix = NeoForgePrefix(mc);
+        var xml = XDocument.Parse(await TextAsync("https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml", cancellationToken));
+        var versions = xml.Descendants("version").Select(e => e.Value.Trim()).Where(v => v.StartsWith(prefix, StringComparison.Ordinal) && LoaderVersionPattern().IsMatch(v)).ToList();
+        var v = versions.Where(x => !UnstablePattern().IsMatch(x)).MaxBy(NumericKey) ?? versions.MaxBy(NumericKey)
+                ?? throw Fail(mc == "1.20.1"
+                    ? "NeoForge for Minecraft 1.20.1 is an older build ModIt doesn't install; choose Forge for 1.20.1 instead."
+                    : $"NeoForge doesn't support Minecraft {mc} yet.");
+        return ($"https://maven.neoforged.net/releases/net/neoforged/neoforge/{v}/neoforge-{v}-installer.jar", $"neoforge-{v}", "NeoForge");
+    }
+
+    /// <summary>NeoForge numbers its builds after the Minecraft version: 1.21.1 → "21.1.", 1.21 → "21.0.", 26.1.2 → "26.1.2.".</summary>
+    public static string NeoForgePrefix(string mc)
+    {
+        if (!mc.StartsWith("1.", StringComparison.Ordinal))
+        {
+            return mc + ".";
+        }
+
+        var parts = mc[2..].Split('.');
+        return $"{parts[0]}.{(parts.Length > 1 ? parts[1] : "0")}.";
+    }
+
+    private static string NumericKey(string version) =>
+        string.Concat(Regex.Split(version, "[^0-9]+").Where(p => p.Length > 0).Take(6).Select(p => p.PadLeft(8, '0')));
+
+    private static SetupStepDto EnsureProfiles() =>
+        new() { Kind = "setJson", Label = "Launcher profiles", Target = Install("launcher_profiles.json"), Pointer = ["version"], Value = JsonValue.Create(3) };
+
+    private static PathRefDto Install(string path) => new("install", path);
+
+    private async Task<JsonNode> JsonAsync(string url, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return JsonNode.Parse(await TextAsync(url, cancellationToken)) ?? throw Fail($"{new Uri(url).Host} returned nothing.");
+        }
+        catch (JsonException)
+        {
+            throw Fail($"{new Uri(url).Host} returned something unexpected.");
+        }
+    }
+
+    private async Task<string> TextAsync(string url, CancellationToken cancellationToken)
+    {
+        var result = await Host.NetFetchAsync(url, null, 4 * 1024 * 1024, cancellationToken);
+        return result.Status is >= 200 and <= 299 && result.Text is not null
+            ? result.Text
+            : throw Fail(result.Status == 404 ? $"Not found on {new Uri(url).Host}." : $"{new Uri(url).Host} answered {result.Status}.");
+    }
+
+    private static RpcErrorException Fail(string message) => new(RpcErrorCodes.ApplicationError, message);
+
+    [GeneratedRegex(@"^[0-9][0-9A-Za-z.\-_ ]{0,39}$")]
+    private static partial Regex GameVersionPattern();
+
+    [GeneratedRegex(@"^[0-9A-Za-z][0-9A-Za-z.+\-_]{0,63}$")]
+    private static partial Regex LoaderVersionPattern();
+
+    [GeneratedRegex(@"^[0-9A-Za-z][0-9A-Za-z.+\-_ ]{0,99}$")]
+    private static partial Regex VersionIdPattern();
+
+    [GeneratedRegex("^[a-z][a-z0-9-]{0,39}$")]
+    private static partial Regex ComponentPattern();
+
+    [GeneratedRegex("^[0-9a-fA-F]{40}$")]
+    private static partial Regex Sha1Pattern();
+
+    [GeneratedRegex("(?i)beta|alpha|-pre|-rc|snapshot")]
+    private static partial Regex UnstablePattern();
+}

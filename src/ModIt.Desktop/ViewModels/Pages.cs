@@ -358,7 +358,11 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
             }
 
             var choices = core.Integrations.GameTypes
-                .Select(t => new GameTypeChoice(t, t.DisplayName, t.Description ?? (t.SteamAppId is null ? "Choose its folder." : "Choose its install folder.")))
+                .Select(t => new GameTypeChoice(t, t.DisplayName, t.Description ?? (t.SteamAppId is null ? "Choose its folder." : "Choose its install folder."))
+                {
+                    CanCreate = t.ManagedFolder is not null,
+                    ImportLabel = t.ManagedFolder is null ? null : core.Modlists.ForeignImportersFor(t).FirstOrDefault()?.ProfileImportLabel,
+                })
                 .ToList();
             if (choices.Count == 0)
             {
@@ -400,6 +404,112 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
         {
             IsAddPanelOpen = false;
         }
+    }
+
+    /// <summary>
+    /// A new installation in ModIt's own folder for the game type (&lt;folder&gt;\Instances\&lt;name&gt;): asks for the
+    /// settings and a name, then sets it up (launcher, runtime, loader) as a background job.
+    /// </summary>
+    [RelayCommand]
+    private async Task CreateManaged(GameTypeChoice choice)
+    {
+        if (choice.Type is not { } type)
+        {
+            return;
+        }
+
+        var settings = await AskSettingsAsync(Services, type, null);
+        if (settings is null)
+        {
+            return;
+        }
+
+        var suggested = string.Join(" ", settings.Values.Select(v => v.Length > 0 ? char.ToUpperInvariant(v[0]) + v[1..] : v));
+        var name = await Services.Dialogs.PromptAsync($"Name the new {type.InstanceTerm.ToLowerInvariant()}", "Name", suggested.Length > 0 ? suggested : type.DisplayName);
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        IsAddPanelOpen = false;
+        await CreateAndSetUpAsync(type, name, settings, null);
+    }
+
+    /// <summary>A modpack (as offered by a mod source plugin) becomes a new installation with its loader, version and mods.</summary>
+    [RelayCommand]
+    private async Task ImportPackAsNew(GameTypeChoice choice)
+    {
+        if (choice.Type is not { } type || Services.Core.Modlists.ForeignImportersFor(type).FirstOrDefault() is not { } source)
+        {
+            return;
+        }
+
+        var path = await Services.Dialogs.PickFileAsync($"Choose a {source.ProfileImportLabel}", source.ProfileImportLabel!, source.ProfileImportPatterns);
+        if (path is null)
+        {
+            return;
+        }
+
+        var read = await Services.Jobs.Run($"Read {Path.GetFileName(path)}", (core, _, ct) => core.Modlists.ReadForeignProfileFor(type.Key, source.PluginId, path, ct));
+        if (!read.Succeeded || read.Value is not { } pack)
+        {
+            return;
+        }
+
+        var made = string.Join(" ", type.Settings.Select(s => pack.Settings.GetValueOrDefault(s.Key)).Where(v => v is not null));
+        var message = $"{pack.Format}: {pack.Mods.Count} mod(s){(made.Length > 0 ? $", made for {made}" : "")}.\n\n" +
+                      string.Join("\n\n", pack.Notes.Take(4)) +
+                      $"\n\nModIt will create a new {type.InstanceTerm.ToLowerInvariant()} for it, set it up, install the mods and deploy them.";
+        var name = pack.Name ?? Path.GetFileNameWithoutExtension(path);
+        if (!await Services.Dialogs.ConfirmAsync($"Create \"{name}\"?", message, "Create"))
+        {
+            return;
+        }
+
+        IsAddPanelOpen = false;
+        await CreateAndSetUpAsync(type, name, pack.Settings, (source.PluginId, pack));
+    }
+
+    private async Task CreateAndSetUpAsync(GameTypeDescriptor type, string name, IReadOnlyDictionary<string, string> settings, (string SourceId, ForeignProfile Pack)? pack)
+    {
+        string? gameId = null;
+        var outcome = await Services.Jobs.Run($"Create {name}", (core, progress, ct) =>
+        {
+            gameId = UniqueGameId(core, name);
+            core.CreateManagedGame(type, name, gameId, settings);
+            if (pack is null)
+            {
+                core.CreateProfile(gameId, "Main");
+            }
+
+            var setup = core.SetUpManagedGame(gameId, progress, ct);
+            ModlistImportResult? imported = null;
+            if (pack is { } p)
+            {
+                imported = core.Modlists.ImportForeignProfile(gameId, p.SourceId, p.Pack, "Main", progress, ct);
+                core.Deploy(gameId, "Main");
+            }
+
+            return (setup, imported);
+        });
+        await LoadAsync();
+        if (gameId is null || Services.Core.Library.FindGame(gameId) is null)
+        {
+            return;
+        }
+
+        if (outcome.Succeeded)
+        {
+            var (setup, imported) = outcome.Value;
+            var mods = imported is null ? "" : $" {imported.Items.Count(i => i.Outcome == ImportOutcome.Installed)} of {imported.Items.Count} mods installed.";
+            Services.Notifications.Show(NotificationLevel.Success, $"{name} is ready", $"Press Play to open the game's launcher with it selected.{mods} {string.Join(" ", setup.Notes.TakeLast(1))}");
+        }
+        else
+        {
+            Services.Notifications.Show(NotificationLevel.Warning, $"{name} isn't fully set up", "It was created; open it and choose Set up now to try the rest again.");
+        }
+
+        Services.Navigator.OpenGame(gameId);
     }
 
     [RelayCommand]
@@ -834,7 +944,22 @@ public sealed record DetectedGame(GameTypeDescriptor Type, string Folder, string
 }
 
 /// <summary>A kind of game the user can add by choosing its folder.</summary>
-public sealed record GameTypeChoice(GameTypeDescriptor? Type, string Name, string Description);
+/// <summary>A kind of game the add panel offers: add an existing folder, and (for managed types) create one or import a modpack.</summary>
+public sealed record GameTypeChoice(GameTypeDescriptor? Type, string Name, string Description)
+{
+    public bool CanCreate { get; init; }
+
+    /// <summary>The mod source's label for it (e.g. "modpack (…)") when a source can import one as a new installation.</summary>
+    public string? ImportLabel { get; init; }
+
+    public bool CanImport => ImportLabel is not null;
+
+    public string CreateText => $"Create new {Type?.InstanceTerm.ToLowerInvariant() ?? "installation"}";
+
+    public string FolderText => CanCreate ? "Use existing folder" : "Choose folder";
+
+    public string ImportText => $"Import a {ImportLabel}";
+}
 
 /// <summary>A section of the Settings page; keywords make it findable by search.</summary>
 public sealed record SettingsCategory(string Id, string Title, string IconKey, string Keywords);

@@ -84,6 +84,10 @@ public abstract class GamePlugin : PluginBase
     /// <summary>Optional: files to write at deploy time (set GameTypeInfo.GeneratesFiles). Default: none.</summary>
     public virtual Task<GenerateFilesResult> GenerateFilesAsync(GenerateFilesParams request, CancellationToken cancellationToken) =>
         Task.FromResult(new GenerateFilesResult());
+
+    /// <summary>Optional: how to set up an installation ModIt manages (set GameTypeInfo.Managed). Default: not supported.</summary>
+    public virtual Task<GameSetupResult> SetupAsync(GameSetupParams request, CancellationToken cancellationToken) =>
+        throw new RpcErrorException(RpcErrorCodes.MethodNotFound, "This game plugin can't set up installations.");
 }
 
 /// <summary>Base class for mod source plugins (MOD_SOURCE_INTEGRATION_SPEC.md §3).</summary>
@@ -162,6 +166,8 @@ public static class PluginRuntime
                 return Serialize(await game.PlanInstallAsync(Deserialize<PlanInstallParams>(parameters), ct).ConfigureAwait(false));
             case Methods.GameGenerateFiles when plugin is GamePlugin game:
                 return Serialize(await game.GenerateFilesAsync(Deserialize<GenerateFilesParams>(parameters), ct).ConfigureAwait(false));
+            case Methods.GameSetup when plugin is GamePlugin game:
+                return Serialize(await game.SetupAsync(Deserialize<GameSetupParams>(parameters), ct).ConfigureAwait(false));
             case Methods.SourceDescribe when plugin is SourcePlugin source:
                 return Serialize(await source.DescribeAsync(ct).ConfigureAwait(false));
             case Methods.SourceSearch when plugin is SourcePlugin source:

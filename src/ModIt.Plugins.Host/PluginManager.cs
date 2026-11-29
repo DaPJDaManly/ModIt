@@ -45,6 +45,15 @@ public sealed record PluginHostOptions
 
     /// <summary>Where secret plugin settings (tokens) are kept. Null: plugins can't have secrets in this session.</summary>
     public ISecretStore? Secrets { get; init; }
+
+    /// <summary>
+    /// Returns the common name of a file's valid, trusted Authenticode signer, or null. Used to verify downloads a
+    /// game setup can only check by signature (e.g. a store launcher). Null: such downloads are refused.
+    /// </summary>
+    public Func<string, string?>? FileSigner { get; init; }
+
+    /// <summary>Longest a setup step's installer may run.</summary>
+    public TimeSpan SetupRunTimeout { get; init; } = TimeSpan.FromMinutes(30);
 }
 
 public sealed record PermissionInfo(string Name, string Description, string? Reason, bool Granted, IReadOnlyList<string> Scope);
@@ -178,6 +187,26 @@ public sealed class PluginManager : IAsyncDisposable
                         Granted = manifest.Permissions.Select(p => p.Name).ToList(),
                         DecidedForVersion = manifest.Version,
                     });
+                }
+                else if (_state.Has(manifest.Id) && manifest.Publisher is { } firstParty && _options.FirstPartyPublishers.Contains(firstParty.Id)
+                         && _state.Get(manifest.Id) is { DecidedForVersion: { } decided } state && decided != manifest.Version)
+                {
+                    // A newer ModIt-made plugin asks for something its earlier version didn't: grant only that, the same way
+                    // the first install granted everything. Anything the user turned off for the earlier version stays off.
+                    var earlier = Path.Combine(_options.PluginsRoot, manifest.Id, decided, "plugin.json");
+                    if (File.Exists(earlier))
+                    {
+                        try
+                        {
+                            var before = PluginManifest.Parse(File.ReadAllText(earlier)).Permissions.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+                            var added = manifest.Permissions.Select(p => p.Name).Where(n => !before.Contains(n)).ToList();
+                            _state.Set(manifest.Id, state with { Granted = state.Granted.Union(added).Distinct().ToList(), DecidedForVersion = manifest.Version });
+                        }
+                        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or ModIt.Plugins.Protocol.ManifestException)
+                        {
+                            // Unreadable earlier manifest: leave decisions as they are (the user can allow new permissions in Plugins).
+                        }
+                    }
                 }
             }
         }

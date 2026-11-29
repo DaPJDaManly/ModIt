@@ -24,6 +24,10 @@ public sealed class NoGameStores : IGameStoreLocator
 public interface IUriLauncher
 {
     void Open(Uri uri);
+
+    /// <summary>Starts a program ModIt set up itself (the core checks it lies in ModIt's own folder for that game).</summary>
+    void Start(string program, IReadOnlyList<string> args, string? workingDirectory) =>
+        throw new PlatformNotSupportedException("Starting programs isn't available on this platform.");
 }
 
 public static class SteamLibraryParser

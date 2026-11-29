@@ -2,14 +2,27 @@
   "id": "modit.game.minecraft",
   "kind": "game",
   "name": "Minecraft: Java Edition",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": { "id": "modit", "name": "ModIt" },
   "license": "MPL-2.0",
-  "description": "Manages Minecraft: Java Edition instance folders: mods (Fabric, Quilt, NeoForge, Forge), resource packs and shader packs. Use the instance folder as the game directory of an installation in the official launcher.",
+  "description": "Manages Minecraft: Java Edition instances: mods (Fabric, Quilt, NeoForge, Forge), resource packs and shader packs. ModIt can create instances itself in its Minecraft folder (Install + Instances, like the CurseForge app), with the official Minecraft launcher, Mojang's Java runtime and your mod loader, or manage an instance folder you already have.",
   "api": { "version": "^1.0" },
   "entry": { "runtime": "dotnet", "path": "ModIt.Game.Minecraft.dll" },
   "permissions": [
-    { "name": "fs.archive.read", "reason": "Read a mod's metadata (fabric.mod.json, mods.toml) to identify it and check it matches your mod loader" }
+    { "name": "fs.archive.read", "reason": "Read a mod's metadata (fabric.mod.json, mods.toml) to identify it and check it matches your mod loader" },
+    {
+      "name": "net.http",
+      "scope": [
+        "launcher.mojang.com", "launchermeta.mojang.com", "piston-meta.mojang.com", "piston-data.mojang.com",
+        "meta.fabricmc.net", "meta.quiltmc.org",
+        "files.minecraftforge.net", "maven.minecraftforge.net", "maven.neoforged.net"
+      ],
+      "reason": "Look up Minecraft versions, Java runtimes and mod loader versions, and download them from their official sites when you create an instance"
+    },
+    {
+      "name": "game.setup",
+      "reason": "Create instances in ModIt's Minecraft folder: download the official launcher, Java and your mod loader (each checked against its publisher's checksum or signature), and run the NeoForge or Forge installer"
+    }
   ],
   "platforms": [ "windows-x64" ]
 }

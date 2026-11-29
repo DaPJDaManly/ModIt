@@ -270,7 +270,7 @@ public sealed partial class ModrinthSource : SourcePlugin
             notes.Add("The pack's overrides (configuration files and other extras) were not imported; that isn't supported yet.");
         }
 
-        return new SourceReadProfileResult(manifest.Name, mods, CurseForgePack.Format) { Notes = notes };
+        return new SourceReadProfileResult(manifest.Name, mods, CurseForgePack.Format) { Notes = notes, Settings = context };
     }
 
     public static SourceReadProfileResult ParseIndex(string json, bool hasOverrides)
@@ -310,7 +310,33 @@ public sealed partial class ModrinthSource : SourcePlugin
             notes.Add("The pack's overrides (configuration files and other extras) were not imported; that isn't supported yet.");
         }
 
-        return new SourceReadProfileResult(index.Name, mods, "Modrinth modpack (.mrpack)") { Notes = notes };
+        return new SourceReadProfileResult(index.Name, mods, "Modrinth modpack (.mrpack)") { Notes = notes, Settings = PackSettings(index.Dependencies) };
+    }
+
+    /// <summary>The loader and Minecraft version an .mrpack was made for (from its "dependencies").</summary>
+    public static Dictionary<string, string> PackSettings(Dictionary<string, string>? dependencies)
+    {
+        var settings = new Dictionary<string, string>();
+        if (dependencies is null)
+        {
+            return settings;
+        }
+
+        if (dependencies.TryGetValue("minecraft", out var mc))
+        {
+            settings["gameVersion"] = mc;
+        }
+
+        foreach (var (key, loader) in new[] { ("neoforge", "neoforge"), ("forge", "forge"), ("quilt-loader", "quilt"), ("fabric-loader", "fabric") })
+        {
+            if (dependencies.ContainsKey(key))
+            {
+                settings["loader"] = loader;
+                break;
+            }
+        }
+
+        return settings;
     }
 
     [GeneratedRegex(@"^https://cdn\.modrinth\.com/data/(?<project>[A-Za-z0-9]{8})/versions/(?<version>[A-Za-z0-9]{8})/[^/]+$")]

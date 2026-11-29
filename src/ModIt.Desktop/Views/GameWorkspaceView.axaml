@@ -49,6 +49,7 @@
                 <MenuFlyout Placement="BottomEdgeAlignedRight">
                   <MenuItem Header="Verify files" Command="{Binding VerifyCommand}" ToolTip.Tip="Check deployed files and stored mods" />
                   <MenuItem Header="Restore game folder" Command="{Binding PurgeCommand}" ToolTip.Tip="Remove everything ModIt placed and put the originals back" />
+                  <MenuItem Header="Repair (set up again)" Command="{Binding RepairCommand}" IsVisible="{Binding IsManaged}" ToolTip.Tip="Download anything missing and fix the launcher profile" />
                   <MenuItem Header="-" />
                   <MenuItem Header="Open game folder" Command="{Binding OpenFolderCommand}" />
                 </MenuFlyout>
@@ -124,6 +125,13 @@
       <!-- ============================================================ Overview (and settings) -->
       <ScrollViewer IsVisible="{Binding IsOverview}">
         <StackPanel Spacing="20" MaxWidth="1100" HorizontalAlignment="Left">
+          <Border Classes="callout warning" IsVisible="{Binding NeedsSetup}">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock TextWrapping="Wrap" VerticalAlignment="Center"
+                         Text="This instance isn't set up yet (its launcher, Java or mod loader is missing), so it can't start. ModIt can download and set them up now." />
+              <Button Grid.Column="1" Classes="primary" Content="Set up now" Command="{Binding RepairCommand}" Margin="16,0,0,0" />
+            </Grid>
+          </Border>
           <Border Classes="callout" Classes.warning="{Binding HasPendingChanges}" Classes.success="{Binding SelectedProfileIsDeployed}">
             <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" />
           </Border>

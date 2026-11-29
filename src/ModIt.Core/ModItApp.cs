@@ -135,6 +135,91 @@ public sealed class ModItApp
         return game;
     }
 
+    /// <summary>ModIt's own folder for a managed game type: a shared "Install" folder and "Instances".</summary>
+    public string ManagedRoot(GameTypeDescriptor type) =>
+        Path.Combine(Paths.Home, "games", type.ManagedFolder ?? throw new ModItException($"ModIt can't create {type.DisplayName} installations itself."));
+
+    /// <summary>
+    /// Creates a new installation in ModIt's folder for the game type (Instances/&lt;name&gt;) and registers it. Call
+    /// <see cref="SetUpManagedGame"/> next; until that succeeds the installation exists but can't be started.
+    /// </summary>
+    public GameRow CreateManagedGame(GameTypeDescriptor type, string displayName, string gameId, IReadOnlyDictionary<string, string>? settings = null)
+    {
+        var name = displayName.Trim();
+        if (name.Length is 0 or > 60)
+        {
+            throw new ModItException("Give the new installation a name of 1–60 characters.");
+        }
+
+        var folderName = new string(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).ToArray()).Trim(' ', '.');
+        if (folderName.Length == 0 || folderName.Equals("con", StringComparison.OrdinalIgnoreCase) || folderName.Equals("nul", StringComparison.OrdinalIgnoreCase))
+        {
+            folderName = "Instance";
+        }
+
+        var instances = Path.Combine(ManagedRoot(type), "Instances");
+        var folder = Path.Combine(instances, folderName);
+        for (var n = 2; Directory.Exists(folder); n++)
+        {
+            folder = Path.Combine(instances, $"{folderName} ({n})");
+        }
+
+        Directory.CreateDirectory(folder);
+        Directory.CreateDirectory(Path.Combine(ManagedRoot(type), "Install"));
+        var definition = new GameDefinition
+        {
+            Roots = new Dictionary<string, string>(type.Roots),
+            DefaultInstallPlan = InstallPlan.Everything(type.Roots.Keys.First()),
+            GameType = type.GameType,
+            Settings = CheckSettings(type, settings),
+            Managed = true,
+        };
+        var game = RegisterGame(gameId, name, type.PluginId, definition);
+        AddInstallation(gameId, folder);
+        return game;
+    }
+
+    /// <summary>
+    /// Sets up (or repairs) a managed installation through its integration: downloads and installs what the game needs
+    /// into ModIt's folder for the game type, then remembers how to start it. Safe to run again, e.g. after changing settings.
+    /// </summary>
+    public GameSetupOutcome SetUpManagedGame(string gameId, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var game = ResolveGame(gameId);
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        if (!definition.Managed)
+        {
+            throw new ModItException($"{game.DisplayName} wasn't created by ModIt, so ModIt can't set it up.");
+        }
+
+        var type = Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType)
+                   ?? throw new ModItException("The game's plugin isn't available, so it can't be set up right now.");
+        var installation = ResolveInstallation(gameId);
+        var install = Path.Combine(ManagedRoot(type), "Install");
+        Directory.CreateDirectory(install);
+        var outcome = Integrations.Setup(type.PluginId, type.GameType, definition.Settings, game.DisplayName, ManagedInstanceId(game.GameId), install,
+            installation.RootPath, progress, cancellationToken);
+        var updated = new GameDefinition
+        {
+            Roots = definition.Roots,
+            DefaultInstallPlan = definition.DefaultInstallPlan,
+            GameType = definition.GameType,
+            LaunchUri = definition.LaunchUri,
+            Settings = definition.Settings,
+            Managed = true,
+            Launch = outcome.Launch,
+        };
+        Library.UpdateGameDefinition(game.Id, updated.ToJson());
+        return outcome;
+    }
+
+    /// <summary>A stable id for a managed installation (letters, digits, '-'), e.g. for a launcher profile key.</summary>
+    public static string ManagedInstanceId(string gameId)
+    {
+        var id = new string(gameId.Select(c => char.IsAsciiLetterOrDigit(c) ? char.ToLowerInvariant(c) : '-').ToArray()).Trim('-');
+        return "modit-" + (id.Length == 0 ? "instance" : id.Length > 40 ? id[..40] : id);
+    }
+
     /// <summary>"pluginId:gameType" of a game, or null for games not added through an integration.</summary>
     public string? GameKey(string gameId)
     {
@@ -160,6 +245,8 @@ public sealed class ModItApp
             GameType = definition.GameType,
             LaunchUri = definition.LaunchUri,
             Settings = CheckSettings(type, settings),
+            Managed = definition.Managed,
+            Launch = definition.Launch,
         };
         Library.UpdateGameDefinition(game.Id, updated.ToJson());
     }
@@ -195,13 +282,55 @@ public sealed class ModItApp
 
     public string? LaunchUriFor(string gameId) => GameDefinition.FromJson(ResolveGame(gameId).DefinitionJson).LaunchUri;
 
-    /// <summary>Starts the game through its store client. Refuses while an interrupted operation is pending.</summary>
+    /// <summary>The game can be started: through its store, or (managed) with the program its setup installed.</summary>
+    public bool CanLaunch(string gameId)
+    {
+        var definition = GameDefinition.FromJson(ResolveGame(gameId).DefinitionJson);
+        return definition.LaunchUri is not null || definition.Launch is not null;
+    }
+
+    /// <summary>Starts the game through its store client (or its managed launcher). Refuses while an interrupted operation is pending.</summary>
     public void Launch(string gameId)
     {
         var installation = ResolveInstallation(gameId);
         EnsureNoInterrupted(installation);
-        var uri = LaunchUriFor(gameId) ?? throw new ModItException("This game has no launch method.");
-        (_launcher ?? throw new ModItException("Launching games isn't available on this platform.")).Open(new Uri(uri));
+        var game = ResolveGame(gameId);
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        var launcher = _launcher ?? throw new ModItException("Launching games isn't available on this platform.");
+        if (definition.Launch is { } command)
+        {
+            // Only programs inside ModIt's own folder for this game type, put there by its verified setup.
+            var type = Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType);
+            var allowed = Path.GetFullPath(type?.ManagedFolder is null ? Path.Combine(Paths.Home, "games") : ManagedRoot(type)) + Path.DirectorySeparatorChar;
+            var program = Path.GetFullPath(command.Program);
+            if (!definition.Managed || !program.StartsWith(allowed, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ModItException("This game's start command points outside ModIt's folder for it, so it wasn't run.");
+            }
+
+            if (!File.Exists(program))
+            {
+                throw new ModItException($"{Path.GetFileName(program)} is missing. Use Repair to set {game.DisplayName} up again.");
+            }
+
+            var now = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var edit in command.Before)
+            {
+                if (!Path.GetFullPath(edit.File).StartsWith(allowed, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var value = JsonFileEdit.Replace(System.Text.Json.Nodes.JsonNode.Parse(edit.ValueJson), s => s.Replace("${now}", now, StringComparison.Ordinal));
+                JsonFileEdit.Set(edit.File, edit.Pointer, value);
+            }
+
+            launcher.Start(program, command.Args, command.WorkingDirectory);
+            return;
+        }
+
+        var uri = definition.LaunchUri ?? throw new ModItException("This game has no launch method.");
+        launcher.Open(new Uri(uri));
     }
 
     // ================================================================ games

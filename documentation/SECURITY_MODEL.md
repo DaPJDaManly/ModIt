@@ -92,12 +92,14 @@ Path checks canonicalize first (resolve `..`, reject reparse points escaping the
 | `secrets` | Own namespaced secrets | Medium | Summary |
 | `process.launch.game` | Ask the core to launch the game | Medium | Summary |
 | `process.launch.tool` (scoped) | Ask the core to launch listed tools (sandboxed where possible) | High | Explicit |
+| `game.setup` | Set up installations ModIt manages in its own folder for the game type: download files from the plugin's `net.http` hosts (each verified by a published hash or a trusted Authenticode signer) and run programs that same setup downloaded and verified (e.g. a mod loader installer, run with the verified Java runtime). These programs run **unsandboxed**, because installers need the network and the install folder. | High | Explicit |
 | `ui.openExternal` | Open URLs in the browser (the user sees them) | Low | Summary |
 | `library.read` | Read the mod library and profiles across games | Medium | Explicit |
 | `events.subscribe` | Receive app events | Low | Summary |
 
 Rules:
 - Permissions are declared in the manifest, approved at install, re-approved on update **only if expanded**, and revocable at any time (the plugin is restarted with reduced grants and must handle denial).
+- Exception: plugins bundled with ModIt from its own publisher get their declared permissions on first run, and when a newer bundled version asks for something its earlier version didn't, only that new permission is added. Anything the user turned off stays off, and everything stays revocable on the Plugins page.
 - A plugin may access only its **own** game's installations (`contributes.games`). Source plugins have no file system permissions except plugin-data.
 - High-risk permissions are unavailable to "local/sideloaded" plugins unless developer mode is on.
 

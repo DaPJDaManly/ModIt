@@ -22,6 +22,7 @@ public static class Methods
     public const string GameDescribe = "game/describe";
     public const string GamePlanInstall = "game/planInstall";
     public const string GameGenerateFiles = "game/generateFiles";
+    public const string GameSetup = "game/setup";
 
     // source contract (host â plugin)
     public const string SourceDescribe = "source/describe";
@@ -101,6 +102,104 @@ public sealed record GameTypeInfo
     /// called. Empty: ModIt's default layout. See GameViewDto for the kinds.
     /// </summary>
     public IReadOnlyList<GameViewDto> Views { get; init; } = [];
+
+    /// <summary>
+    /// Set when ModIt can create installations of this game itself (game/setup): it keeps a folder named Folder in its
+    /// data folder, with one shared "Install" folder and one folder per installation under "Instances".
+    /// </summary>
+    public ManagedGameDto? Managed { get; init; }
+}
+
+/// <summary>A game type ModIt can set up itself. Folder is a plain folder name (e.g. the game's name).</summary>
+public sealed record ManagedGameDto(string Folder, string? InstanceTerm = null);
+
+// ---------------------------------------------------------------- game/setup
+
+/// <summary>
+/// Set up (or repair) one installation ModIt manages. Runs again whenever the installation is repaired, so steps must
+/// be safe to repeat: downloads whose file already matches are skipped, "run" steps can be skipped with Unless.
+/// </summary>
+public sealed record GameSetupParams
+{
+    public required string GameType { get; init; }
+
+    public required IReadOnlyDictionary<string, string> Settings { get; init; }
+
+    /// <summary>The installation's display name and a stable id (letters, digits, '-'), e.g. for a launcher profile key.</summary>
+    public required string InstanceName { get; init; }
+
+    public required string InstanceId { get; init; }
+}
+
+/// <summary>
+/// What the host should do, in order, and how to start the game afterwards. Paths are relative to "install" (shared by
+/// every installation of this game type) or "instance" (this installation's folder). In setJson values and in Text
+/// arguments, "${install}" and "${instance}" are replaced with the absolute folders, and "${now}" with the time.
+/// </summary>
+public sealed record GameSetupResult
+{
+    public required IReadOnlyList<SetupStepDto> Steps { get; init; }
+
+    public LaunchDto? Launch { get; init; }
+
+    public IReadOnlyList<string> Notes { get; init; } = [];
+}
+
+/// <summary>A file location: Root is "install" or "instance"; Path is relative, with '/' separators and no "..".</summary>
+public sealed record PathRefDto(string Root, string Path);
+
+/// <summary>A program argument: literal Text (placeholders allowed) or a Path the host makes absolute.</summary>
+public sealed record SetupArgDto(string? Text = null, PathRefDto? Path = null);
+
+/// <summary>
+/// One setup step. Kind:
+/// "download" (Url, Target, and Sha1/Sha256/Sha512 or Signers; the URL must be in the plugin's net.http scope),
+/// "writeText" (Target, Text), "setJson" (Target, Pointer, Value: sets one property in a JSON file, creating it),
+/// "run" (Program, Args; Program must be a file downloaded and verified by this same setup; skipped when Unless exists).
+/// </summary>
+public sealed record SetupStepDto
+{
+    public required string Kind { get; init; }
+
+    /// <summary>Shown as progress, e.g. "Java runtime" or "Fabric loader".</summary>
+    public string? Label { get; init; }
+
+    public string? Url { get; init; }
+
+    public PathRefDto? Target { get; init; }
+
+    public long? Size { get; init; }
+
+    public string? Sha1 { get; init; }
+
+    public string? Sha256 { get; init; }
+
+    public string? Sha512 { get; init; }
+
+    /// <summary>Accepted Authenticode signers (certificate common names) when no hash is published.</summary>
+    public IReadOnlyList<string>? Signers { get; init; }
+
+    public string? Text { get; init; }
+
+    public IReadOnlyList<string>? Pointer { get; init; }
+
+    public System.Text.Json.Nodes.JsonNode? Value { get; init; }
+
+    public PathRefDto? Program { get; init; }
+
+    public IReadOnlyList<SetupArgDto>? Args { get; init; }
+
+    public PathRefDto? Unless { get; init; }
+}
+
+/// <summary>How to start the game: a program set up by game/setup, its arguments, and setJson steps to apply first.</summary>
+public sealed record LaunchDto
+{
+    public required PathRefDto Program { get; init; }
+
+    public IReadOnlyList<SetupArgDto> Args { get; init; } = [];
+
+    public IReadOnlyList<SetupStepDto> Before { get; init; } = [];
 }
 
 /// <summary>
@@ -290,6 +389,9 @@ public sealed record SourceReadProfileResult(string? ProfileName, IReadOnlyList<
 {
     /// <summary>What couldn't be imported or needs attention (shown to the user).</summary>
     public IReadOnlyList<string> Notes { get; init; } = [];
+
+    /// <summary>Game settings the profile was made for (e.g. "loader", "gameVersion"), used when creating a new installation for it.</summary>
+    public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
 }
 
 // ---------------------------------------------------------------- host API

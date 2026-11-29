@@ -71,9 +71,17 @@
                       <TextBlock Text="{Binding Name}" FontWeight="Medium" />
                       <TextBlock Classes="caption" Text="{Binding Description}" TextWrapping="Wrap" />
                     </StackPanel>
-                    <Button Grid.Column="1" Content="Choose folder…" VerticalAlignment="Center"
-                            Command="{Binding $parent[UserControl].((vm:GamesViewModel)DataContext).AddOfTypeCommand}" CommandParameter="{Binding}"
-                            AutomationProperties.Name="{Binding Name, StringFormat='Add {0} by choosing its folder'}" />
+                    <WrapPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+                      <Button Classes="primary" Content="{Binding CreateText}" IsVisible="{Binding CanCreate}" Margin="0,4,8,4"
+                              Command="{Binding $parent[UserControl].((vm:GamesViewModel)DataContext).CreateManagedCommand}" CommandParameter="{Binding}"
+                              ToolTip.Tip="ModIt creates it in its own folder and sets it up for you" />
+                      <Button Content="{Binding ImportText}" IsVisible="{Binding CanImport}" Margin="0,4,8,4"
+                              Command="{Binding $parent[UserControl].((vm:GamesViewModel)DataContext).ImportPackAsNewCommand}" CommandParameter="{Binding}"
+                              ToolTip.Tip="Creates a new one with the pack's loader, version and mods" />
+                      <Button Content="{Binding FolderText}" Margin="0,4,0,4"
+                              Command="{Binding $parent[UserControl].((vm:GamesViewModel)DataContext).AddOfTypeCommand}" CommandParameter="{Binding}"
+                              AutomationProperties.Name="{Binding Name, StringFormat='Add {0} by choosing its folder'}" />
+                    </WrapPanel>
                   </Grid>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>

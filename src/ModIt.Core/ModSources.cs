@@ -75,6 +75,9 @@ public sealed record ForeignProfile(string? Name, string Format, IReadOnlyList<F
 {
     /// <summary>What the source couldn't import or wants the user to know.</summary>
     public IReadOnlyList<string> Notes { get; init; } = [];
+
+    /// <summary>Game settings the profile was made for (e.g. "loader", "gameVersion"); used when creating a new installation for it.</summary>
+    public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
 }
 
 public sealed class NoModSources : IModSources

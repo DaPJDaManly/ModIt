@@ -289,9 +289,16 @@ public sealed class ModlistService(ModItApp app)
     /// Reads another manager's profile (a mods.yml, or an exported .r2z/zip) chosen by the user. Only that file is
     /// copied (or the export extracted with the usual archive checks) into a private temp folder for the source plugin.
     /// </summary>
-    public ForeignProfile ReadForeignProfile(string gameId, string sourcePluginId, string path, CancellationToken cancellationToken = default)
+    public ForeignProfile ReadForeignProfile(string gameId, string sourcePluginId, string path, CancellationToken cancellationToken = default) =>
+        ReadForeignProfileFor(app.GameKey(gameId) ?? throw new ModItException("This game has no mod sources."), sourcePluginId, path, cancellationToken);
+
+    /// <summary>Sources that can import another manager's profile or a modpack for a game type (before any installation exists).</summary>
+    public IReadOnlyList<ModSourceInfo> ForeignImportersFor(GameTypeDescriptor type) =>
+        app.Sources.SourcesFor(type.Key).Where(s => s.ProfileImportLabel is not null).ToList();
+
+    /// <summary>Reads another manager's profile or a modpack for a game type ("pluginId:gameType"), e.g. to create a new installation for it.</summary>
+    public ForeignProfile ReadForeignProfileFor(string gameKey, string sourcePluginId, string path, CancellationToken cancellationToken = default)
     {
-        var gameKey = app.GameKey(gameId) ?? throw new ModItException("This game has no mod sources.");
         var temp = Path.Combine(app.Paths.TempDir, "foreign-" + Storage.Ids.New());
         try
         {

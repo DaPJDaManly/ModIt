@@ -165,6 +165,8 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
             return new ForeignProfile(r.ProfileName, r.Format, r.Mods.Select(m => new ForeignMod(m.PackageId, m.Version, m.Enabled)).ToList())
             {
                 Notes = r.Notes.Take(200).Select(n => n.Length > 300 ? n[..300] : n).ToList(),
+                Settings = r.Settings.Where(s => System.Text.RegularExpressions.Regex.IsMatch(s.Key, "^[A-Za-z][A-Za-z0-9_]{0,31}$") && s.Value.Length <= 60).Take(16)
+                    .ToDictionary(s => s.Key, s => s.Value),
             };
         }
         finally

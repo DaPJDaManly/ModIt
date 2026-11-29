@@ -42,6 +42,8 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                             .Select(s => new GameSetting(s.Key, Clip(s.Label, 60), s.Options.Take(200).Select(o => Clip(o, 60)).ToList(), s.Default is null ? null : Clip(s.Default, 60), s.Description is null ? null : Clip(s.Description, 300)))
                             .ToList(),
                         Views = SafeViews(g.Views),
+                        ManagedFolder = g.Managed?.Folder is { } folder && System.Text.RegularExpressions.Regex.IsMatch(folder, "^[A-Za-z0-9](?:[A-Za-z0-9 _-]{0,38}[A-Za-z0-9_-])?$") ? folder : null,
+                        InstanceTerm = g.Managed?.InstanceTerm is { Length: > 0 and <= 20 } term ? term : "Installation",
                     });
                 }
             }
@@ -55,6 +57,38 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
     }
 
     public bool IsAvailable(string pluginId) => manager.IsUsable(pluginId);
+
+    public GameSetupOutcome Setup(string pluginId, string gameType, IReadOnlyDictionary<string, string> settings, string instanceName, string instanceId,
+        string installRoot, string instanceRoot, IProgress<JobProgress>? progress, CancellationToken cancellationToken)
+    {
+        progress?.Report(new JobProgress("setup", 0, 0, "Asking the game's plugin what to set up…"));
+        GameSetupResult plan;
+        try
+        {
+            var node = manager.RequestAsync(pluginId, Methods.GameSetup, new GameSetupParams
+            {
+                GameType = gameType,
+                Settings = settings,
+                InstanceName = instanceName,
+                InstanceId = instanceId,
+            }, TimeSpan.FromMinutes(3), cancellationToken).GetAwaiter().GetResult();
+            plan = ProtocolJson.Read<GameSetupResult>(node);
+        }
+        catch (PluginUnavailableException ex)
+        {
+            throw new ModItException(ex.Message);
+        }
+        catch (RemoteRpcException ex)
+        {
+            throw new ModItException(ex.Message);
+        }
+        catch (JsonException ex)
+        {
+            throw new ModItException($"The game's plugin sent an invalid setup: {ex.Message}");
+        }
+
+        return new GameSetupRunner(manager, pluginId, installRoot, instanceRoot, progress).Run(plan, cancellationToken);
+    }
 
     public GeneratedFiles? GenerateFiles(string pluginId, string gameType, GenerationContext context, CancellationToken cancellationToken)
     {

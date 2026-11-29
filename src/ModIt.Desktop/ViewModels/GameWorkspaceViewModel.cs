@@ -281,7 +281,32 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     [NotifyPropertyChangedFor(nameof(CanPlay))]
     public partial string? LaunchUri { get; set; }
 
-    public bool CanPlay => LaunchUri is not null;
+    /// <summary>The game can be started (through its store, or the launcher ModIt set up).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanPlay), nameof(NeedsSetup))]
+    public partial bool Launchable { get; set; }
+
+    /// <summary>ModIt created this installation and can set it up again (Repair).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NeedsSetup))]
+    public partial bool IsManaged { get; set; }
+
+    public bool CanPlay => Launchable;
+
+    /// <summary>A managed installation whose setup hasn't finished.</summary>
+    public bool NeedsSetup => IsManaged && !Launchable;
+
+    /// <summary>Sets a managed installation up again: downloads anything missing and repairs its launcher profile.</summary>
+    [RelayCommand]
+    private async Task Repair()
+    {
+        var outcome = await Services.Jobs.Run($"Set up {DisplayName}", (core, progress, ct) => core.SetUpManagedGame(_gameId, progress, ct));
+        Launchable = Services.Core.CanLaunch(_gameId);
+        if (outcome.Succeeded && outcome.Value is { } result)
+        {
+            Services.Notifications.Show(NotificationLevel.Success, $"{DisplayName} is set up", string.Join(" ", result.Notes.Take(3)));
+        }
+    }
 
     // ------------------------------------------------------------------ settings (declared by the game plugin)
 
@@ -331,6 +356,11 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             RefreshSettings();
             BrowseResults.Clear();
             Services.Notifications.Show(NotificationLevel.Success, "Settings saved", "New searches and installs use the new settings. Mods you already have aren't changed.");
+            if (IsManaged && await Services.Dialogs.ConfirmAsync("Set up for the new settings?",
+                    $"{DisplayName} needs the matching game version and mod loader before it can start with these settings. ModIt can download and set them up now.", "Set up now"))
+            {
+                await RepairCommand.ExecuteAsync(null);
+            }
         }
     }
 
@@ -360,7 +390,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         var outcome = await Services.Jobs.Run($"Start {DisplayName}", (core, _, _) => core.Launch(_gameId));
         if (outcome.Succeeded)
         {
-            Services.Notifications.Show(NotificationLevel.Info, $"Starting {DisplayName}", "The game is starting through Steam.");
+            Services.Notifications.Show(NotificationLevel.Info, $"Starting {DisplayName}", IsManaged ? "The game's launcher is opening with this instance selected; press Play there." : "The game is starting through Steam.");
         }
     }
 
@@ -566,6 +596,8 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         };
         DeployedProfileName = data.deployedName;
         LaunchUri = Services.Core.LaunchUriFor(_gameId);
+        Launchable = Services.Core.CanLaunch(_gameId);
+        IsManaged = GameDefinition.FromJson(data.game.DefinitionJson).Managed;
         RefreshSettings();
 
         // Sections contributed by available mod sources.

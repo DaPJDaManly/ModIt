@@ -125,4 +125,15 @@ public sealed class WindowsUriLauncher : IUriLauncher
 
         using var _ = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
     }
+
+    public void Start(string program, IReadOnlyList<string> args, string? workingDirectory)
+    {
+        var info = new ProcessStartInfo(program) { UseShellExecute = false, WorkingDirectory = workingDirectory ?? Path.GetDirectoryName(program)! };
+        foreach (var a in args)
+        {
+            info.ArgumentList.Add(a);
+        }
+
+        using var _ = Process.Start(info);
+    }
 }

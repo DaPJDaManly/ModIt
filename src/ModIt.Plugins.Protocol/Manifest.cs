@@ -101,6 +101,7 @@ public static class Permissions
     public const string GameDeploy = "fs.game.deploy";
     public const string NetHttp = "net.http";
     public const string NetAuth = "net.auth";
+    public const string GameSetup = "game.setup";
 
     public static readonly IReadOnlyDictionary<string, string> Known = new Dictionary<string, string>
     {
@@ -109,6 +110,7 @@ public static class Permissions
         [Storage] = "Keep its own small settings and cache",
         [GameRead] = "Read files in installations of its own games",
         [GameDeploy] = "Propose how mods are installed into its games and files to write there (ModIt performs every write)",
+        [GameSetup] = "Set up its games in ModIt's own folder for them: download verified files from its allowed websites and run installers from there",
         [NetAuth] = "Sign in to its allowed websites with a token you saved in ModIt (ModIt adds it to requests; the plugin never sees it)",
     };
 }

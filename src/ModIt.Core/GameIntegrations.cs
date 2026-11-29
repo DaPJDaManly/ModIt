@@ -29,6 +29,12 @@ public sealed record GameTypeDescriptor(
     /// <summary>The workspace layout the plugin asked for (empty: the default layout).</summary>
     public IReadOnlyList<GameView> Views { get; init; } = [];
 
+    /// <summary>Set when ModIt can create installations itself: the folder name it keeps for them under its data folder.</summary>
+    public string? ManagedFolder { get; init; }
+
+    /// <summary>What one managed installation is called (e.g. "Instance").</summary>
+    public string InstanceTerm { get; init; } = "Installation";
+
     /// <summary>Key identifying this game type across plugins ("pluginId:gameType").</summary>
     public string Key => $"{PluginId}:{GameType}";
 }
@@ -82,6 +88,14 @@ public interface IGameIntegrations
 
     /// <summary>Files the integration wants written at deploy time, with diagnostics. Null when it has none.</summary>
     GeneratedFiles? GenerateFiles(string pluginId, string gameType, GenerationContext context, CancellationToken cancellationToken) => null;
+
+    /// <summary>
+    /// Sets up (or repairs) an installation ModIt manages: the integration says what to download, write and run in
+    /// <paramref name="installRoot"/> (shared by its game type) and <paramref name="instanceRoot"/>, and how to start it.
+    /// </summary>
+    GameSetupOutcome Setup(string pluginId, string gameType, IReadOnlyDictionary<string, string> settings, string instanceName, string instanceId,
+        string installRoot, string instanceRoot, IProgress<JobProgress>? progress, CancellationToken cancellationToken) =>
+        throw new ModItException($"The game integration '{pluginId}' can't set up installations.");
 }
 
 public sealed class NoGameIntegrations : IGameIntegrations

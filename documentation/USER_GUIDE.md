@@ -15,7 +15,25 @@ Open **My Games → Add game** and pick the kind of game:
 |---|---|---|
 | R.E.P.O. | Steam (detected automatically) | Mods from Thunderstore; BepInEx is installed like any other mod |
 | Skyrim Special Edition / Anniversary Edition | Steam (detected automatically) | The plugin load order and `Plugins.txt` are generated at deploy |
-| Minecraft: Java Edition | An **instance folder** you choose (it can be empty) | You pick the mod loader (Fabric, Quilt, NeoForge, Forge) and Minecraft version. You can change them later under **Overview → Game settings** |
+| Minecraft: Java Edition | **Create new instance** (ModIt sets it up), **Import a modpack**, or **Use existing folder** | You pick the mod loader (Fabric, Quilt, NeoForge, Forge) and Minecraft version. You can change them later under **Overview → Game settings** |
+
+### Minecraft instances ModIt creates
+
+Like the CurseForge app, ModIt keeps a **Minecraft** folder in its data folder (Settings → Storage):
+
+- `Minecraft\Install`: the official Minecraft launcher (`minecraft.exe`), Java (`java\`), and the launcher's own `assets`, `libraries` and `versions`. It's shared by all your instances.
+- `Minecraft\Instances\<name>`: one folder per instance, with its own mods, configs, resource packs, shader packs and worlds.
+
+**Create new instance** asks for the loader, the Minecraft version and a name. ModIt then downloads, from the official sites only:
+- the Minecraft launcher, checked by Mojang's signature;
+- the Java version Minecraft needs, every file checked against Mojang's checksums;
+- the mod loader. Fabric and Quilt are small version files. NeoForge and Forge use their official installer, checked against their checksum and run with that Java.
+
+**Import a modpack** (`.mrpack` or a CurseForge export `.zip`) does the same with the pack's loader and version, then installs its mods and deploys them.
+
+**Play** opens the official launcher with your instance selected. The first time, the launcher asks you to sign in with your Microsoft account and downloads the game; ModIt never sees your account. Your normal `.minecraft` folder isn't touched.
+
+If something fails part-way (for example the internet drops), the instance is still listed: open it and choose **Set up now** (or **⋯ → Repair**). Files that were already downloaded and verified aren't downloaded again. Changing the loader or version under **Game settings** offers to set the instance up again.
 | Custom folder | Any folder | Archive contents are copied as they are. Don't point it at a real game unless you know the layout |
 
 ## 2. Get mods

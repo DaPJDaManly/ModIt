@@ -35,6 +35,7 @@ public partial class App : Application
                 Sandbox = OperatingSystem.IsWindows() ? new AppContainerSandbox() : null,
                 AllowUnsandboxed = Program.DeveloperMode,
                 Secrets = OperatingSystem.IsWindows() ? new WindowsCredentialStore() : new InMemorySecretStore(),
+                FileSigner = OperatingSystem.IsWindows() ? AuthenticodeSigner.SignerOf : null,
                 HostVersion = ModItApp.AppVersion,
             });
             plugins.InstallBundledAndDiscover();

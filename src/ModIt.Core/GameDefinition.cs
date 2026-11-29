@@ -34,6 +34,12 @@ public sealed class GameDefinition
     /// <summary>The game's settings (e.g. "loader" = "fabric", "gameVersion" = "1.21.1"), declared by its integration.</summary>
     public Dictionary<string, string> Settings { get; init; } = [];
 
+    /// <summary>ModIt created this installation in its own folder for the game type (and can set it up again).</summary>
+    public bool Managed { get; init; }
+
+    /// <summary>How to start a managed installation (set by its integration's setup).</summary>
+    public LaunchCommand? Launch { get; init; }
+
     public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
 
     public static GameDefinition FromJson(string json) =>

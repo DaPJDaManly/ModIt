@@ -24,9 +24,10 @@ public sealed partial class MinecraftGame : GamePlugin
             {
                 GameType = "instance",
                 DisplayName = "Minecraft: Java Edition",
-                Description = "An instance folder for mods, resource packs and shader packs. In the official launcher, create an installation with the mod loader's version and set its game directory to this folder.",
+                Description = "An instance with its own mods, resource packs and shader packs. ModIt can create one for you (with the official launcher, Java and your mod loader), or manage an instance folder you already have.",
                 Roots = new Dictionary<string, string> { ["instance"] = "" },
                 AddMode = "folder",
+                Managed = new ManagedGameDto("Minecraft", "Instance"),
                 ProfileTerm = "Profile",
                 Views =
                 [

@@ -31,6 +31,17 @@
 > **Added with the UI redesign:**
 > - **Workspace views:** `views` in a game type shapes that game's page in the app: an ordered list of tabs, `{id, label, kind, pathPrefix?, description?}`. `kind` is one of `overview`, `mods`, `browse`, `order` (load order), `files` (deployed files and conflicts) or `settings`. A `mods` view with `pathPrefix` (e.g. `resourcepacks/`) lists only mods with files under that folder. The host checks it: at most 10 views, ids `^[a-z][a-z0-9-]{0,31}$`, labels cut to 32 characters, prefixes relative with no `..`. Unknown kinds are dropped; a game without `views` gets the default Overview / Mods / Get mods / Files layout. All three reference game plugins declare views.
 >
+> **Added for managed installations:**
+> - **`managed` in a game type** (`{folder, instanceTerm?}`): ModIt can create installations itself under `<data>/games/<folder>/` (a shared `Install` folder plus `Instances/<name>`).
+> - **`game/setup`** (params `{gameType, settings, instanceName, instanceId}`) returns ordered `steps` plus `launch`. Step kinds:
+>   - `download`: url and target, with `sha1`/`sha256`/`sha512` or the expected Authenticode `signers`.
+>   - `writeText`.
+>   - `setJson`: sets one key path in a JSON file.
+>   - `run`: a program this same setup downloaded and verified, with arguments; skipped when the `unless` path exists.
+>
+>   Paths are `{root: "install" | "instance", path}`. Text may use `${install}`, `${instance}` and `${now}`. `launch` names a verified program, its arguments, and `setJson` steps to apply before each start. It needs the `game.setup` permission (see SECURITY_MODEL.md). Downloads must be in the plugin's `net.http` scope and are skipped when the file already matches. `plugins/games/ModIt.Game.Minecraft` is the reference.
+> - **Profile settings:** `settings` in `source/readProfile` results (e.g. `loader`, `gameVersion`), so a modpack can become a new managed installation.
+>
 > **Added for group mods (2026-11-29):**
 > - **Settings:** `settings` in `plugin.json` (`key`, `label`, `description`, `secret`, `default`). Non-secret values arrive in `InitializeParams.settings` (`PluginBase.Settings`); secret ones never reach the plugin.
 > - **The `net.auth` permission:** `host/net.fetch` can name a secret in `auth` (`authOptional` to proceed without one); the host adds it as a bearer token.
