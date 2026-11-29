@@ -209,6 +209,46 @@ public sealed class MinecraftSetupTests : IAsyncDisposable
         Assert.NotNull(core.Library.FindGame("mine"));
     }
 
+    /// <summary>
+    /// The game's own title art comes from what the launcher downloaded: the panorama via the asset index and the logo
+    /// from the newest game jar. Before that there's none (the plugin's own picture is shown); fakes are refused.
+    /// </summary>
+    [Fact]
+    public async Task OfficialTitleArt_IsReadFromTheGamesOwnFiles()
+    {
+        var (core, type) = Start();
+        Assert.True(type.ArtworkFromGameFiles);
+        Directory.CreateDirectory(Install);
+        File.WriteAllText(Path.Combine(Install, "launcher_msa_credentials.bin"), "secret"); // never shown to the plugin
+        Assert.Null(core.OfficialArtwork(type)); // nothing downloaded yet
+
+        static byte[] Png(byte tag) => [.. MinecraftSetupTests.PngHeader, tag];
+        var panorama = Png(1);
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData(panorama));
+        Directory.CreateDirectory(Path.Combine(Install, "assets", "indexes"));
+        File.WriteAllText(Path.Combine(Install, "assets", "indexes", "17.json"),
+            new JsonObject { ["objects"] = new JsonObject { ["minecraft/textures/gui/title/background/panorama_0.png"] = new JsonObject { ["hash"] = hash, ["size"] = panorama.Length } } }.ToJsonString());
+        Directory.CreateDirectory(Path.Combine(Install, "assets", "objects", hash[..2]));
+        File.WriteAllBytes(Path.Combine(Install, "assets", "objects", hash[..2], hash), panorama);
+        Directory.CreateDirectory(Path.Combine(Install, "versions", "1.21.1"));
+        File.WriteAllBytes(Path.Combine(Install, "versions", "1.21.1", "1.21.1.jar"), FakeThunderstore.Zip(
+            ("assets/minecraft/textures/gui/title/minecraft.png", Png(2)), ("assets/minecraft/textures/gui/title/edition.png", Png(3))));
+        Directory.CreateDirectory(Path.Combine(Install, "versions", "fabric-loader-0.16.9-1.21.1")); // a loader version: no jar
+
+        // A fresh look (the result is remembered for a couple of minutes).
+        await _manager!.DisposeAsync();
+        (core, type) = Start();
+        var art = core.OfficialArtwork(type);
+        Assert.NotNull(art);
+        Assert.Equal(panorama, File.ReadAllBytes(art.Header!));
+        Assert.Equal(Png(2), File.ReadAllBytes(art.Logo!));
+        Assert.Equal(Png(3), File.ReadAllBytes(art.Subtitle!));
+        Assert.StartsWith(Path.Combine(Home, "plugin-data"), art.Header); // cached copies, not the game's files
+    }
+
+    /// <summary>The 8-byte PNG signature plus a little more, enough for ModIt's image check.</summary>
+    internal static readonly byte[] PngHeader = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13];
+
     /// <summary>The host refuses plans that leave its folders, use other sites, skip verification or run unverified programs.</summary>
     [Fact]
     public void HostRefusesUnsafeSetupPlans()

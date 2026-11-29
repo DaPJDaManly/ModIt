@@ -807,7 +807,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         TypeName = type?.DisplayName ?? (data.game.PluginId == GamesViewModel.FolderGamePluginId ? "Custom folder" : "Game");
         HeroArtwork = data.inst.Store == "steam" && data.inst.StoreRef is { } appId
             ? await Task.Run(() => Services.Core.Stores.FindArtwork(appId, "hero") ?? Services.Core.Stores.FindArtwork(appId, "header"))
-            : null;
+            : type?.ManagedFolder is not null ? type.InstanceArtwork : null;
 
         var keep = SelectedProfile?.Name ?? data.deployedName;
         _suppressProfileReload = true;

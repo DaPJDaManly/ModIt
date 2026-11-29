@@ -49,6 +49,12 @@ public sealed record GameSummary(string GameId, string Name, string Path, string
 
     public string? ArtworkLogo { get; init; }
 
+    /// <summary>A line shown under the logo on the tile (e.g. the game's edition), from the game's own files.</summary>
+    public string? ArtworkSubtitle { get; init; }
+
+    /// <summary>The tile shows the game's logo over its picture (official title art).</summary>
+    public bool HasTitleLogo => IsGroup && ArtworkLogo is not null;
+
     public bool HasArtwork => ArtworkHeader is not null || ArtworkHero is not null;
 
     public bool NoArtwork => !HasArtwork;
@@ -224,7 +230,7 @@ internal static class GameQueries
                     TypeName = g.PluginId == GamesViewModel.FolderGamePluginId ? "Custom folder" : type?.DisplayName ?? "Game",
                     SettingsText = definition.Settings.Count == 0 ? null : string.Join(" · ", definition.Settings.Values),
                     LastActive = lastActive.TryGetValue(g.Id, out var at) ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null,
-                    ArtworkHeader = Art("header"),
+                    ArtworkHeader = Art("header") ?? (type?.ManagedFolder is not null ? type.InstanceArtwork : null),
                     ArtworkHero = Art("hero"),
                     ArtworkLogo = Art("logo"),
                     GroupKey = type?.ManagedFolder is not null ? type.Key : null,
@@ -244,6 +250,16 @@ internal static class GameQueries
         foreach (var group in summaries.Where(s => s.GroupKey is not null).GroupBy(s => s.GroupKey!))
         {
             var type = core.Integrations.GameTypes.FirstOrDefault(t => t.Key == group.Key);
+            GameArtworkFiles? official = null;
+            try
+            {
+                official = type is null ? null : core.OfficialArtwork(type);
+            }
+            catch (Exception ex) when (ex is ModItException or IOException)
+            {
+                // no official pictures: the plugin's own picture is used
+            }
+
             var term = (type?.InstanceTerm ?? "Installation").ToLowerInvariant();
             var count = group.Count();
             var deployed = group.Count(g => g.IsDeployed);
@@ -255,7 +271,9 @@ internal static class GameQueries
                 IsDeployed = deployed > 0,
                 StatusOverride = deployed == 0 ? "Nothing deployed" : $"{deployed} of {count} deployed",
                 LastActive = group.Max(g => g.LastActive),
-                ArtworkHeader = group.Select(g => g.ArtworkHeader).FirstOrDefault(a => a is not null),
+                ArtworkHeader = official?.Header ?? type?.ArtworkHeader ?? group.Select(g => g.ArtworkHeader).FirstOrDefault(a => a is not null),
+                ArtworkLogo = official?.Logo,
+                ArtworkSubtitle = official?.Subtitle,
             });
         }
 

@@ -80,7 +80,19 @@ public sealed class PathToBitmapConverter : IValueConverter
                 if (File.Exists(path))
                 {
                     using var stream = File.OpenRead(path);
-                    bitmap = Avalonia.Media.Imaging.Bitmap.DecodeToWidth(stream, width);
+                    using var original = new Avalonia.Media.Imaging.Bitmap(stream);
+                    if (original.PixelSize.Width * 3 <= width)
+                    {
+                        // Small pixel art: enlarge with hard edges so it stays crisp instead of blurring when shown big.
+                        var scale = width / original.PixelSize.Width;
+                        bitmap = original.CreateScaledBitmap(new Avalonia.PixelSize(original.PixelSize.Width * scale, original.PixelSize.Height * scale),
+                            Avalonia.Media.Imaging.BitmapInterpolationMode.None);
+                    }
+                    else
+                    {
+                        stream.Position = 0;
+                        bitmap = original.PixelSize.Width > width ? Avalonia.Media.Imaging.Bitmap.DecodeToWidth(stream, width) : new Avalonia.Media.Imaging.Bitmap(stream);
+                    }
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException or NullReferenceException)

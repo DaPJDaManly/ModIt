@@ -16,6 +16,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
         var result = new List<GameTypeDescriptor>();
+        var readFolders = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         foreach (var plugin in manager.List().Where(p => p.Kind == "game" && p.Enabled && p.Problems.Count == 0))
         {
             try
@@ -44,7 +45,12 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         Views = SafeViews(g.Views),
                         ManagedFolder = g.Managed?.Folder is { } folder && System.Text.RegularExpressions.Regex.IsMatch(folder, "^[A-Za-z0-9](?:[A-Za-z0-9 _-]{0,38}[A-Za-z0-9_-])?$") ? folder : null,
                         InstanceTerm = g.Managed?.InstanceTerm is { Length: > 0 and <= 20 } term ? term : "Installation",
+                        ArtworkHeader = manager.PluginPicture(plugin.Id, g.Artwork?.Header),
+                        InstanceArtwork = manager.PluginPicture(plugin.Id, g.Artwork?.Instance),
+                        ArtworkFromGameFiles = g.Artwork is { FromGameFiles: true },
                     });
+                    readFolders[$"{plugin.Id}:{g.GameType}"] = (g.Artwork?.ReadFolders ?? []).Select(f => f.Replace('\\', '/').Trim('/'))
+                        .Where(f => f.Length is > 0 and <= 100 && !f.Split('/').Any(s => s is "" or "." or "..") && !f.Contains(':')).Take(5).ToList();
                 }
             }
             catch (Exception ex) when (ex is PluginUnavailableException or RemoteRpcException or JsonException)
@@ -54,9 +60,190 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
         }
 
         _gameTypes = result;
+        _artworkFolders = readFolders;
     }
 
     public bool IsAvailable(string pluginId) => manager.IsUsable(pluginId);
+
+    private volatile Dictionary<string, IReadOnlyList<string>> _artworkFolders = [];
+
+    private readonly Dictionary<string, (DateTime At, GameArtworkFiles? Files)> _artworkCache = [];
+
+    /// <summary>
+    /// Asks the plugin where the game's own pictures are in its install folder, showing it only a copy of the subfolders
+    /// it declared (small files as they are, larger ones as empty placeholders). The host then copies each picture out
+    /// (from a file, or an entry in a zip/jar), checks it's a PNG or JPEG, and caches it. Remembered for two minutes.
+    /// </summary>
+    public GameArtworkFiles? GameArtwork(string pluginId, string gameType, string installRoot, CancellationToken cancellationToken)
+    {
+        var key = $"{pluginId}:{gameType}|{Path.GetFullPath(installRoot)}";
+        lock (_artworkCache)
+        {
+            if (_artworkCache.TryGetValue(key, out var cached) && DateTime.UtcNow - cached.At < TimeSpan.FromMinutes(2))
+            {
+                return cached.Files;
+            }
+        }
+
+        GameArtworkFiles? files = null;
+        var granted = manager.Get(pluginId)?.Permissions.Where(p => p.Granted).Select(p => p.Name).ToHashSet() ?? [];
+        if (granted.Contains(Permissions.GameSetup) && _artworkFolders.TryGetValue($"{pluginId}:{gameType}", out var folders) && folders.Count > 0)
+        {
+            var mirror = Path.Combine(Path.GetTempPath(), "modit-artwork-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                MirrorFolders(Path.GetFullPath(installRoot), mirror, folders);
+                var handle = manager.Handles.Register(pluginId, mirror, "artwork");
+                try
+                {
+                    var node = manager.RequestAsync(pluginId, Methods.GameArtwork, new GameArtworkParams(gameType, handle), TimeSpan.FromSeconds(20), cancellationToken)
+                        .GetAwaiter().GetResult();
+                    var result = ProtocolJson.Read<GameArtworkResult>(node);
+                    var root = Path.GetFullPath(installRoot);
+                    files = new GameArtworkFiles(FirstPicture(root, result.Header), FirstPicture(root, result.Logo), FirstPicture(root, result.Subtitle));
+                    if (files is { Header: null, Logo: null, Subtitle: null })
+                    {
+                        files = null;
+                    }
+                }
+                finally
+                {
+                    manager.Handles.Revoke(handle);
+                }
+            }
+            catch (Exception ex) when (ex is PluginUnavailableException or RemoteRpcException or JsonException or IOException or UnauthorizedAccessException or TimeoutException)
+            {
+                files = null; // no official pictures this time; the plugin's own picture is used
+            }
+            finally
+            {
+                try
+                {
+                    Directory.Delete(mirror, recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+
+        lock (_artworkCache)
+        {
+            _artworkCache[key] = (DateTime.UtcNow, files);
+        }
+
+        return files;
+    }
+
+    /// <summary>Copies the declared subfolders: files up to 1 MiB as they are, bigger ones as empty files (names only).</summary>
+    private static void MirrorFolders(string root, string mirror, IReadOnlyList<string> folders)
+    {
+        var copied = 0;
+        foreach (var folder in folders)
+        {
+            var source = Path.GetFullPath(Path.Combine(root, folder));
+            if (!source.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !Directory.Exists(source))
+            {
+                continue;
+            }
+
+            foreach (var file in Directory.EnumerateFiles(source, "*", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 3, AttributesToSkip = FileAttributes.ReparsePoint }))
+            {
+                if (++copied > 5000)
+                {
+                    return;
+                }
+
+                var target = Path.Combine(mirror, Path.GetRelativePath(root, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                if (new FileInfo(file).Length <= 1024 * 1024)
+                {
+                    File.Copy(file, target);
+                }
+                else
+                {
+                    File.Create(target).Dispose();
+                }
+            }
+        }
+    }
+
+    /// <summary>The first candidate that really is a picture inside the install folder, copied to the image cache.</summary>
+    private string? FirstPicture(string root, IReadOnlyList<ArtFileDto> candidates)
+    {
+        foreach (var candidate in candidates.Take(20))
+        {
+            var rel = candidate.Path.Replace('\\', '/');
+            if (rel.Length is 0 or > 300 || rel.StartsWith('/') || rel.Contains(':') || rel.Split('/').Any(s => s is "" or "." or ".."))
+            {
+                continue;
+            }
+
+            var path = Path.GetFullPath(Path.Combine(root, rel));
+            if (!path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+            {
+                continue;
+            }
+
+            var info = new FileInfo(path);
+            var cache = Path.Combine(manager.Options.DataRoot, ".image-cache");
+            var name = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes($"{path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{candidate.Entry}")));
+            if (Directory.Exists(cache) && Directory.GetFiles(cache, name + ".*").FirstOrDefault(f => Path.GetExtension(f) is ".png" or ".jpg") is { } hit)
+            {
+                return hit;
+            }
+
+            Directory.CreateDirectory(cache);
+            var temp = Path.Combine(cache, name + ".download");
+            try
+            {
+                if (candidate.Entry is { } entryName)
+                {
+                    using var zip = System.IO.Compression.ZipFile.OpenRead(path);
+                    var entry = zip.GetEntry(entryName.Replace('\\', '/'));
+                    if (entry is null || entry.Length is 0 or > 8 * 1024 * 1024)
+                    {
+                        continue;
+                    }
+
+                    System.IO.Compression.ZipFileExtensions.ExtractToFile(entry, temp, overwrite: true);
+                }
+                else
+                {
+                    if (info.Length is 0 or > 16 * 1024 * 1024)
+                    {
+                        continue;
+                    }
+
+                    File.Copy(path, temp, overwrite: true);
+                }
+
+                var extension = PluginModSources.ImageExtension(temp);
+                if (extension is not (".png" or ".jpg"))
+                {
+                    continue;
+                }
+
+                var target = Path.Combine(cache, name + extension);
+                File.Move(temp, target, overwrite: true);
+                return target;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+            finally
+            {
+                if (File.Exists(temp))
+                {
+                    File.Delete(temp);
+                }
+            }
+        }
+
+        return null;
+    }
 
     public GameSetupOutcome Setup(string pluginId, string gameType, IReadOnlyDictionary<string, string> settings, string instanceName, string instanceId,
         string installRoot, string instanceRoot, IProgress<JobProgress>? progress, CancellationToken cancellationToken)

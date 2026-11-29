@@ -53,6 +53,8 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         Directory.CreateDirectory(instance);
         var core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), integrations: games, services: new ModItServices { Sources = sources });
         var type = games.GameTypes.Single(t => t.PluginId == "modit.game.minecraft");
+        Assert.EndsWith(Path.Combine("art", "game.png"), type.ArtworkHeader); // pictures shipped in the plugin's own folder
+        Assert.True(File.Exists(type.InstanceArtwork));
         Assert.Equal(["loader", "gameVersion"], type.Settings.Select(s => s.Key));
         Assert.Single(sources.SourcesFor(type.Key), s => s.PluginId == "modit.source.modrinth");
         core.AddGame(type, "Fabric 1.21.1", instance, "mc", new Dictionary<string, string> { ["loader"] = loader, ["gameVersion"] = gameVersion });

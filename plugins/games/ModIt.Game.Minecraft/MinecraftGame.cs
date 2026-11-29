@@ -28,6 +28,7 @@ public sealed partial class MinecraftGame : GamePlugin
                 Roots = new Dictionary<string, string> { ["instance"] = "" },
                 AddMode = "folder",
                 Managed = new ManagedGameDto("Minecraft", "Modlist"),
+                Artwork = new GameArtworkDto(Header: "art/game.png", Instance: "art/instance.png", FromGameFiles: true) { ReadFolders = ["assets/indexes", "versions"] },
                 ProfileTerm = "Profile",
                 Views =
                 [

@@ -85,6 +85,8 @@ Run `modit help` for all commands. Don't point the test game at a real game inst
 
 ## Documentation
 
+New collaborator? Start with [CONTRIBUTING](CONTRIBUTING.md).
+
 | Document | |
 |---|---|
 | [PROJECT_OVERVIEW](documentation/PROJECT_OVERVIEW.md) | Vision, investigation findings, key decisions |
@@ -92,6 +94,7 @@ Run `modit help` for all commands. Don't point the test game at a real game inst
 | [PLUGIN_SDK](documentation/PLUGIN_SDK.md) | Plugin model and protocol |
 | [GAME_INTEGRATION_SPEC](documentation/GAME_INTEGRATION_SPEC.md) | Game plugin contract; R.E.P.O., Skyrim SE, Minecraft designs |
 | [MOD_SOURCE_INTEGRATION_SPEC](documentation/MOD_SOURCE_INTEGRATION_SPEC.md) | Source plugins, capabilities, per-repository rules |
+| [DESIGN_RULES](documentation/DESIGN_RULES.md) | **The design authority for every screen** (read before any UI work) |
 | [UI_ARCHITECTURE](documentation/UI_ARCHITECTURE.md) | Shell, design system, declarative plugin UI |
 | [MODLIST_FORMAT](documentation/MODLIST_FORMAT.md) | `.mwlist` specification |
 | [DATABASE_SCHEMA](documentation/DATABASE_SCHEMA.md) | SQLite schema |

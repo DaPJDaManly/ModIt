@@ -128,6 +128,38 @@ public sealed class PluginManager : IAsyncDisposable
 
     public PluginHostOptions Options => _options;
 
+    /// <summary>
+    /// A picture shipped in a plugin's own folder: a plain relative path to an existing PNG of at most 2 MiB, or null.
+    /// </summary>
+    public string? PluginPicture(string pluginId, string? relativePath)
+    {
+        if (relativePath is not { Length: > 0 and <= 200 } rel || rel.Contains("..", StringComparison.Ordinal) || Path.IsPathRooted(rel) || rel.Contains(':')
+            || !rel.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        string folder;
+        lock (_gate)
+        {
+            if (!_packages.TryGetValue(pluginId, out var p) || p.Package is null)
+            {
+                return null;
+            }
+
+            folder = Path.GetFullPath(p.Package.Directory);
+        }
+
+        var path = Path.GetFullPath(Path.Combine(folder, rel));
+        if (!path.StartsWith(folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(path)
+            || new FileInfo(path).Length > 2 * 1024 * 1024)
+        {
+            return null;
+        }
+
+        return PluginModSources.ImageExtension(path) == ".png" ? path : null;
+    }
+
     /// <summary>The hosts a plugin may reach (from its manifest), if it currently holds the net.http grant.</summary>
     public IReadOnlyList<string> NetScope(string pluginId)
     {

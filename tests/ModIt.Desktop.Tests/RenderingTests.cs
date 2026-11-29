@@ -188,6 +188,8 @@ public sealed class RenderingTests : IDisposable
     {
         var blocks = new GroupedGameTypes();
         using var env = new DesktopTestEnv(gameTypes: blocks);
+        Directory.CreateDirectory(Path.Combine(env.Root, "home", "games", "BlockGame", "Install"));
+        blocks.Official = new ModIt.Core.GameArtworkFiles(Path.Combine(AppContext.BaseDirectory, "art", "game.png"), RenderLogo(Path.Combine(env.Root, "logo.png")), null);
         var type = blocks.GameTypes[0];
         foreach (var (id, name, loader) in new[] { ("fab", "Speedy Fabric", "fabric"), ("neo", "Create Pack", "neoforge"), ("van", "Plain", "fabric") })
         {
@@ -330,6 +332,24 @@ public sealed class RenderingTests : IDisposable
         }
     });
 
+    /// <summary>A stand-in title logo: big white letters with a shadow, rendered to a PNG.</summary>
+    private static string RenderLogo(string path)
+    {
+        var text = new TextBlock { Text = "BLOCK GAME", FontSize = 56, FontWeight = Avalonia.Media.FontWeight.Black, Foreground = Avalonia.Media.Brushes.White,
+            Effect = new Avalonia.Media.DropShadowEffect { BlurRadius = 0, OffsetX = 4, OffsetY = 4, Color = Avalonia.Media.Color.FromRgb(40, 40, 40) } };
+        var host = new Border { Width = 460, Height = 90, Child = text };
+        text.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+        text.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        host.Measure(new Avalonia.Size(460, 90));
+        host.Arrange(new Avalonia.Rect(0, 0, 460, 90));
+        using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize(460, 90));
+        bitmap.Render(host);
+#pragma warning disable CS0618 // PNG is the default encoding
+        bitmap.Save(path);
+#pragma warning restore CS0618
+        return path;
+    }
+
     private static void WaitUntil(Func<bool> condition)
     {
         var until = DateTime.UtcNow.AddSeconds(10);
@@ -429,6 +449,9 @@ public sealed class RenderingTests : IDisposable
             {
                 ManagedFolder = "BlockGame",
                 InstanceTerm = "Modlist",
+                ArtworkHeader = Path.Combine(AppContext.BaseDirectory, "art", "game.png"),
+                InstanceArtwork = Path.Combine(AppContext.BaseDirectory, "art", "instance.png"),
+                ArtworkFromGameFiles = true,
                 Views =
                 [
                     new ModIt.Core.GameView("overview", "Overview", "overview", null, null),
@@ -446,6 +469,11 @@ public sealed class RenderingTests : IDisposable
         ];
 
         public bool IsAvailable(string pluginId) => true;
+
+        /// <summary>Stand-in "official" art once set (a picture and a rendered logo), as found in a game's own files.</summary>
+        public ModIt.Core.GameArtworkFiles? Official { get; set; }
+
+        public ModIt.Core.GameArtworkFiles? GameArtwork(string pluginId, string gameType, string installRoot, CancellationToken cancellationToken) => Official;
 
         public ModIt.Core.InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName,
             string? packageHint, IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) =>

@@ -23,6 +23,7 @@ public static class Methods
     public const string GamePlanInstall = "game/planInstall";
     public const string GameGenerateFiles = "game/generateFiles";
     public const string GameSetup = "game/setup";
+    public const string GameArtwork = "game/artwork";
 
     // source contract (host â plugin)
     public const string SourceDescribe = "source/describe";
@@ -108,6 +109,39 @@ public sealed record GameTypeInfo
     /// data folder, with one shared "Install" folder and one folder per installation under "Instances".
     /// </summary>
     public ManagedGameDto? Managed { get; init; }
+
+    /// <summary>Pictures shipped in the plugin's own folder (relative PNG paths), shown where the store has none.</summary>
+    public GameArtworkDto? Artwork { get; init; }
+}
+
+/// <summary>
+/// Header: the game's picture (e.g. its tile in My Games). Instance: the default picture for each setup of it.
+/// FromGameFiles: the plugin implements game/artwork, finding the game's own official pictures in the files the game
+/// downloaded into ModIt's folder for it (they're used instead of Header once they exist).
+/// </summary>
+public sealed record GameArtworkDto(string? Header = null, string? Instance = null, bool FromGameFiles = false)
+{
+    /// <summary>
+    /// Install subfolders game/artwork may look at. The plugin gets a copy: files up to 1 MiB as they are, larger ones as
+    /// empty placeholders (names only). Nothing else in the install folder (e.g. a launcher's sign-in files) is shared.
+    /// </summary>
+    public IReadOnlyList<string> ReadFolders { get; init; } = [];
+}
+
+/// <summary>game/artwork: Handle reads the shared "install" folder of a managed game type.</summary>
+public sealed record GameArtworkParams(string GameType, string Handle);
+
+/// <summary>A picture in the install folder: a file, or (Entry set) a file inside a zip/jar archive there.</summary>
+public sealed record ArtFileDto(string Path, string? Entry = null);
+
+/// <summary>The game's own pictures, each with fallbacks in order: a background, a logo, and a line under the logo.</summary>
+public sealed record GameArtworkResult
+{
+    public IReadOnlyList<ArtFileDto> Header { get; init; } = [];
+
+    public IReadOnlyList<ArtFileDto> Logo { get; init; } = [];
+
+    public IReadOnlyList<ArtFileDto> Subtitle { get; init; } = [];
 }
 
 /// <summary>A game type ModIt can set up itself. Folder is a plain folder name (e.g. the game's name).</summary>

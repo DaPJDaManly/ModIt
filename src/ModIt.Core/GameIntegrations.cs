@@ -35,6 +35,15 @@ public sealed record GameTypeDescriptor(
     /// <summary>What one managed installation is called (e.g. "Instance").</summary>
     public string InstanceTerm { get; init; } = "Installation";
 
+    /// <summary>The game's own picture from its plugin (a local PNG), used when no store artwork exists.</summary>
+    public string? ArtworkHeader { get; init; }
+
+    /// <summary>The default picture for each setup of the game (a local PNG).</summary>
+    public string? InstanceArtwork { get; init; }
+
+    /// <summary>The integration can find the game's own official pictures in the files it downloaded (see GameArtwork).</summary>
+    public bool ArtworkFromGameFiles { get; init; }
+
     /// <summary>Key identifying this game type across plugins ("pluginId:gameType").</summary>
     public string Key => $"{PluginId}:{GameType}";
 }
@@ -100,6 +109,12 @@ public interface IGameIntegrations
     GameSetupOutcome Setup(string pluginId, string gameType, IReadOnlyDictionary<string, string> settings, string instanceName, string instanceId,
         string installRoot, string instanceRoot, IProgress<JobProgress>? progress, CancellationToken cancellationToken) =>
         throw new ModItException($"The game integration '{pluginId}' can't set up installations.");
+
+    /// <summary>
+    /// The game's own official pictures found in <paramref name="installRoot"/> (copied to a cache, checked to be images):
+    /// a background, a logo and a line under it. Null when there are none (yet).
+    /// </summary>
+    GameArtworkFiles? GameArtwork(string pluginId, string gameType, string installRoot, CancellationToken cancellationToken) => null;
 }
 
 public sealed class NoGameIntegrations : IGameIntegrations
@@ -114,3 +129,6 @@ public sealed class NoGameIntegrations : IGameIntegrations
         IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) =>
         throw new ModItException($"The game integration '{pluginId}' is not available.");
 }
+
+/// <summary>Local copies of a game's official pictures: a background, and optionally a logo and the line under it.</summary>
+public sealed record GameArtworkFiles(string? Header, string? Logo, string? Subtitle);

@@ -13,6 +13,13 @@
       </Border>
       <Image Stretch="UniformToFill" IsVisible="{Binding HasArtwork}"
              Source="{Binding ArtworkHeader, Converter={x:Static v:PathToBitmapConverter.Instance}, ConverterParameter=460}" />
+      <!-- Official title art: the game's own logo (and edition line) over its picture, from the game's files. -->
+      <StackPanel IsVisible="{Binding HasTitleLogo}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="2" Margin="20,0">
+        <Image MaxWidth="230" MaxHeight="64" Stretch="Uniform"
+               Source="{Binding ArtworkLogo, Converter={x:Static v:PathToBitmapConverter.Instance}, ConverterParameter=460}" />
+        <Image MaxWidth="120" MaxHeight="16" Stretch="Uniform" IsVisible="{Binding ArtworkSubtitle, Converter={x:Static ObjectConverters.IsNotNull}}"
+               Source="{Binding ArtworkSubtitle, Converter={x:Static v:PathToBitmapConverter.Instance}, ConverterParameter=240}" />
+      </StackPanel>
     </Panel>
     <StackPanel Grid.Row="1" Margin="16,14,16,16" Spacing="8">
       <StackPanel Spacing="2">

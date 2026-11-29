@@ -143,6 +143,60 @@ public sealed partial class MinecraftGame
         };
     }
 
+    /// <summary>
+    /// The game's own title screen, from what the official launcher downloaded into Install (the pictures are never
+    /// shipped with ModIt): the panorama from the newest asset index, and the logo and "Java Edition" line from the
+    /// newest game jar. Empty until the game has been started once.
+    /// </summary>
+    public override async Task<GameArtworkResult> ArtworkAsync(GameArtworkParams request, CancellationToken cancellationToken)
+    {
+        var headers = new List<ArtFileDto>();
+        foreach (var index in (await TryListAsync(request.Handle, "assets/indexes", cancellationToken))
+                     .Where(n => n.EndsWith(".json", StringComparison.OrdinalIgnoreCase)).OrderByDescending(NumericKey))
+        {
+            try
+            {
+                var objects = JsonNode.Parse((await Host.ReadTextAsync(request.Handle, $"assets/indexes/{index}", 4 * 1024 * 1024, cancellationToken)).Text)?["objects"];
+                if ((string?)objects?["minecraft/textures/gui/title/background/panorama_0.png"]?["hash"] is { } hash && Sha1Pattern().IsMatch(hash))
+                {
+                    headers.Add(new ArtFileDto($"assets/objects/{hash[..2]}/{hash}"));
+                }
+            }
+            catch (Exception ex) when (ex is JsonException or RpcErrorException or RemoteRpcException)
+            {
+                // an index we can't read: try the next
+            }
+        }
+
+        var jars = new List<string>();
+        foreach (var version in (await TryListAsync(request.Handle, "versions", cancellationToken)).OrderByDescending(NumericKey))
+        {
+            if ((await TryListAsync(request.Handle, $"versions/{version}", cancellationToken)).Contains($"{version}.jar", StringComparer.OrdinalIgnoreCase))
+            {
+                jars.Add($"versions/{version}/{version}.jar");
+            }
+        }
+
+        return new GameArtworkResult
+        {
+            Header = headers,
+            Logo = jars.Select(j => new ArtFileDto(j, "assets/minecraft/textures/gui/title/minecraft.png")).ToList(),
+            Subtitle = jars.Select(j => new ArtFileDto(j, "assets/minecraft/textures/gui/title/edition.png")).ToList(),
+        };
+    }
+
+    private async Task<IReadOnlyList<string>> TryListAsync(string handle, string path, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await Host.ListAsync(handle, path, cancellationToken);
+        }
+        catch (Exception ex) when (ex is RpcErrorException or RemoteRpcException)
+        {
+            return []; // not there (yet)
+        }
+    }
+
     /// <summary>Every file of Mojang's Java runtime for Windows, with Mojang's SHA-1s, into Install/java/&lt;component&gt;.</summary>
     private async Task<List<SetupStepDto>> JavaStepsAsync(string component, CancellationToken cancellationToken)
     {

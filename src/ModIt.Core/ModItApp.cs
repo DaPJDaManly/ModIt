@@ -278,6 +278,21 @@ public sealed class ModItApp
         }
     }
 
+    /// <summary>
+    /// The game type's official pictures, found by its integration in the files the game downloaded into ModIt's folder
+    /// for it (e.g. the title screen once the game has been started once). Null when there are none (yet).
+    /// </summary>
+    public GameArtworkFiles? OfficialArtwork(GameTypeDescriptor type, CancellationToken cancellationToken = default)
+    {
+        if (!type.ArtworkFromGameFiles || type.ManagedFolder is null)
+        {
+            return null;
+        }
+
+        var install = Path.Combine(ManagedRoot(type), "Install");
+        return Directory.Exists(install) ? Integrations.GameArtwork(type.PluginId, type.GameType, install, cancellationToken) : null;
+    }
+
     /// <summary>A stable id for a managed installation (letters, digits, '-'), e.g. for a launcher profile key.</summary>
     public static string ManagedInstanceId(string gameId)
     {
