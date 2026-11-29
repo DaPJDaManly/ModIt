@@ -89,6 +89,43 @@
         </StackPanel>
       </Border>
 
+      <!-- Mods a foreign profile or pack can't get automatically (stays after importing) -->
+      <Border Classes="card" Padding="24,20" IsVisible="{Binding HasUnavailable}">
+        <StackPanel Spacing="12">
+          <StackPanel Spacing="4">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <PathIcon Data="{StaticResource IconWarning}" Foreground="{DynamicResource WarningBrush}" />
+              <TextBlock Classes="heading" Text="{Binding UnavailableTitle}" />
+            </StackPanel>
+            <TextBlock Classes="muted small" TextWrapping="Wrap"
+                       Text="Download these from their pages yourself, then install each with Install from file on the game's Mods tab (or drop them on the Downloads page)." />
+          </StackPanel>
+          <Border Classes="well" Padding="6">
+            <ItemsControl ItemsSource="{Binding Unavailable}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:UnavailableRow">
+                  <Grid ColumnDefinitions="*,Auto" Margin="12,7">
+                    <StackPanel Spacing="1">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Classes="caption" Text="{Binding Reason}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button Grid.Column="1" IsVisible="{Binding HasUrl}" VerticalAlignment="Center" Margin="12,0,0,0"
+                            Command="{Binding $parent[UserControl].((vm:ModlistsViewModel)DataContext).OpenPageCommand}" CommandParameter="{Binding}"
+                            ToolTip.Tip="{Binding Site, StringFormat='Opens {0} in your browser'}"
+                            AutomationProperties.Name="{Binding Name, StringFormat='Open the page for {0}'}">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <PathIcon Data="{StaticResource IconExternal}" />
+                        <TextBlock Text="Open page" />
+                      </StackPanel>
+                    </Button>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
+        </StackPanel>
+      </Border>
+
       <!-- Import results -->
       <Border Classes="card" IsVisible="{Binding Results.Count}">
         <StackPanel Spacing="10">
@@ -194,6 +231,11 @@
                       <Button Content="Import"
                               Command="{Binding $parent[UserControl].((vm:ModlistsViewModel)DataContext).ImportStoredCommand}" CommandParameter="{Binding}"
                               AutomationProperties.Name="{Binding Name, StringFormat='Import {0} as a new profile'}" />
+                      <Button Classes="icon" ToolTip.Tip="Delete this modlist"
+                              Command="{Binding $parent[UserControl].((vm:ModlistsViewModel)DataContext).DeleteStoredCommand}" CommandParameter="{Binding}"
+                              AutomationProperties.Name="{Binding Name, StringFormat='Delete {0}'}">
+                        <PathIcon Data="{StaticResource IconTrash}" />
+                      </Button>
                     </StackPanel>
                   </Grid>
                   <Expander Header="{Binding RevisionsText}" Margin="54,0,0,0">

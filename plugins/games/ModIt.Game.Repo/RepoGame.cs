@@ -44,6 +44,23 @@ public sealed partial class RepoGame : GamePlugin
 
     public override async Task<PlanInstallResult> PlanInstallAsync(PlanInstallParams request, CancellationToken cancellationToken)
     {
+        // A zip of mod zips (e.g. several Thunderstore packages saved together): installed from a file, each becomes its own mod.
+        var parts = request.Files.Select(f => f.Replace('\\', '/')).ToList();
+        var top = parts.Select(f => f.Contains('/') ? f[..f.IndexOf('/')] : null).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var inner = top.Count == 1 && top[0] is { } wrapper ? parts.Select(f => f[(wrapper.Length + 1)..]).ToList() : parts;
+        if (inner.Count >= 2 && inner.All(f => !f.Contains('/') && f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)))
+        {
+            var bundle = Path.GetFileNameWithoutExtension(request.ArchiveFileName ?? "Mods");
+            return new PlanInstallResult
+            {
+                Rules = [new MappingRuleDto("", "game", $"BepInEx/plugins/{bundle}")],
+                StripSingleTopFolder = true,
+                ModName = bundle,
+                Notes = [$"A collection of {inner.Count} mod archives; each is installed as its own mod."],
+                Split = parts,
+            };
+        }
+
         var (fullName, version) = await IdentifyAsync(request, cancellationToken);
         if (string.Equals(fullName, BepInExPack, StringComparison.OrdinalIgnoreCase) ||
             request.Files.Any(f => f.StartsWith("BepInExPack/BepInEx/core/", StringComparison.OrdinalIgnoreCase)))

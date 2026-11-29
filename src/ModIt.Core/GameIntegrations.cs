@@ -66,7 +66,11 @@ public sealed record GeneratedFile(string RootId, string RelPath, string Content
 public sealed record GeneratedFiles(IReadOnlyList<GeneratedFile> Files, IReadOnlyList<GameDiagnostic> Diagnostics, IReadOnlyList<string> Order);
 
 /// <summary>A game integration's decision about how an archive is installed.</summary>
-public sealed record InstallPlanProposal(InstallPlan Plan, string? ModName, string? Version, IReadOnlyList<string> Notes);
+public sealed record InstallPlanProposal(InstallPlan Plan, string? ModName, string? Version, IReadOnlyList<string> Notes)
+{
+    /// <summary>Files inside the archive that are each a mod of their own (a collection), relative with '/'.</summary>
+    public IReadOnlyList<string> Split { get; init; } = [];
+}
 
 /// <summary>
 /// Game-specific knowledge supplied from outside the core (in practice: sandboxed game plugins via the plugin host).

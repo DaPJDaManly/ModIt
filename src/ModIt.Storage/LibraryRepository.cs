@@ -639,6 +639,27 @@ public sealed class LibraryRepository(SqliteDatabase db)
             ("$u", listUid));
     }
 
+    /// <summary>
+    /// Removes a modlist and all its revisions from the library, and unlinks profiles made from it. The profiles, their
+    /// mods and any .mwlist files on disk are not touched. Returns whether the modlist existed.
+    /// </summary>
+    public bool DeleteModlist(string listUid)
+    {
+        using var c = Database.Open();
+        using var tx = c.BeginTransaction();
+        var id = c.Scalar<long?>("SELECT id FROM modlists WHERE list_uid = $u;", tx, ("$u", listUid));
+        if (id is null)
+        {
+            return false;
+        }
+
+        c.Execute("UPDATE profiles SET linked_modlist_uid = NULL, linked_modlist_revision = NULL WHERE linked_modlist_uid = $u;", tx, ("$u", listUid));
+        c.Execute("DELETE FROM modlist_revisions WHERE modlist_id = $id;", tx, ("$id", id.Value));
+        c.Execute("DELETE FROM modlists WHERE id = $id;", tx, ("$id", id.Value));
+        tx.Commit();
+        return true;
+    }
+
     public void LinkProfileToModlist(long profileId, string listUid, int revision)
     {
         using var c = Database.Open();

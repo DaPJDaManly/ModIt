@@ -172,8 +172,8 @@ public sealed partial class ModrinthSource : SourcePlugin
         }
 
         var matched = new Dictionary<int, string>();
-        var incompatible = new List<string>();
-        var missing = new List<string>();
+        var incompatible = new List<int>();
+        var missing = new List<int>();
         var needSearch = new List<int>();
         for (var i = 0; i < listed.Count; i++)
         {
@@ -225,13 +225,21 @@ public sealed partial class ModrinthSource : SourcePlugin
             }
             else if (listed[i].Slug is { } s && bySlug.TryGetValue(s, out var sameSlug) && SameTitle(sameSlug.Title, listed[i].Name))
             {
-                incompatible.Add(listed[i].Name); // the mod is on Modrinth, just not for this loader/version
+                incompatible.Add(i); // the mod is on Modrinth, just not for this loader/version
             }
             else
             {
-                missing.Add(listed[i].Name);
+                missing.Add(i);
             }
         }
+
+        // Everything that won't be downloaded, in the pack's order, with the page to get it from.
+        var forTarget = target.Length > 0 ? target : "this setup";
+        var unavailable = missing.Select(i => (i, new UnavailableModDto(listed[i].Name, "Not on Modrinth; download it from CurseForge", listed[i].Url)))
+            .Concat(incompatible.Select(i => (i, new UnavailableModDto(listed[i].Name, $"On Modrinth, but not for {forTarget}", listed[i].Url))))
+            .OrderBy(x => x.i).Select(x => x.Item2)
+            .Concat(other.Select(e => new UnavailableModDto(e.Name, "Resource packs, shaders and other extras aren't imported", e.Url)))
+            .ToList();
 
         var mods = matched.OrderBy(m => m.Key).Select(m => m.Value).Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(slug => new ForeignModDto(slug, "", true)).ToList();
@@ -250,19 +258,9 @@ public sealed partial class ModrinthSource : SourcePlugin
             notes.Add($"The manifest lists {manifest.FileCount} files but modlist.html names only {listed.Count + other.Count}; the rest can't be identified.");
         }
 
-        if (missing.Count > 0)
+        if (unavailable.Count > 0)
         {
-            notes.AddRange(CurseForgePack.NameNotes("Not found on Modrinth (install these from a file if you need them):", missing));
-        }
-
-        if (incompatible.Count > 0)
-        {
-            notes.AddRange(CurseForgePack.NameNotes($"On Modrinth, but not for {(target.Length > 0 ? target : "this setup")}:", incompatible));
-        }
-
-        if (other.Count > 0)
-        {
-            notes.AddRange(CurseForgePack.NameNotes("Resource packs, shaders and other extras aren't imported:", other));
+            notes.Add($"{unavailable.Count} can't be downloaded automatically; they're listed with a link to each one's page.");
         }
 
         if (manifest.Overrides is { Length: > 0 } o && entries.Contains(o, StringComparer.OrdinalIgnoreCase))
@@ -270,7 +268,7 @@ public sealed partial class ModrinthSource : SourcePlugin
             notes.Add("The pack's overrides (configuration files and other extras) were not imported; that isn't supported yet.");
         }
 
-        return new SourceReadProfileResult(manifest.Name, mods, CurseForgePack.Format) { Notes = notes, Settings = context };
+        return new SourceReadProfileResult(manifest.Name, mods, CurseForgePack.Format) { Notes = notes, Settings = context, Unavailable = unavailable };
     }
 
     public static SourceReadProfileResult ParseIndex(string json, bool hasOverrides)
@@ -283,6 +281,7 @@ public sealed partial class ModrinthSource : SourcePlugin
 
         var mods = new List<ForeignModDto>();
         var notes = new List<string>();
+        var unavailable = new List<UnavailableModDto>();
         if (index.Dependencies is { Count: > 0 } deps)
         {
             notes.Add("The pack is made for " + string.Join(", ", deps.Select(d => $"{d.Key} {d.Value}")) + ". Check that this instance's settings match.");
@@ -299,6 +298,7 @@ public sealed partial class ModrinthSource : SourcePlugin
             if (match is null)
             {
                 notes.Add($"{file.Path} is hosted outside Modrinth, so ModIt can't download it; add it yourself if you need it.");
+                unavailable.Add(new UnavailableModDto(Path.GetFileName(file.Path), "Hosted outside Modrinth", file.Downloads?.FirstOrDefault()));
                 continue;
             }
 
@@ -310,7 +310,7 @@ public sealed partial class ModrinthSource : SourcePlugin
             notes.Add("The pack's overrides (configuration files and other extras) were not imported; that isn't supported yet.");
         }
 
-        return new SourceReadProfileResult(index.Name, mods, "Modrinth modpack (.mrpack)") { Notes = notes, Settings = PackSettings(index.Dependencies) };
+        return new SourceReadProfileResult(index.Name, mods, "Modrinth modpack (.mrpack)") { Notes = notes, Settings = PackSettings(index.Dependencies), Unavailable = unavailable };
     }
 
     /// <summary>The loader and Minecraft version an .mrpack was made for (from its "dependencies").</summary>

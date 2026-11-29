@@ -32,6 +32,9 @@ public sealed record ArchiveOrigin(string Source, string SourceRef, string Metho
 
 public sealed record InstallResult(ModRow Mod, ModVersionRow Version, StagingRow Staging, bool ReusedExistingStaging, IReadOnlyList<string> UnmappedFiles, IReadOnlyList<string> Notes);
 
+/// <summary>An archive installed as one mod, or a collection installed as several (with any files that failed).</summary>
+public sealed record MultiInstallResult(IReadOnlyList<InstallResult> Installed, IReadOnlyList<(string File, string Error)> Failed);
+
 public sealed record DeploymentPreview(DeploymentPlan Plan, IReadOnlyList<FileConflict> Conflicts)
 {
     /// <summary>Files and diagnostics from the game integration (e.g. load order), when it generates any.</summary>
@@ -380,7 +383,53 @@ public sealed class ModItApp
     // ================================================================ mods
 
     public InstallResult InstallMod(string gameId, string archivePath, string? modName = null, string? version = null, InstallPlan? plan = null,
-        CancellationToken cancellationToken = default, string? packageHint = null, ArchiveOrigin? origin = null)
+        CancellationToken cancellationToken = default, string? packageHint = null, ArchiveOrigin? origin = null) =>
+        InstallModCore(gameId, archivePath, modName, version, plan, cancellationToken, packageHint, origin, splitTo: null)!;
+
+    /// <summary>
+    /// Installs an archive the user chose. When the game's integration says it's a collection of separate mods (e.g. a
+    /// zip of mod files), each one is installed as its own mod; otherwise it's one mod, as with <see cref="InstallMod"/>.
+    /// A file in the collection that can't be installed is reported and the rest still are.
+    /// </summary>
+    public MultiInstallResult InstallMods(string gameId, string archivePath, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var splitDir = Path.Combine(Paths.TempDir, "split-" + Storage.Ids.New());
+        try
+        {
+            var single = InstallModCore(gameId, archivePath, null, null, null, cancellationToken, null, null, splitDir);
+            if (single is not null)
+            {
+                return new MultiInstallResult([single], []);
+            }
+
+            var installed = new List<InstallResult>();
+            var failed = new List<(string File, string Error)>();
+            var parts = Directory.GetDirectories(splitDir).Order(StringComparer.Ordinal).SelectMany(Directory.GetFiles).ToList();
+            var n = 0;
+            foreach (var part in parts)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new JobProgress("install", ++n, parts.Count, Path.GetFileName(part)));
+                try
+                {
+                    installed.Add(InstallMod(gameId, part, cancellationToken: cancellationToken));
+                }
+                catch (Exception ex) when (ex is ModItException or IOException or InvalidDataException)
+                {
+                    failed.Add((Path.GetFileName(part), ex.Message));
+                }
+            }
+
+            return new MultiInstallResult(installed, failed);
+        }
+        finally
+        {
+            ContentStore.DeleteDirectoryPublic(splitDir);
+        }
+    }
+
+    private InstallResult? InstallModCore(string gameId, string archivePath, string? modName, string? version, InstallPlan? plan,
+        CancellationToken cancellationToken, string? packageHint, ArchiveOrigin? origin, string? splitTo)
     {
         var game = ResolveGame(gameId);
         var definition = GameDefinition.FromJson(game.DefinitionJson);
@@ -403,6 +452,23 @@ public sealed class ModItApp
             {
                 proposal = Integrations.PlanInstall(game.PluginId, definition.GameType!, root, files, fileName, packageHint, definition.Settings, cancellationToken);
                 chosen = proposal.Plan;
+                if (splitTo is not null && proposal.Split.Count > 1)
+                {
+                    // A collection: keep a copy of each mod file (in its own folder, so names stay as they were).
+                    var i = 0;
+                    foreach (var part in proposal.Split)
+                    {
+                        var source = Path.GetFullPath(Path.Combine(root, part));
+                        if (!source.StartsWith(Path.GetFullPath(root), StringComparison.OrdinalIgnoreCase) || !File.Exists(source))
+                        {
+                            continue;
+                        }
+
+                        var target = Path.Combine(splitTo, (i++).ToString("D4", System.Globalization.CultureInfo.InvariantCulture), Path.GetFileName(source));
+                        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                        File.Copy(source, target);
+                    }
+                }
             }
             else
             {
@@ -412,6 +478,12 @@ public sealed class ModItApp
             chosen.Validate(definition.Roots.Keys);
             return chosen;
         }, null, cancellationToken);
+
+        if (splitTo is not null && Directory.Exists(splitTo))
+        {
+            Content.DiscardStaging(staged.StagingUid); // installed piece by piece instead
+            return null;
+        }
 
         var mod = Library.GetOrCreateMod(game.Id, modName ?? proposal?.ModName ?? Path.GetFileNameWithoutExtension(fileName), author: null);
         var modVersion = Library.GetOrCreateModVersion(mod.Id, version ?? proposal?.Version ?? Hashing.Hex(imported.Sha256)[..8], archive.Id);

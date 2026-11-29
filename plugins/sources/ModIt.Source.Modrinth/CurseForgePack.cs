@@ -19,7 +19,7 @@ public static partial class CurseForgePack
     public sealed record Manifest(string? Name, string? Loader, string? LoaderVersion, string? GameVersion, int FileCount, string? Overrides);
 
     /// <summary>A mod named in modlist.html: its CurseForge slug (null if only a numeric id is linked) and display name.</summary>
-    public sealed record Entry(string? Slug, string Name);
+    public sealed record Entry(string? Slug, string Name, string Url);
 
     public static Manifest ParseManifest(string json)
     {
@@ -50,10 +50,10 @@ public static partial class CurseForgePack
     }
 
     /// <summary>The mods listed in modlist.html (mod pages only; resource packs, shaders and others are reported separately).</summary>
-    public static (List<Entry> Mods, List<string> Other) ParseModList(string html)
+    public static (List<Entry> Mods, List<Entry> Other) ParseModList(string html)
     {
         var mods = new List<Entry>();
-        var other = new List<string>();
+        var other = new List<Entry>();
         foreach (Match a in LinkPattern().Matches(html))
         {
             var href = WebUtility.HtmlDecode(a.Groups["href"].Value);
@@ -76,12 +76,12 @@ public static partial class CurseForgePack
             {
                 if (!mods.Any(e => e.Name == text))
                 {
-                    mods.Add(new Entry(slug, text));
+                    mods.Add(new Entry(slug, text, uri.AbsoluteUri));
                 }
             }
             else
             {
-                other.Add(text);
+                other.Add(new Entry(slug, text, uri.AbsoluteUri));
             }
         }
 
@@ -94,29 +94,6 @@ public static partial class CurseForgePack
         var withoutTags = BracketPattern().Replace(title, " ");
         var s = new string(withoutTags.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
         return s.Length > 0 ? s : new string(title.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
-    }
-
-    /// <summary>Notes, each under the host's 300-character limit: a heading, then names joined until full.</summary>
-    public static IEnumerable<string> NameNotes(string heading, IReadOnlyList<string> names)
-    {
-        var line = heading;
-        var first = true;
-        foreach (var name in names)
-        {
-            var piece = (first ? " " : ", ") + name;
-            if (line.Length + piece.Length > 290)
-            {
-                yield return line + (first ? "" : ",");
-                line = "…and" + " " + name;
-                first = false;
-                continue;
-            }
-
-            line += piece;
-            first = false;
-        }
-
-        yield return line + ".";
     }
 
     private static string? Clip(string? s, int max) => s is null ? null : s.Length <= max ? s : s[..max];

@@ -764,10 +764,17 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             return;
         }
 
-        var result = await ModActions.InstallArchive(Services, _gameId, file);
-        if (result is not null)
+        var results = await ModActions.InstallArchive(Services, _gameId, file);
+        if (results is { Count: > 0 })
         {
-            await Services.Jobs.Run("Add to profile", (core, _, _) => core.AddModToProfile(_gameId, profile.Name, result.Mod.Name));
+            await Services.Jobs.Run("Add to profile", (core, _, _) =>
+            {
+                var already = core.Library.ListProfileMods(core.ResolveProfile(_gameId, profile.Name).Id).Select(m => m.ModName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var r in results.Where(r => !already.Contains(r.Mod.Name)))
+                {
+                    core.AddModToProfile(_gameId, profile.Name, r.Mod.Name);
+                }
+            });
             await RefreshProfileAsync();
         }
     }

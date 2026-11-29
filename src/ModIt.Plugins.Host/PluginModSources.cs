@@ -167,6 +167,10 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
                 Notes = r.Notes.Take(200).Select(n => n.Length > 300 ? n[..300] : n).ToList(),
                 Settings = r.Settings.Where(s => System.Text.RegularExpressions.Regex.IsMatch(s.Key, "^[A-Za-z][A-Za-z0-9_]{0,31}$") && s.Value.Length <= 60).Take(16)
                     .ToDictionary(s => s.Key, s => s.Value),
+                Unavailable = r.Unavailable.Take(2000).Select(u => new UnavailableMod(
+                    u.Name.Length > 200 ? u.Name[..200] : u.Name,
+                    u.Reason.Length > 200 ? u.Reason[..200] : u.Reason,
+                    Uri.TryCreate(u.Url, UriKind.Absolute, out var page) && page.Scheme == Uri.UriSchemeHttps && u.Url!.Length <= 500 ? page.AbsoluteUri : null)).ToList(),
             };
         }
         finally

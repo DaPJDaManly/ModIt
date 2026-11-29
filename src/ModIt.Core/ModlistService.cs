@@ -353,6 +353,8 @@ public sealed class ModlistService(ModItApp app)
             }
         }
 
+        // Mods the source couldn't offer are listed too, so the result shows everything that's missing.
+        results.AddRange(profile.Unavailable.Select(u => new ImportItemResult(u.Name, "", ImportOutcome.Skipped, u.Reason)));
         return new ModlistImportResult(profileName, results);
     }
 
@@ -378,6 +380,15 @@ public sealed class ModlistService(ModItApp app)
     /// <summary>The name an imported mod gets in the library: its readable name, or its key when the name is unusable.</summary>
     private static string LocalName(ModlistMod mod) =>
         string.IsNullOrWhiteSpace(mod.Name) || mod.Name.Length > 200 || mod.Name.Any(char.IsControl) ? mod.Key : mod.Name.Trim();
+
+    /// <summary>Removes a saved or imported modlist (all revisions) from ModIt. Profiles made from it, their mods and .mwlist files stay.</summary>
+    public void Delete(string listUid)
+    {
+        if (!app.Library.DeleteModlist(listUid))
+        {
+            throw new ModItException("That modlist isn't in your library.");
+        }
+    }
 
     public ModlistDiff CompareWithProfile(Modlist list, string gameId, string profileName) =>
         ModlistDiffer.Diff(list, Build(gameId, profileName));

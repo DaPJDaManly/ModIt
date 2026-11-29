@@ -21,7 +21,10 @@ public sealed class FakeThunderstore : HttpMessageHandler
 
     public bool CorruptChunk { get; set; }
 
-    public static byte[] Zip(params (string Path, string Content)[] files)
+    public static byte[] Zip(params (string Path, string Content)[] files) =>
+        Zip(files.Select(f => (f.Path, Encoding.UTF8.GetBytes(f.Content))).ToArray());
+
+    public static byte[] Zip(params (string Path, byte[] Content)[] files)
     {
         using var ms = new MemoryStream();
         using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
@@ -29,7 +32,7 @@ public sealed class FakeThunderstore : HttpMessageHandler
             foreach (var (path, content) in files)
             {
                 using var s = zip.CreateEntry(path).Open();
-                s.Write(Encoding.UTF8.GetBytes(content));
+                s.Write(content);
             }
         }
 

@@ -96,16 +96,18 @@ public sealed partial class MinecraftGame : GamePlugin
         }
 
         // 3. A bundle: jars at the top level, or instance folders (mods/, config/, …), possibly under one wrapper folder.
+        //    When it holds nothing but separate mods and packs, say so: installed from a file, each becomes its own mod.
         var stripped = StripWrapper(files);
+        var split = CollectionParts(files, stripped);
         if (stripped.Count > 0 && stripped.All(f => !f.Contains('/') && f.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)))
         {
-            return new PlanInstallResult { Rules = [new MappingRuleDto("", "instance", "mods")], Notes = [$"{stripped.Count} mod jar(s) from one archive."] };
+            return new PlanInstallResult { Rules = [new MappingRuleDto("", "instance", "mods")], Notes = [$"{stripped.Count} mod jar(s) from one archive."], Split = split };
         }
 
         var folders = InstanceFolders.Where(d => stripped.Any(f => f.StartsWith(d + "/", StringComparison.OrdinalIgnoreCase))).ToList();
         if (folders.Count > 0)
         {
-            return new PlanInstallResult { Rules = folders.Select(d => new MappingRuleDto(d, "instance", d)).ToList() };
+            return new PlanInstallResult { Rules = folders.Select(d => new MappingRuleDto(d, "instance", d)).ToList(), Split = split };
         }
 
         throw new RpcErrorException(RpcErrorCodes.ApplicationError,
@@ -118,6 +120,22 @@ public sealed partial class MinecraftGame : GamePlugin
         KeepArchive = new WholeArchiveDto("instance", $"{folder}/{(fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? fileName : fileName + ".zip")}"),
         Notes = [what + "."],
     };
+
+    /// <summary>
+    /// The archive's files when every one is a separate mod jar (at the top or in mods/) or a pack zip (in
+    /// resourcepacks/ or shaderpacks/), and there are at least two. Anything else (e.g. config/) keeps it one bundle,
+    /// since those files belong together.
+    /// </summary>
+    public static IReadOnlyList<string> CollectionParts(IReadOnlyList<string> files, IReadOnlyList<string> stripped)
+    {
+        static bool IsPart(string f) =>
+            (!f.Contains('/') && f.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)) ||
+            (f.Count(c => c == '/') == 1 && f.StartsWith("mods/", StringComparison.OrdinalIgnoreCase) && f.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)) ||
+            (f.Count(c => c == '/') == 1 && (f.StartsWith("resourcepacks/", StringComparison.OrdinalIgnoreCase) || f.StartsWith("shaderpacks/", StringComparison.OrdinalIgnoreCase))
+             && f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+
+        return stripped.Count >= 2 && stripped.All(IsPart) ? files : [];
+    }
 
     private static List<string> StripWrapper(List<string> files)
     {

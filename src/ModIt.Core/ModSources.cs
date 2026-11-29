@@ -71,6 +71,9 @@ public sealed record PublishedMod(string PackageId, string Version, string? Url)
 
 public sealed record ForeignMod(string PackageId, string Version, bool Enabled);
 
+/// <summary>A mod that can't be downloaded automatically: its name, why, and an https page where the user can get it.</summary>
+public sealed record UnavailableMod(string Name, string Reason, string? Url);
+
 public sealed record ForeignProfile(string? Name, string Format, IReadOnlyList<ForeignMod> Mods)
 {
     /// <summary>What the source couldn't import or wants the user to know.</summary>
@@ -78,6 +81,9 @@ public sealed record ForeignProfile(string? Name, string Format, IReadOnlyList<F
 
     /// <summary>Game settings the profile was made for (e.g. "loader", "gameVersion"); used when creating a new installation for it.</summary>
     public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Mods in the profile that can't be downloaded automatically (shown to the user with a page to get them from).</summary>
+    public IReadOnlyList<UnavailableMod> Unavailable { get; init; } = [];
 }
 
 public sealed class NoModSources : IModSources

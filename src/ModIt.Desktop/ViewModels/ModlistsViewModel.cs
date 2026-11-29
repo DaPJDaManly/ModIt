@@ -179,6 +179,26 @@ public sealed partial class ModlistsViewModel(AppServices services) : PageViewMo
         }
     }
 
+    /// <summary>Removes a modlist (all its revisions) from ModIt after asking. Profiles and mods made from it stay.</summary>
+    [RelayCommand]
+    private async Task DeleteStored(ModlistLibraryItem item)
+    {
+        var ok = await Services.Dialogs.ConfirmAsync($"Delete \"{item.Name}\"?",
+            $"This removes the modlist and its {item.RevisionsText.ToLowerInvariant()} from ModIt. Profiles you made from it, their mods, and any .mwlist files you saved stay as they are. This can't be undone.",
+            "Delete modlist", destructive: true);
+        if (!ok)
+        {
+            return;
+        }
+
+        var outcome = await Services.Jobs.Run($"Delete {item.Name}", (core, _, _) => core.Modlists.Delete(item.ListUid));
+        if (outcome.Succeeded)
+        {
+            Services.Notifications.Show(NotificationLevel.Success, "Modlist deleted", $"\"{item.Name}\" was removed from your modlists.");
+            await LoadAsync();
+        }
+    }
+
     /// <summary>A .mwlist dropped onto the page opens like "Import…".</summary>
     public async Task OpenPathAsync(string path)
     {
@@ -287,6 +307,8 @@ public sealed partial class ModlistsViewModel(AppServices services) : PageViewMo
         _foreign = null;
         ForeignVisible = false;
         PreviewRows.Clear();
+        Unavailable.Clear();
+        OnPropertyChanged(nameof(HasUnavailable));
     }
 
     [RelayCommand]
@@ -370,9 +392,34 @@ public sealed partial class ModlistsViewModel(AppServices services) : PageViewMo
             ForeignRows.Add($"{m.PackageId}{(m.Version is "" ? " (newest compatible)" : " " + m.Version)}{(m.Enabled ? "" : " (disabled)")}");
         }
 
+        Unavailable.Clear();
+        foreach (var u in profile.Unavailable)
+        {
+            Unavailable.Add(new UnavailableRow(u.Name, u.Reason, u.Url));
+        }
+
+        OnPropertyChanged(nameof(HasUnavailable));
+        OnPropertyChanged(nameof(UnavailableTitle));
         ImportProfileName = UniqueProfileName(game.GameId, profile.Name ?? "Imported");
         PreviewSummary = $"{profile.Format}: {profile.Mods.Count} mod(s). They'll be downloaded from {source.DisplayName}; your other mod manager isn't changed.";
         ForeignVisible = true;
+    }
+
+    /// <summary>Mods in the foreign profile or pack that can't be downloaded automatically.</summary>
+    public ObservableCollection<UnavailableRow> Unavailable { get; } = [];
+
+    public bool HasUnavailable => Unavailable.Count > 0;
+
+    public string UnavailableTitle => Unavailable.Count == 1 ? "1 mod can't be downloaded automatically" : $"{Unavailable.Count} mods can't be downloaded automatically";
+
+    /// <summary>Opens a mod's page (https only) so the user can download it and install it from a file.</summary>
+    [RelayCommand]
+    private static void OpenPage(UnavailableRow row)
+    {
+        if (row.Url is { } url && Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        }
     }
 
     [RelayCommand]
@@ -457,4 +504,12 @@ public sealed partial class ModlistsViewModel(AppServices services) : PageViewMo
 
     private static string Safe(string name) =>
         string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
+}
+
+/// <summary>A mod that won't be downloaded, why, and where to get it.</summary>
+public sealed record UnavailableRow(string Name, string Reason, string? Url)
+{
+    public bool HasUrl => Url is not null;
+
+    public string Site => Url is not null && Uri.TryCreate(Url, UriKind.Absolute, out var u) ? u.Host : "";
 }

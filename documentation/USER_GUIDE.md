@@ -45,10 +45,11 @@ If something fails part-way (for example the internet drops), the instance is st
 - **Install from file…:** any `.zip`, `.7z` or `.rar`, or a `.jar` for Minecraft. ModIt decides where the files go, and tells you about anything unusual:
   - Skyrim FOMOD installers and Minecraft data packs aren't supported yet. ModIt says so instead of guessing.
   - A Minecraft mod made for a different loader gets a warning.
+  - **A zip of several mods** (Minecraft `.jar`s and pack zips, or R.E.P.O. package zips) installs **each mod separately**, so you can turn them on and off one by one. A zip that also has config files stays one mod, because those files belong together.
 - **Imports:**
   - r2modman / Thunderstore Mod Manager profiles (`mods.yml`, `.r2z`) for R.E.P.O.
   - Modrinth modpacks (`.mrpack`) for Minecraft. Files hosted outside Modrinth, server-only files and the pack's config overrides aren't imported; ModIt lists them.
-  - CurseForge modpack exports (the `.zip` from the CurseForge app's **Export profile**) for Minecraft. ModIt doesn't download from CurseForge, so it finds the same mods on Modrinth and installs their newest builds for the pack's loader and Minecraft version (which may not be the exact versions the pack used). Mods it can't find there, resource packs, shaders and config overrides are listed so you can add them yourself.
+  - CurseForge modpack exports (the `.zip` from the CurseForge app's **Export profile**) for Minecraft. ModIt doesn't download from CurseForge, so it finds the same mods on Modrinth and installs their newest builds for the pack's loader and Minecraft version (which may not be the exact versions the pack used). After reading the pack, ModIt shows a **list of the mods it can't download**, each with the reason and an **Open page** button for its CurseForge page. The list stays after the import, and the import results include them too. Config overrides aren't imported yet.
 
 ## 3. Profiles and deploying
 
@@ -72,6 +73,8 @@ from (never the mod files themselves). On another PC, **Open modlist** does thre
 1. It shows what's already in the library, what will be downloaded, and what needs a file from you.
 2. It installs everything into a new profile.
 3. It checks every file against the list's hashes.
+
+**Delete** (the bin icon on a modlist) removes it and its revisions from ModIt. Profiles you made from it, their mods, and `.mwlist` files you saved aren't touched.
 
 **Compare** shows how a profile differs from a modlist, which is handy for checking that everyone in a multiplayer
 group has the same mods.

@@ -142,6 +142,41 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         Assert.Equal(File.ReadAllBytes(pack), File.ReadAllBytes(Path.Combine(instance, "resourcepacks", "Faithful_32x.zip")));
     }
 
+    /// <summary>A zip holding only separate mods and packs installs as one mod each; a zip with configs stays one bundle.</summary>
+    [Fact]
+    public void ZipOfMods_InstallsEachModSeparately()
+    {
+        var (core, _, instance) = Start();
+        var sodium = FakeModrinth.Jar("fabric", "sodium", "0.6.0");
+        var lithium = FakeModrinth.Jar("fabric", "lithium", "0.14.0");
+        var pack = FakeThunderstore.Zip(("pack.mcmeta", "{}"), ("assets/minecraft/textures/a.png", "x"));
+        var collection = Path.Combine(_root, "My mods.zip");
+        Directory.CreateDirectory(_root);
+        File.WriteAllBytes(collection, FakeThunderstore.Zip(
+            ("My mods/mods/sodium-fabric-0.6.0.jar", sodium), ("My mods/lithium-fabric-0.14.0.jar", lithium), ("My mods/resourcepacks/Cozy.zip", pack)));
+
+        var result = core.InstallMods("mc", collection);
+        Assert.Empty(result.Failed);
+        Assert.Equal(["Cozy", "lithium", "sodium"], result.Installed.Select(r => r.Mod.Name).Order(StringComparer.Ordinal));
+        foreach (var r in result.Installed)
+        {
+            core.AddModToProfile("mc", "Main", r.Mod.Name);
+        }
+
+        core.Deploy("mc", "Main");
+        Assert.True(File.Exists(Path.Combine(instance, "mods", "sodium-fabric-0.6.0.jar")));
+        Assert.True(File.Exists(Path.Combine(instance, "mods", "lithium-fabric-0.14.0.jar")));
+        Assert.True(File.Exists(Path.Combine(instance, "resourcepacks", "Cozy.zip")));
+
+        // Mods together with their configs belong together: one bundle, as before.
+        var bundle = Path.Combine(_root, "With configs.zip");
+        File.WriteAllBytes(bundle, FakeThunderstore.Zip(("mods/sodium-fabric-0.6.0.jar", sodium), ("config/sodium-options.json", "{}"u8.ToArray())));
+        Assert.Single(core.InstallMods("mc", bundle).Installed);
+
+        // Code that installs one archive as one mod (e.g. modlist imports) is unchanged.
+        Assert.Equal("My mods", core.InstallMod("mc", collection).Mod.Name);
+    }
+
     [Fact]
     public void Mrpack_IsReadByThePlugin_AndImported()
     {
@@ -171,8 +206,11 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         Assert.Contains(profile.Notes, n => n.Contains("overrides", StringComparison.Ordinal));
         Assert.Contains(profile.Notes, n => n.Contains("fabric-loader 0.16.9", StringComparison.Ordinal));
 
+        Assert.Equal(("elsewhere.jar", "https://github.com/someone/elsewhere/releases/download/1/elsewhere.jar"),
+            Assert.Single(profile.Unavailable) is var u ? (u.Name, u.Url) : default);
         var result = core.Modlists.ImportForeignProfile("mc", Source, profile, "Speedy");
-        Assert.True(result.Complete, string.Join("; ", result.Items.Select(i => $"{i.Key} {i.Outcome} {i.Detail}")));
+        Assert.Equal(ModIt.Core.ImportOutcome.Installed, Assert.Single(result.Items, i => i.Key != "elsewhere.jar").Outcome);
+        Assert.Equal(ModIt.Core.ImportOutcome.Skipped, Assert.Single(result.Items, i => i.Key == "elsewhere.jar").Outcome);
         var mods = core.Library.ListProfileMods(core.ResolveProfile("mc", "Speedy").Id).Select(m => m.ModName).ToList();
         Assert.Equal(["fabric-api", "sodium"], mods); // named by slug, dependency pulled in
 
@@ -221,15 +259,23 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         Assert.Equal(["sodium", "lithium"], profile.Mods.Select(m => m.PackageId)); // jei's Modrinth namesake is a different mod
         Assert.All(profile.Mods, m => Assert.Equal("", m.Version));
         Assert.Contains(profile.Notes, n => n.Contains("found 2 of 4", StringComparison.Ordinal));
-        Assert.Contains(profile.Notes, n => n.StartsWith("Not found on Modrinth", StringComparison.Ordinal) && n.Contains("Just Enough Items (JEI)", StringComparison.Ordinal));
-        Assert.Contains(profile.Notes, n => n.StartsWith("On Modrinth, but not for fabric 1.21.1", StringComparison.Ordinal) && n.Contains("Neo Only", StringComparison.Ordinal));
-        Assert.Contains(profile.Notes, n => n.Contains("Faithful 32x", StringComparison.Ordinal));
+        Assert.Equal(
+            [
+                ("Just Enough Items (JEI)", "Not on Modrinth; download it from CurseForge", "https://www.curseforge.com/minecraft/mc-mods/jei"),
+                ("Neo Only", "On Modrinth, but not for fabric 1.21.1", "https://www.curseforge.com/minecraft/mc-mods/neo-only"),
+                ("Faithful 32x", "Resource packs, shaders and other extras aren't imported", "https://www.curseforge.com/minecraft/texture-packs/faithful-32x"),
+            ],
+            profile.Unavailable.Select(u => (u.Name, u.Reason, u.Url)));
+        Assert.Contains(profile.Notes, n => n.Contains("3 can't be downloaded automatically", StringComparison.Ordinal));
         Assert.Contains(profile.Notes, n => n.Contains("6 files but modlist.html names only 5", StringComparison.Ordinal));
         Assert.Contains(profile.Notes, n => n.Contains("overrides", StringComparison.Ordinal));
         Assert.DoesNotContain(_web.Requests, r => r.Contains("curseforge", StringComparison.OrdinalIgnoreCase));
 
         var result = core.Modlists.ImportForeignProfile("mc", Source, profile, "Friday");
-        Assert.True(result.Complete, string.Join("; ", result.Items.Select(i => $"{i.Key} {i.Outcome} {i.Detail}")));
+        Assert.Equal(2, result.Items.Count(i => i.Outcome == ModIt.Core.ImportOutcome.Installed));
+        Assert.Equal(["Just Enough Items (JEI)", "Neo Only", "Faithful 32x"],
+            result.Items.Where(i => i.Outcome == ModIt.Core.ImportOutcome.Skipped).Select(i => i.Key)); // the results list them too
+        Assert.False(result.Complete);
         var mods = core.Library.ListProfileMods(core.ResolveProfile("mc", "Friday").Id).Select(m => m.ModName).Order().ToList();
         Assert.Equal(["fabric-api", "lithium", "sodium"], mods);
         core.Deploy("mc", "Friday");

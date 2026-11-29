@@ -160,6 +160,28 @@ public sealed class ModlistTests : IDisposable
     }
 
     [Fact]
+    public void Delete_RemovesTheModlistAndItsRevisions_ButNotProfilesModsOrFiles()
+    {
+        var (a, _, listPath, _) = BuildOnA();
+        var list = ModlistFile.Read(listPath);
+        a.Modlists.Export("tg", "Party", Path.Combine(_root, "party-2.mwlist"));
+        var imported = a.Modlists.Import(a.Modlists.Preview(list), "From list");
+        Assert.NotNull(a.Library.GetProfileModlistLink(a.ResolveProfile("tg", "From list").Id));
+        var modsBefore = a.Library.ListProfileMods(a.ResolveProfile("tg", "Party").Id).Count;
+
+        a.Modlists.Delete(list.Id);
+
+        Assert.Empty(a.Modlists.History(list.Id));
+        Assert.Null(a.Library.GetProfileModlistLink(a.ResolveProfile("tg", imported.ProfileName).Id)); // unlinked, still there
+        Assert.Equal(modsBefore, a.Library.ListProfileMods(a.ResolveProfile("tg", "Party").Id).Count);
+        Assert.True(File.Exists(listPath));
+        Assert.Throws<ModItException>(() => a.Modlists.Delete(list.Id)); // already gone
+
+        a.Modlists.Export("tg", "Party", Path.Combine(_root, "party-3.mwlist")); // the profile can be shared again
+        Assert.NotEmpty(a.Modlists.History());
+    }
+
+    [Fact]
     public void ListForAGameNotAdded_CannotBeImported()
     {
         var (_, _, listPath, _) = BuildOnA();

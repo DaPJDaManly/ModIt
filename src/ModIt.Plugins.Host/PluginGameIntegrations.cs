@@ -202,7 +202,12 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                 StripSingleTopFolder = result.StripSingleTopFolder,
                 KeepArchive = result.KeepArchive is { } keep ? new WholeArchiveTarget(keep.Root, keep.Path) : null,
             };
-            return new InstallPlanProposal(plan, result.ModName, result.Version, result.Notes);
+            var listed = files.Select(f => f.Replace('\\', '/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return new InstallPlanProposal(plan, result.ModName, result.Version, result.Notes)
+            {
+                // Only files that really are in the archive; never paths the plugin made up.
+                Split = result.Split.Select(s => s.Replace('\\', '/')).Where(listed.Contains).Distinct(StringComparer.OrdinalIgnoreCase).Take(2000).ToList(),
+            };
         }
         catch (PluginUnavailableException ex)
         {

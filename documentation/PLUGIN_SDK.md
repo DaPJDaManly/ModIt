@@ -41,6 +41,8 @@
 >
 >   Paths are `{root: "install" | "instance", path}`. Text may use `${install}`, `${instance}` and `${now}`. `launch` names a verified program, its arguments, and `setJson` steps to apply before each start. It needs the `game.setup` permission (see SECURITY_MODEL.md). Downloads must be in the plugin's `net.http` scope and are skipped when the file already matches. `plugins/games/ModIt.Game.Minecraft` is the reference.
 > - **Profile settings:** `settings` in `source/readProfile` results (e.g. `loader`, `gameVersion`), so a modpack can become a new managed installation.
+> - **Unavailable mods:** `unavailable` in `source/readProfile` results (`{name, reason, url?}`, https only) lists what can't be downloaded. Users see it with an Open page button; imports report each one as skipped.
+> - **Collections:** `split` in `game/planInstall` results lists files inside the archive that are each a separate mod (e.g. a zip of jars). The host keeps only paths that are really in the archive. **Install from file** then installs each one on its own, while other installs (modlist imports) keep using `rules`.
 >
 > **Added for group mods (2026-11-29):**
 > - **Settings:** `settings` in `plugin.json` (`key`, `label`, `description`, `secret`, `default`). Non-secret values arrive in `InitializeParams.settings` (`PluginBase.Settings`); secret ones never reach the plugin.

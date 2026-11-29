@@ -299,6 +299,12 @@ public sealed record PlanInstallResult
 
     /// <summary>When set, Rules are ignored and the archive file itself is deployed here.</summary>
     public WholeArchiveDto? KeepArchive { get; init; }
+
+    /// <summary>
+    /// The archive is a collection of separate mods (e.g. a zip of mod files): these files inside it, each installed as
+    /// its own mod when the user installs the archive from a file. Rules still describe installing it as one bundle.
+    /// </summary>
+    public IReadOnlyList<string> Split { get; init; } = [];
 }
 
 // ---------------------------------------------------------------- source contract (MOD_SOURCE_INTEGRATION_SPEC.md Â§3)
@@ -392,7 +398,12 @@ public sealed record SourceReadProfileResult(string? ProfileName, IReadOnlyList<
 
     /// <summary>Game settings the profile was made for (e.g. "loader", "gameVersion"), used when creating a new installation for it.</summary>
     public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Mods in the profile the source can't download, with why and (optionally) a page where the user can get them.</summary>
+    public IReadOnlyList<UnavailableModDto> Unavailable { get; init; } = [];
 }
+
+public sealed record UnavailableModDto(string Name, string Reason, string? Url = null);
 
 // ---------------------------------------------------------------- host API
 

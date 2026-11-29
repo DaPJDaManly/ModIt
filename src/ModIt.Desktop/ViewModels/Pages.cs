@@ -510,6 +510,13 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
         }
 
         Services.Navigator.OpenGame(gameId);
+        if (pack is { Pack.Unavailable.Count: > 0 } missing)
+        {
+            var list = missing.Pack.Unavailable;
+            var lines = string.Join("\n", list.Take(25).Select(u => $"• {u.Name}: {u.Reason}")) + (list.Count > 25 ? $"\n…and {list.Count - 25} more" : "");
+            await Services.Dialogs.ConfirmAsync(list.Count == 1 ? "1 mod couldn't be downloaded" : $"{list.Count} mods couldn't be downloaded",
+                $"{lines}\n\nDownload these yourself, then use Install from file on the Mods tab. To get a link to each one's page, import the same file on the Modlists page.", "OK");
+        }
     }
 
     [RelayCommand]
@@ -793,21 +800,35 @@ public sealed partial class DownloadsViewModel(AppServices services) : PageViewM
 
 internal static class ModActions
 {
-    public static async Task<InstallResult?> InstallArchive(AppServices services, string gameId, string file)
+    /// <summary>Installs an archive the user chose: one mod, or (for a collection, e.g. a zip of mods) each mod inside it.</summary>
+    public static async Task<IReadOnlyList<InstallResult>?> InstallArchive(AppServices services, string gameId, string file)
     {
         var name = Path.GetFileNameWithoutExtension(file);
-        var outcome = await services.Jobs.Run($"Install {name}", (core, _, ct) => core.InstallMod(gameId, file, cancellationToken: ct), source: "Local file");
+        var outcome = await services.Jobs.Run($"Install {name}", (core, progress, ct) => core.InstallMods(gameId, file, progress, ct), source: "Local file");
         if (!outcome.Succeeded || outcome.Value is null)
         {
             return null;
         }
 
-        var r = outcome.Value;
-        var unmapped = r.UnmappedFiles.Count > 0 ? $" {r.UnmappedFiles.Count} file(s) were skipped by the install plan." : "";
-        var notes = r.Notes.Count > 0 ? " " + string.Join(" ", r.Notes) : "";
-        services.Notifications.Show(NotificationLevel.Success, r.ReusedExistingStaging ? "Already installed" : "Mod installed",
-            $"{r.Mod.Name} ({r.Staging.FileCount:N0} files).{unmapped}{notes}");
-        return r;
+        var all = outcome.Value;
+        if (all.Installed.Count == 1 && all.Failed.Count == 0)
+        {
+            var r = all.Installed[0];
+            var unmapped = r.UnmappedFiles.Count > 0 ? $" {r.UnmappedFiles.Count} file(s) were skipped by the install plan." : "";
+            var notes = r.Notes.Count > 0 ? " " + string.Join(" ", r.Notes) : "";
+            services.Notifications.Show(NotificationLevel.Success, r.ReusedExistingStaging ? "Already installed" : "Mod installed",
+                $"{r.Mod.Name} ({r.Staging.FileCount:N0} files).{unmapped}{notes}");
+        }
+        else
+        {
+            var names = string.Join(", ", all.Installed.Select(r => r.Mod.Name).Take(8)) + (all.Installed.Count > 8 ? $" and {all.Installed.Count - 8} more" : "");
+            services.Notifications.Show(all.Failed.Count == 0 ? NotificationLevel.Success : NotificationLevel.Warning,
+                $"{all.Installed.Count} mods installed from {name}",
+                $"Each is its own mod: {names}." + (all.Failed.Count == 0 ? "" :
+                    $" Not installed: {string.Join("; ", all.Failed.Take(5).Select(f => $"{f.File} ({f.Error})"))}"));
+        }
+
+        return all.Installed;
     }
 }
 

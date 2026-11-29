@@ -176,6 +176,24 @@ public sealed class RepoThunderstoreTests : IAsyncDisposable
         Assert.Contains("Thunderstore package", ex.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A zip of Thunderstore package zips (several mods saved together) installs as one mod per package.</summary>
+    [Fact]
+    public void ZipOfPackages_InstallsEachPackageSeparately()
+    {
+        var (core, games, _, gameDir) = Start(Path.Combine(_root, "home"));
+        core.AddGame(games.GameTypes.Single(t => t.PluginId == "modit.game.repo"), "R.E.P.O.", gameDir, "repo");
+        var a = FakeThunderstore.Zip(("A.dll", "a"), ("manifest.json", "{\"name\":\"ModA\",\"version_number\":\"1.0.0\"}"));
+        var b = FakeThunderstore.Zip(("B.dll", "b"), ("manifest.json", "{\"name\":\"ModB\",\"version_number\":\"2.1.0\"}"));
+        var collection = Path.Combine(_root, "Friday mods.zip");
+        File.WriteAllBytes(collection, FakeThunderstore.Zip(("Owner-ModA-1.0.0.zip", a), ("Owner-ModB-2.1.0.zip", b)));
+
+        var result = core.InstallMods("repo", collection);
+        Assert.Empty(result.Failed);
+        Assert.Equal(["Owner-ModA 1.0.0", "Owner-ModB 2.1.0"], result.Installed.Select(r => $"{r.Mod.Name} {r.Version.Version}").Order(StringComparer.Ordinal));
+        Assert.Contains(core.Library.GetStagingFiles(result.Installed.Single(r => r.Mod.Name == "Owner-ModB").Staging.Id),
+            f => f.RelPath == "BepInEx/plugins/Owner-ModB/B.dll");
+    }
+
     private const string ModsYml = """
         - manifestVersion: 1
           name: BepInEx-BepInExPack
