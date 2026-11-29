@@ -119,6 +119,18 @@ internal sealed class PluginInstance : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// The portable build ships its own .NET runtime inside ModIt's folder. Sandboxed plugins may only read folders that
+    /// grant them access, and unzipped folders don't, so the plugin is also given read access to that runtime. A
+    /// system-wide .NET install (Program Files) is already readable by sandboxed processes and is left alone.
+    /// </summary>
+    private static string? PrivateRuntimeRoot()
+    {
+        var root = Path.GetDirectoryName(DotnetHost.Path)!;
+        var app = Path.GetFullPath(AppContext.BaseDirectory);
+        return Path.GetFullPath(root).StartsWith(app, StringComparison.OrdinalIgnoreCase) ? root : null;
+    }
+
     private async Task<JsonRpcConnection> StartAsync(CancellationToken cancellationToken)
     {
         var entry = Path.GetFullPath(Path.Combine(_package.Directory, _package.Manifest.Entry.Path));
@@ -134,7 +146,7 @@ internal sealed class PluginInstance : IAsyncDisposable
             Arguments = dotnet ? [entry, .. _package.Manifest.Entry.Arguments] : [.. _package.Manifest.Entry.Arguments],
             WorkingDirectory = _package.Directory,
             ProfileName = _package.Id,
-            ReadOnlyPaths = [_package.Directory],
+            ReadOnlyPaths = dotnet && PrivateRuntimeRoot() is { } runtime ? [_package.Directory, runtime] : [_package.Directory],
             ReadWritePaths = [DataDir],
             MemoryLimitBytes = _options.MemoryLimitBytes,
             // Windows rewrites TEMP/TMP for AppContainer processes, so the data folder is passed explicitly too.
