@@ -23,7 +23,7 @@ public sealed partial class GitHubModsSource : SourcePlugin
         ["X-GitHub-Api-Version"] = "2022-11-28",
     };
 
-    private (DateTimeOffset At, string Repo, List<ModRelease> Releases)? _cache;
+    private readonly Dictionary<string, (DateTimeOffset At, List<ModRelease> Releases)> _cache = new(StringComparer.OrdinalIgnoreCase);
 
     public override Task<SourceDescribeResult> DescribeAsync(CancellationToken cancellationToken) =>
         Task.FromResult(new SourceDescribeResult("Group mods (GitHub)", [new SourceGameDto("*", null)], "https://docs.github.com/site-policy/github-terms/github-terms-of-service")
@@ -33,7 +33,7 @@ public sealed partial class GitHubModsSource : SourcePlugin
 
     public override async Task<SourceSearchResult> SearchAsync(SourceSearchParams request, CancellationToken cancellationToken)
     {
-        var releases = await ReleasesAsync(cancellationToken);
+        var releases = await AllReleasesAsync(cancellationToken);
         var terms = request.Query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var packages = releases.Where(r => r.Meta.Game == request.GameKey)
             .GroupBy(r => r.Meta.Id)
@@ -50,6 +50,7 @@ public sealed partial class GitHubModsSource : SourcePlugin
                 LatestVersion = p.Latest.Meta.Version,
                 Downloads = p.All.Sum(r => r.Asset.DownloadCount),
                 WebsiteUrl = p.Latest.HtmlUrl,
+                Categories = [p.Latest.Repo],
             })
             .ToList();
         return new SourceSearchResult(packages);
@@ -74,7 +75,7 @@ public sealed partial class GitHubModsSource : SourcePlugin
     /// <summary>Creates a release "{mod}-v{version}" with the mod file attached. Fails cleanly (and tidies up) on errors.</summary>
     public override async Task<SourcePublishResult> PublishAsync(SourcePublishParams request, CancellationToken cancellationToken)
     {
-        var repo = Repository();
+        var repo = Target(request.Target);
         var id = Slug(request.Name);
         var version = request.Version.Trim();
         if (id.Length == 0 || !VersionPattern().IsMatch(version))
@@ -82,10 +83,10 @@ public sealed partial class GitHubModsSource : SourcePlugin
             throw Fail("The mod needs a name and a version made of letters, digits, '.', '-', '_' or '+' (e.g. 1.0.0).");
         }
 
-        var releases = await ReleasesAsync(cancellationToken, refresh: true);
+        var releases = await ReleasesAsync(repo, cancellationToken, refresh: true);
         if (releases.Any(r => r.Meta.Id == id && r.Meta.Version == version))
         {
-            throw Fail($"{request.Name} {version} is already posted. Use a new version number.");
+            throw Fail($"{request.Name} {version} is already in {repo}. Use a new version number.");
         }
 
         var tag = $"{id}-v{version}";
@@ -103,7 +104,7 @@ public sealed partial class GitHubModsSource : SourcePlugin
             Method = "POST",
             Headers = JsonHeaders,
             Body = new JsonObject { ["tag_name"] = tag, ["name"] = $"{request.Name.Trim()} {version}", ["body"] = body, ["draft"] = false }.ToJsonString(),
-            Auth = "token",
+            Auth = TokenFor(repo),
         }, cancellationToken);
         if (create.Status != 201)
         {
@@ -124,17 +125,17 @@ public sealed partial class GitHubModsSource : SourcePlugin
             Headers = new Dictionary<string, string> { ["Accept"] = "application/vnd.github+json", ["Content-Type"] = "application/octet-stream" },
             BodyHandle = request.FileHandle,
             BodyPath = request.FileName,
-            Auth = "token",
+            Auth = TokenFor(repo),
         }, cancellationToken);
         if (upload.Status != 201)
         {
             // Don't leave an empty release (or its tag) behind.
-            await Host.SendAsync(new NetFetchParams($"{Api}/repos/{repo}/releases/{releaseId}") { Method = "DELETE", Headers = JsonHeaders, Auth = "token" }, cancellationToken);
-            await Host.SendAsync(new NetFetchParams($"{Api}/repos/{repo}/git/refs/tags/{Uri.EscapeDataString(tag)}") { Method = "DELETE", Headers = JsonHeaders, Auth = "token" }, cancellationToken);
+            await Host.SendAsync(new NetFetchParams($"{Api}/repos/{repo}/releases/{releaseId}") { Method = "DELETE", Headers = JsonHeaders, Auth = TokenFor(repo) }, cancellationToken);
+            await Host.SendAsync(new NetFetchParams($"{Api}/repos/{repo}/git/refs/tags/{Uri.EscapeDataString(tag)}") { Method = "DELETE", Headers = JsonHeaders, Auth = TokenFor(repo) }, cancellationToken);
             throw Fail($"Uploading the file failed (GitHub answered {upload.Status}); nothing was posted.");
         }
 
-        _cache = null;
+        _cache.Remove(repo);
         return new SourcePublishResult(id, version, created["html_url"]?.GetValue<string>());
     }
 
@@ -207,33 +208,100 @@ public sealed partial class GitHubModsSource : SourcePlugin
     [GeneratedRegex(@"^(?<id>[A-Za-z0-9_]+-[A-Za-z0-9_]+)-(?<version>\d+(\.\d+)*)$")]
     private static partial Regex DependencyPattern();
 
-    private string Repository()
+    /// <summary>The configured repositories ("repositories", one per line), plus the older single "repository" setting.</summary>
+    public IReadOnlyList<string> Repositories()
     {
-        var repo = Settings.GetValueOrDefault("repository")?.Trim().Trim('/');
-        if (repo is not null && repo.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+        var raw = (Settings.GetValueOrDefault("repositories") ?? "") + "\n" + (Settings.GetValueOrDefault("repository") ?? "");
+        return raw.Split(['\n', '\r', ',', ' '], StringSplitOptions.RemoveEmptyEntries)
+            .Select(NormalizeRepository)
+            .Where(r => r is not null)
+            .Select(r => r!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>"owner/name", or a github.com URL to it, as "owner/name"; null when it isn't one.</summary>
+    public static string? NormalizeRepository(string text)
+    {
+        var repo = text.Trim().Trim('/');
+        foreach (var prefix in new[] { "https://github.com/", "http://github.com/", "github.com/" })
         {
-            repo = repo["https://github.com/".Length..];
+            if (repo.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                repo = repo[prefix.Length..];
+            }
         }
 
-        return repo is not null && RepoPattern().IsMatch(repo)
-            ? repo
-            : throw Fail("Set the repository (owner/name) for Group mods on the Plugins page.");
+        if (repo.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+        {
+            repo = repo[..^4];
+        }
+
+        var parts = repo.Split('/');
+        return parts.Length >= 2 && RepoPattern().IsMatch($"{parts[0]}/{parts[1]}") ? $"{parts[0]}/{parts[1]}" : null;
     }
+
+    private string Target(string? requested)
+    {
+        var repos = Repositories();
+        if (repos.Count == 0)
+        {
+            throw Fail("Add a repository on the Upload Mods page first.");
+        }
+
+        if (requested is null)
+        {
+            return repos.Count == 1 ? repos[0] : throw Fail("Choose which repository to upload to.");
+        }
+
+        var wanted = NormalizeRepository(requested);
+        return repos.FirstOrDefault(r => string.Equals(r, wanted, StringComparison.OrdinalIgnoreCase))
+               ?? throw Fail($"'{requested}' isn't one of your repositories. Add it on the Upload Mods page first.");
+    }
+
+    /// <summary>The repository's own token if one is saved, otherwise the general one (the host decides; this only names it).</summary>
+    private static string TokenFor(string repo) => $"token:{repo.ToLowerInvariant()}";
 
     private async Task<ModRelease> FindAsync(string gameKey, string id, string? version, CancellationToken cancellationToken)
     {
-        var all = (await ReleasesAsync(cancellationToken)).Where(r => r.Meta.Game == gameKey && r.Meta.Id == id).ToList();
+        var all = (await AllReleasesAsync(cancellationToken)).Where(r => r.Meta.Game == gameKey && r.Meta.Id == id).ToList();
         var match = version is null
             ? all.OrderByDescending(r => r.Meta.Version, Comparer<string>.Create(CompareVersions)).FirstOrDefault()
             : all.FirstOrDefault(r => r.Meta.Version == version);
         return match ?? throw new RpcErrorException(RpcErrorCodes.ApplicationError,
-            version is null ? $"'{id}' isn't in the group's mods for this game." : $"'{id}' has no version {version} in the group's mods.", "MIT-SOURCE-NOT-FOUND");
+            version is null ? $"'{id}' isn't in your repositories for this game." : $"'{id}' has no version {version} in your repositories.", "MIT-SOURCE-NOT-FOUND");
     }
 
-    private async Task<List<ModRelease>> ReleasesAsync(CancellationToken cancellationToken, bool refresh = false)
+    /// <summary>Mods from every repository. One unreachable repository doesn't hide the others.</summary>
+    private async Task<List<ModRelease>> AllReleasesAsync(CancellationToken cancellationToken)
     {
-        var repo = Repository();
-        if (!refresh && _cache is { } c && c.Repo == repo && DateTimeOffset.UtcNow - c.At < CacheAge)
+        var repos = Repositories();
+        if (repos.Count == 0)
+        {
+            throw Fail("No repositories yet. Add one on the Upload Mods page (yours, or one a friend shared).");
+        }
+
+        var result = new List<ModRelease>();
+        RpcErrorException? firstError = null;
+        foreach (var repo in repos)
+        {
+            try
+            {
+                result.AddRange(await ReleasesAsync(repo, cancellationToken));
+            }
+            catch (RpcErrorException ex)
+            {
+                firstError ??= ex;
+                await Host.LogAsync("warning", $"{repo}: {ex.Message}", cancellationToken);
+            }
+        }
+
+        return result.Count == 0 && firstError is not null ? throw firstError : result;
+    }
+
+    private async Task<List<ModRelease>> ReleasesAsync(string repo, CancellationToken cancellationToken, bool refresh = false)
+    {
+        if (!refresh && _cache.TryGetValue(repo, out var c) && DateTimeOffset.UtcNow - c.At < CacheAge)
         {
             return c.Releases;
         }
@@ -244,28 +312,28 @@ public sealed partial class GitHubModsSource : SourcePlugin
             var response = await Host.SendAsync(new NetFetchParams($"{Api}/repos/{repo}/releases?per_page=100&page={page}")
             {
                 Headers = JsonHeaders,
-                Auth = "token",
+                Auth = TokenFor(repo),
                 AuthOptional = true, // anonymous works for public repositories; a token only raises GitHub's rate limit
             }, cancellationToken);
             if (response.Status != 200)
             {
                 throw Fail(response.Status switch
                 {
-                    404 => $"Repository '{repo}' wasn't found. Check the name on the Plugins page, and that the repository is public.",
-                    403 or 429 => "GitHub's limit for anonymous requests was reached. Wait a while, or save a token on the Plugins page.",
-                    _ => $"GitHub answered {response.Status}.",
+                    404 => $"Repository '{repo}' wasn't found. Check the name, and that the repository is public.",
+                    403 or 429 => "GitHub's limit for anonymous requests was reached. Wait a while, or save a token on the Upload Mods page.",
+                    _ => $"GitHub answered {response.Status} for {repo}.",
                 });
             }
 
             var items = JsonNode.Parse(response.Text ?? "[]") as JsonArray ?? [];
-            result.AddRange(items.Select(Parse).Where(r => r is not null).Select(r => r!));
+            result.AddRange(items.Select(Parse).Where(r => r is not null).Select(r => r! with { Repo = repo }));
             if (items.Count < 100)
             {
                 break;
             }
         }
 
-        _cache = (DateTimeOffset.UtcNow, repo, result);
+        _cache[repo] = (DateTimeOffset.UtcNow, result);
         return result;
     }
 
@@ -349,4 +417,7 @@ public sealed record ModRequirement(string? Source, string Id, string Version);
 
 public sealed record ModAsset(string Name, string Url, long Size, long DownloadCount, string? Digest);
 
-public sealed record ModRelease(ModMeta Meta, ModAsset Asset, string Notes, string Author, string? HtmlUrl, string PublishedAt);
+public sealed record ModRelease(ModMeta Meta, ModAsset Asset, string Notes, string Author, string? HtmlUrl, string PublishedAt)
+{
+    public string Repo { get; init; } = "";
+}

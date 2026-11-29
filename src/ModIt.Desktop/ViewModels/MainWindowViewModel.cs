@@ -57,6 +57,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, INavigator
             new("home", "Home", "IconHome", () => new HomeViewModel(services)),
             new("games", "My Games", "IconGames", () => new GamesViewModel(services)),
             new("modlists", "Modlists", "IconModlists", () => new ModlistsViewModel(services)),
+            new("upload", "Upload Mods", "IconUpload", () => new UploadViewModel(services)),
             new("downloads", "Downloads", "IconDownloads", () => new DownloadsViewModel(services)),
             new("plugins", "Plugins", "IconPlugins", () => new PluginsViewModel(services)),
             new("community", "Community", "IconCommunity", () => new PlaceholderViewModel(services, "Community",

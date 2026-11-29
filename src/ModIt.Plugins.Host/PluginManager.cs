@@ -50,7 +50,14 @@ public sealed record PluginHostOptions
 public sealed record PermissionInfo(string Name, string Description, string? Reason, bool Granted, IReadOnlyList<string> Scope);
 
 /// <summary>A plugin setting as shown to the user. For secrets only whether one is saved is known, never the value.</summary>
-public sealed record PluginSettingInfo(string Key, string Label, string? Description, bool Secret, string? Value, bool HasSecret);
+public sealed record PluginSettingInfo(string Key, string Label, string? Description, bool Secret, string? Value, bool HasSecret)
+{
+    public bool List { get; init; }
+
+    public bool Keyed { get; init; }
+
+    public bool Hidden { get; init; }
+}
 
 public sealed record PluginInfo(
     string Id,
@@ -270,7 +277,7 @@ public sealed class PluginManager : IAsyncDisposable
             Revoked = package is null ? null : RevokedReason(package),
             Settings = m?.Settings.Select(s => new PluginSettingInfo(s.Key, s.Label, s.Description, s.Secret,
                 s.Secret ? null : user.Settings.GetValueOrDefault(s.Key) ?? s.Default,
-                s.Secret && SafeHasSecret(id, s.Key))).ToList() ?? [],
+                s.Secret && SafeHasSecret(id, s.Key)) { List = s.List, Keyed = s.Keyed, Hidden = s.Hidden }).ToList() ?? [],
         };
     }
 
@@ -303,13 +310,37 @@ public sealed class PluginManager : IAsyncDisposable
     /// <summary>Only declared secret settings, only for plugins holding net.auth.</summary>
     private string? SecretFor(PluginPackage package, string key)
     {
-        if (!package.Manifest.Settings.Any(s => s.Secret && s.Key == key) || !GrantedFor(package).Contains(Permissions.NetAuth))
+        if (!IsSecretKey(package.Manifest, key) || !GrantedFor(package).Contains(Permissions.NetAuth))
         {
             return null;
         }
 
-        return _options.Secrets?.Get(SecretKey(package.Id, key)) is { Length: > 0 } value ? value : null;
+        if (_options.Secrets?.Get(SecretKey(package.Id, key)) is { Length: > 0 } value)
+        {
+            return value;
+        }
+
+        // A keyed secret ("token:owner/repo") falls back to the plain one ("token").
+        var colon = key.IndexOf(':', StringComparison.Ordinal);
+        return colon > 0 && _options.Secrets?.Get(SecretKey(package.Id, key[..colon])) is { Length: > 0 } fallback ? fallback : null;
     }
+
+    /// <summary>A declared secret ("token"), or an item of a keyed secret ("token:owner/repo").</summary>
+    private static bool IsSecretKey(PluginManifest manifest, string key)
+    {
+        var colon = key.IndexOf(':', StringComparison.Ordinal);
+        if (colon < 0)
+        {
+            return manifest.Settings.Any(s => s.Secret && s.Key == key);
+        }
+
+        var item = key[(colon + 1)..];
+        return item.Length is > 0 and <= 200 && !item.Any(char.IsControl) &&
+               manifest.Settings.Any(s => s.Secret && s.Keyed && s.Key == key[..colon]);
+    }
+
+    /// <summary>Whether a secret (or a keyed item of one) is saved, without revealing it.</summary>
+    public bool HasSecret(string pluginId, string key) => SafeHasSecret(pluginId, key);
 
     /// <summary>Saves non-secret settings. The plugin is restarted so it starts with the new values.</summary>
     public async Task SetSettingsAsync(string pluginId, IReadOnlyDictionary<string, string> values)
@@ -357,7 +388,7 @@ public sealed class PluginManager : IAsyncDisposable
             manifest = _packages.GetValueOrDefault(pluginId).Package?.Manifest ?? throw new PluginUnavailableException($"Plugin '{pluginId}' is not installed.");
         }
 
-        if (!manifest.Settings.Any(s => s.Secret && s.Key == key))
+        if (!IsSecretKey(manifest, key))
         {
             throw new ArgumentException($"'{key}' is not a secret setting of {pluginId}.");
         }

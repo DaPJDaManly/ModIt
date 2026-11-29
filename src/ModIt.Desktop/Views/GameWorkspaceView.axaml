@@ -289,7 +289,6 @@
                   </DataTemplate>
                 </ComboBox.ItemTemplate>
               </ComboBox>
-              <Button Content="Post a mod…" Command="{Binding PostModCommand}" IsVisible="{Binding CanPostMod}" />
             </StackPanel>
           </Grid>
           <Grid ColumnDefinitions="*,Auto">

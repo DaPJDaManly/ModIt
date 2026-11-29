@@ -119,6 +119,32 @@ public sealed class RenderingTests : IDisposable
         }
     });
 
+    /// <summary>The Upload Mods page with two repositories and a filled-in form (MODIT_SCREENSHOTS=dir saves page-upload-filled.png).</summary>
+    [Fact]
+    public Task UploadPage_RendersRepositoriesAndForm() => Ui.Run(() =>
+    {
+        using var env = new DesktopTestEnv(withPlugins: true, withUploadSource: true);
+        env.Plugins!.SetSettingsAsync("modit.source.github", new Dictionary<string, string> { ["repositories"] = "alex/our-mods\nsam/sam-mods" }).GetAwaiter().GetResult();
+        env.Core.AddGame(env.Core.Integrations.GameTypes.Single(t => t.PluginId == "modit.game.generic"), "R.E.P.O. (test)", env.GameDir, "test-game");
+
+        var vm = new UploadViewModel(env.Services);
+        Ui.Wait(vm.LoadAsync());
+        Assert.True(vm.Available);
+        Assert.Equal(["alex/our-mods", "sam/sam-mods"], vm.Repositories.Select(r => r.Name));
+        Assert.Equal("alex/our-mods", vm.SelectedRepository?.Name);
+        Assert.NotNull(vm.SelectedGame); // the only game is preselected
+        vm.FilePath = env.MakeZip("Patpack-1.3.3", ("manifest.json", "{}"));
+        vm.ModName = "Patpack";
+        vm.Version = "1.3.3";
+        vm.RequiresText = "Friends who install it also get: BepInEx-BepInExPack-5.4.2305, Zehs-REPOLib-4.5.1";
+
+        var window = new Window { Content = new UploadView { DataContext = vm }, Width = 1100, Height = 1000 };
+        window.Show();
+        Capture(window, "page-upload-filled");
+        AssertInteractiveControlsLabelled(window, "upload page");
+        window.Close();
+    });
+
     private static void Capture(Window window, string name)
     {
         Ui.Pump(TimeSpan.FromMilliseconds(300)); // page cross-fade + layout

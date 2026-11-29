@@ -1,0 +1,139 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ModIt.Desktop.ViewModels"
+             x:Class="ModIt.Desktop.Views.UploadView"
+             x:DataType="vm:UploadViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PagePadding}" Spacing="18" MaxWidth="900" HorizontalAlignment="Left">
+      <StackPanel Spacing="4">
+        <TextBlock Classes="title" Text="Upload Mods" />
+        <TextBlock Classes="muted" TextWrapping="Wrap"
+                   Text="Share your own mods through GitHub repositories. Friends with ModIt who add the same repository see your mods under Browse and install them with one click; anything your mod needs from Thunderstore comes along automatically." />
+      </StackPanel>
+
+      <Border Classes="callout warning" IsVisible="{Binding Unavailable}">
+        <TextBlock TextWrapping="Wrap" Text="Uploading isn't available: the Group mods (GitHub) plugin is turned off or missing. Turn it on in Plugins." />
+      </Border>
+
+      <!-- Upload -->
+      <Border Classes="card" IsVisible="{Binding Available}">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="heading" Text="Upload a mod" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !HasRepositories}"
+                     Text="Add a repository below first." />
+
+          <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" IsVisible="{Binding HasRepositories}">
+            <TextBlock Grid.Row="0" Text="Repository" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="0" Grid.Column="1" Margin="0,0,0,10" MinWidth="320" ItemsSource="{Binding Repositories}"
+                      SelectedItem="{Binding SelectedRepository}" AutomationProperties.Name="Repository">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:RepositoryRowViewModel"><TextBlock Text="{Binding Name}" /></DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+
+            <TextBlock Grid.Row="1" Text="Game" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,0,0,10" MinWidth="320" ItemsSource="{Binding Games}"
+                      SelectedItem="{Binding SelectedGame}" PlaceholderText="Add the game in My Games first" AutomationProperties.Name="Game">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:GameSummary"><TextBlock Text="{Binding Name}" /></DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+
+            <TextBlock Grid.Row="2" Text="Mod file" VerticalAlignment="Center" />
+            <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,0,0,10" Orientation="Horizontal" Spacing="10">
+              <Button Content="Choose file…" Command="{Binding ChooseFileCommand}" />
+              <TextBlock Text="{Binding FileName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="420" />
+            </StackPanel>
+
+            <TextBlock Grid.Row="3" Text="Name" VerticalAlignment="Center" />
+            <TextBox Grid.Row="3" Grid.Column="1" Margin="0,0,0,10" MaxWidth="420" HorizontalAlignment="Left" MinWidth="320"
+                     Text="{Binding ModName}" PlaceholderText="e.g. Patpack" AutomationProperties.Name="Mod name" />
+
+            <TextBlock Grid.Row="4" Text="Version" VerticalAlignment="Center" />
+            <TextBox Grid.Row="4" Grid.Column="1" Margin="0,0,0,10" MaxWidth="200" HorizontalAlignment="Left" MinWidth="160"
+                     Text="{Binding Version}" PlaceholderText="e.g. 1.3.3" AutomationProperties.Name="Version" />
+
+            <TextBlock Grid.Row="5" Text="What's new" VerticalAlignment="Top" Margin="0,6,0,0" />
+            <TextBox Grid.Row="5" Grid.Column="1" MinHeight="80" AcceptsReturn="True" TextWrapping="Wrap" Width="560" HorizontalAlignment="Left"
+                     Text="{Binding Notes}" PlaceholderText="Optional notes shown on GitHub" AutomationProperties.Name="Notes" />
+          </Grid>
+
+          <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding RequiresText}"
+                     IsVisible="{Binding RequiresText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+          <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding HasRepositories}">
+            <Button Classes="primary" Command="{Binding UploadCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Data="{StaticResource IconUpload}" />
+                <TextBlock Text="Upload" />
+              </StackPanel>
+            </Button>
+            <ProgressBar IsIndeterminate="True" Width="80" MinWidth="80" IsVisible="{Binding IsUploading}" VerticalAlignment="Center" />
+          </StackPanel>
+
+          <Border Classes="callout" IsVisible="{Binding ResultText, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{Binding ResultText}" TextWrapping="Wrap" />
+              <Button Classes="subtle" Content="Open on GitHub" IsVisible="{Binding HasResultUrl}"
+                      Command="{Binding OpenUrlCommand}" CommandParameter="{Binding ResultUrl}" HorizontalAlignment="Left" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <!-- Repositories -->
+      <Border Classes="card" IsVisible="{Binding Available}">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="heading" Text="Repositories" />
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Add your own repository, or one a friend shares mods in. Public repositories only; follow GitHub's rules and upload only mods you made or may share." />
+          <ItemsControl ItemsSource="{Binding Repositories}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:RepositoryRowViewModel">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                    <TextBlock Classes="caption" Text="{Binding TokenText}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button Classes="subtle" Content="Open"
+                            Command="{Binding $parent[UserControl].((vm:UploadViewModel)DataContext).OpenUrlCommand}" CommandParameter="{Binding Url}" />
+                    <Button Classes="subtle" Content="Separate token…"
+                            Command="{Binding $parent[UserControl].((vm:UploadViewModel)DataContext).SetRepositoryTokenCommand}" CommandParameter="{Binding}" />
+                    <Button Classes="subtle" Content="Remove"
+                            Command="{Binding $parent[UserControl].((vm:UploadViewModel)DataContext).RemoveRepositoryCommand}" CommandParameter="{Binding}" />
+                  </StackPanel>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBox MinWidth="320" Text="{Binding NewRepository}" PlaceholderText="owner/name or a GitHub link" AutomationProperties.Name="New repository">
+              <TextBox.KeyBindings>
+                <KeyBinding Gesture="Enter" Command="{Binding AddRepositoryCommand}" />
+              </TextBox.KeyBindings>
+            </TextBox>
+            <Button Content="Add repository" Command="{Binding AddRepositoryCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Token -->
+      <Border Classes="card" IsVisible="{Binding Available}">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="heading" Text="GitHub token" />
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Only needed to upload. Create a fine-grained token for your repositories with 'Contents: Read and write'. ModIt keeps it in Windows Credential Manager, adds it to uploads itself, and never shows it again." />
+          <TextBlock Text="{Binding TokenStatus}" FontWeight="SemiBold" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBox MinWidth="320" Text="{Binding NewToken}" PasswordChar="•" PlaceholderText="Paste a token to save it" AutomationProperties.Name="GitHub token" />
+            <Button Content="Save token" Command="{Binding SaveTokenCommand}" />
+            <Button Classes="subtle" Content="Remove" Command="{Binding RemoveTokenCommand}" IsVisible="{Binding HasGeneralToken}" />
+          </StackPanel>
+          <Button Classes="subtle" Content="Create a token on GitHub…" HorizontalAlignment="Left"
+                  Command="{Binding OpenUrlCommand}" CommandParameter="https://github.com/settings/personal-access-tokens/new" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

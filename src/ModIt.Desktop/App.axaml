@@ -19,5 +19,6 @@
     <DataTemplate DataType="vm:PlaceholderViewModel"><views:PlaceholderView /></DataTemplate>
     <DataTemplate DataType="vm:PluginsViewModel"><views:PluginsView /></DataTemplate>
     <DataTemplate DataType="vm:ModlistsViewModel"><views:ModlistsView /></DataTemplate>
+    <DataTemplate DataType="vm:UploadViewModel"><views:UploadView /></DataTemplate>
   </Application.DataTemplates>
 </Application>

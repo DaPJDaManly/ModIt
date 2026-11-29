@@ -2,7 +2,7 @@
   "id": "modit.source.github",
   "kind": "source",
   "name": "Group mods (GitHub)",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": { "id": "modit", "name": "ModIt" },
   "license": "MPL-2.0",
   "description": "Share your own mods through a GitHub repository you choose: browse and install them in ModIt, and post new mods or versions as GitHub releases. Works for every game. Downloading needs no account; posting needs a GitHub token, which ModIt keeps in Windows Credential Manager and never gives to this plugin.",
@@ -18,8 +18,9 @@
     { "name": "fs.archive.read", "reason": "Upload the mod file you chose to post" }
   ],
   "settings": [
-    { "key": "repository", "label": "Repository", "description": "The GitHub repository that holds your group's mods, as owner/name (e.g. alex/our-mods)." },
-    { "key": "token", "label": "GitHub token", "secret": true, "description": "Only needed to post mods. A fine-grained token for that repository with 'Contents: Read and write'." }
+    { "key": "repositories", "label": "Repositories", "list": true, "hidden": true, "description": "GitHub repositories (owner/name) whose mods appear in ModIt and that you can upload to. Managed on the Upload Mods page." },
+    { "key": "repository", "label": "Repository (older setting)", "hidden": true, "description": "Kept so earlier setups keep working; new repositories go in the list." },
+    { "key": "token", "label": "GitHub token", "secret": true, "keyed": true, "hidden": true, "description": "Only needed to upload. One token for every repository, or a separate one per repository." }
   ],
   "platforms": [ "windows-x64" ]
 }

@@ -129,7 +129,8 @@ public sealed class FakeTheme : IThemeService
 /// <summary>Temp data directory, fake game folder, and archives for UI tests.</summary>
 public sealed class DesktopTestEnv : IDisposable
 {
-    public DesktopTestEnv(bool withPlugins = false)
+    /// <param name="withUploadSource">Also installs the GitHub upload source (from the test output's samples folder) and plugin mod sources.</param>
+    public DesktopTestEnv(bool withPlugins = false, bool withUploadSource = false)
     {
         Root = Path.Combine(Path.GetTempPath(), "modit-tests", "desktop-" + Guid.NewGuid().ToString("N")[..10]);
         GameDir = Path.Combine(Root, "game");
@@ -144,19 +145,28 @@ public sealed class DesktopTestEnv : IDisposable
                 PluginsRoot = Path.Combine(home, "plugins"),
                 DataRoot = Path.Combine(home, "plugin-data"),
                 LogsRoot = Path.Combine(home, "logs", "plugins"),
-                BundledDirectories = [Path.Combine(AppContext.BaseDirectory, "plugins")],
+                BundledDirectories = withUploadSource
+                    ? [Path.Combine(AppContext.BaseDirectory, "plugins"), Path.Combine(AppContext.BaseDirectory, "samples")]
+                    : [Path.Combine(AppContext.BaseDirectory, "plugins")],
                 Sandbox = new AppContainerSandbox(),
             });
             Plugins.InstallBundledAndDiscover();
             integrations = new ModIt.Plugins.Host.PluginGameIntegrations(Plugins);
             integrations.RefreshAsync().GetAwaiter().GetResult();
+            if (withUploadSource)
+            {
+                Sources = new ModIt.Plugins.Host.PluginModSources(Plugins);
+                Sources.RefreshAsync().GetAwaiter().GetResult();
+            }
         }
 
         Core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), integrations: integrations);
-        Services = new AppServices(Core, Dialogs, new FakeTheme(), new NotificationsViewModel(TimeSpan.FromMilliseconds(50)), Plugins, integrations);
+        Services = new AppServices(Core, Dialogs, new FakeTheme(), new NotificationsViewModel(TimeSpan.FromMilliseconds(50)), Plugins, integrations, Sources);
     }
 
     public ModIt.Plugins.Host.PluginManager? Plugins { get; }
+
+    public ModIt.Plugins.Host.PluginModSources? Sources { get; }
 
     public string Root { get; }
 

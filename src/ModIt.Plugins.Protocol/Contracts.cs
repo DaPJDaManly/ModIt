@@ -327,6 +327,10 @@ public sealed record KvGetParams(string Key);
 public sealed record KvSetParams(string Key, string Value);
 
 /// <summary>Posts a mod to the source. The file is readable through a one-request handle (FileHandle + FileName).</summary>
-public sealed record SourcePublishParams(string GameKey, string Name, string Version, string? Notes, string FileHandle, string FileName);
+public sealed record SourcePublishParams(string GameKey, string Name, string Version, string? Notes, string FileHandle, string FileName)
+{
+    /// <summary>Where to post, when the source has several destinations (e.g. one of the user's repositories).</summary>
+    public string? Target { get; init; }
+}
 
 public sealed record SourcePublishResult(string PackageId, string Version, string? Url);

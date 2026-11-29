@@ -112,7 +112,7 @@ public sealed partial class PluginItemViewModel : ObservableObject
         IsUnsandboxed = info.Isolation == ModIt.Platform.IsolationLevel.Unsandboxed;
         LastError = info.LastError;
         Permissions = info.Permissions.Select(p => new PermissionItemViewModel(this, p)).ToList();
-        Settings = info.Settings.Select(s => new PluginSettingItemViewModel(s)).ToList();
+        Settings = info.Settings.Where(s => !s.Hidden).Select(s => new PluginSettingItemViewModel(s)).ToList();
         RecentActivity = audit.Take(8).Select(a => $"{a.At.LocalDateTime:T}  {a.Method}  {a.Outcome}{(a.Detail is null ? "" : "  " + a.Detail)}").ToList();
         _loading = false;
     }

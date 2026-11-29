@@ -35,6 +35,9 @@ public sealed class AppServices(ModItApp core, IDialogService dialogs, IThemeSer
     /// <summary>The plugin host, when plugins are enabled for this session.</summary>
     public ModIt.Plugins.Host.PluginManager? Plugins { get; } = plugins;
 
+    /// <summary>Mod sources provided by plugins, when plugins are enabled for this session.</summary>
+    public ModIt.Plugins.Host.PluginModSources? ModSources { get; } = modSources;
+
     /// <summary>Re-asks plugins which games and mod sources they provide (after plugins are enabled/disabled).</summary>
     public async Task RefreshGameTypesAsync()
     {
@@ -43,9 +46,9 @@ public sealed class AppServices(ModItApp core, IDialogService dialogs, IThemeSer
             await gameIntegrations.RefreshAsync();
         }
 
-        if (modSources is not null)
+        if (ModSources is not null)
         {
-            await modSources.RefreshAsync();
+            await ModSources.RefreshAsync();
         }
     }
 

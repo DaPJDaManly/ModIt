@@ -69,18 +69,26 @@ can also see what each plugin did recently.
 - **After installing:** new plugins are turned off until you turn them on.
 - **Tampering:** a plugin whose files changed after installation is stopped.
 
-### Sharing your own mods with friends (Group mods)
+### Sharing your own mods (Upload Mods)
 
-Your own mods can live in a GitHub repository your group uses as its mod shelf. Everyone with ModIt can browse and
-install them under **Browse**, and you can post new mods or versions from ModIt. It's free; the repository is public,
-so follow GitHub's rules: post only your own work, or mods you have permission to share.
+Your own mods can live in GitHub repositories that your group uses as a mod shelf. Everything happens on the
+**Upload Mods** page in the sidebar. It's free. The repositories are public, so follow GitHub's rules: upload only your
+own work, or mods you have permission to share.
 
-1. **Create the repository.** On github.com, create a public repository (e.g. `our-mods`), and tick "Add a README" so it isn't empty.
-2. **Point ModIt at it.** On the **Plugins** page, open **Group mods (GitHub)**, enter the repository as `owner/name`, and click **Save settings**. Each friend does this too; they don't need a GitHub account to download.
-3. **To post, create a token.** On GitHub, open **Settings → Developer settings → Fine-grained tokens → Generate new token**. Choose **Only select repositories** with your mod repository, and under **Repository permissions** set **Contents: Read and write**. Copy the token into the **GitHub token** field in ModIt and save.
-   - **Where it's kept:** Windows Credential Manager. ModIt adds it to requests itself, so the plugin never sees it.
-   - **Removing it:** use **Remove** in ModIt, or Windows **Credential Manager → Windows Credentials** (entries start with `ModIt/`).
-4. **Post a mod.** In a game, open **Browse**, pick **Group mods (GitHub)** in the source list, and choose **Post a mod…**. Select the file, give it a name and version, and confirm. To update a mod, post the same name with a higher version.
+**First time (once):**
+1. **Create the repository.** On github.com, create a public repository (e.g. `our-mods`) and tick **Add a README file**.
+2. **Add it in ModIt.** On **Upload Mods → Repositories**, paste its link or `owner/name` and click **Add repository**. Friends who only want to download add the same repository; they don't need a GitHub account.
+3. **Save a token.** Click **Create a token on GitHub…**:
+   - Choose **Only select repositories**, pick your repositories, and set **Contents: Read and write**.
+   - Paste the token into **GitHub token** and click **Save token**. ModIt keeps it in Windows Credential Manager and never shows it again.
+   - Repositories owned by someone else (a friend who gave you access) can have their own token, under **Separate token…**.
+
+**Each upload:** on **Upload Mods → Upload a mod**:
+1. Pick the repository and the game.
+2. **Choose file…**. ModIt fills in the name and version from the mod itself when it can, and shows what friends will also get (e.g. BepInEx or REPOLib from Thunderstore).
+3. Add notes if you like, and click **Upload**. To update a mod, upload it again with a higher version.
+
+**Friends install** from the game's **Browse** section by picking **Group mods (GitHub)** in the source list. Requirements come along automatically.
 
 ## 6. When something goes wrong
 

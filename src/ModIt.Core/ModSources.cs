@@ -61,7 +61,11 @@ public interface IModSources
         throw new ModItException("This mod source doesn't accept posted mods.");
 }
 
-public sealed record ModToPublish(string ArchivePath, string Name, string Version, string? Notes);
+public sealed record ModToPublish(string ArchivePath, string Name, string Version, string? Notes)
+{
+    /// <summary>Where to post when the source has several destinations (e.g. a repository).</summary>
+    public string? Target { get; init; }
+}
 
 public sealed record PublishedMod(string PackageId, string Version, string? Url);
 

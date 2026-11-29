@@ -88,7 +88,7 @@ public sealed class GitHubModsTests : IAsyncDisposable
 
         // Not configured yet: clear message.
         var unset = Assert.Throws<ModItException>(() => core.Sources.Search(Source, key, "", 10, CancellationToken.None));
-        Assert.Contains("repository", unset.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Upload Mods page", unset.Message, StringComparison.Ordinal);
 
         await manager.SetSettingsAsync(Source, new Dictionary<string, string> { ["repository"] = "https://github.com/alex/our-mods" });
         Assert.Empty(core.Sources.Search(Source, key, "", 10, CancellationToken.None));
@@ -116,7 +116,7 @@ public sealed class GitHubModsTests : IAsyncDisposable
         Assert.Contains(_web.Requests, r => r.Method == "POST" && r.Host == "uploads.github.com" && r.Auth is not null);
 
         // The same version can't be posted twice.
-        Assert.Contains("already posted", Assert.Throws<ModItException>(() =>
+        Assert.Contains("is already in alex/our-mods", Assert.Throws<ModItException>(() =>
             core.Sources.Publish(Source, key, new ModToPublish(mod, "Cool Mod", "1.0.0", null), null, CancellationToken.None)).Message, StringComparison.Ordinal);
 
         // A second version, then a friend browses and installs the latest.
@@ -200,6 +200,44 @@ public sealed class GitHubModsTests : IAsyncDisposable
         Assert.Equal("patpack", File.ReadAllText(Path.Combine(gameDir, "BepInEx", "plugins", "Patpack", "Patpack.dll"))); // laid out from its manifest
     }
 
+    /// <summary>Several repositories: browse them together, upload to a chosen one, each with its own token or the general one.</summary>
+    [Fact]
+    public async Task SeveralRepositories_BrowseTogether_UploadToTheChosenOne_WithItsOwnToken()
+    {
+        _web.KnownRepos.Add("sam/sam-mods");
+        var (core, manager, _, _) = Start();
+        var key = core.GameKey("mygame")!;
+
+        // The older single-repository setting keeps working alongside the list (an unknown repository doesn't hide the others).
+        await manager.SetSettingsAsync(Source, new Dictionary<string, string>
+        {
+            ["repository"] = "alex/our-mods",
+            ["repositories"] = "https://github.com/sam/sam-mods\ngone/missing-repo",
+        });
+        manager.SetSecret(Source, "token", Token);                                   // general token
+        manager.SetSecret(Source, "token:sam/sam-mods", "github_pat_SAMS_REPO_TOKEN"); // a friend's repo with its own token
+        Assert.True(manager.HasSecret(Source, "token:sam/sam-mods"));
+        Assert.False(manager.HasSecret(Source, "token:alex/our-mods"));
+
+        core.Sources.Publish(Source, key, new ModToPublish(ModZip("Alpha.zip", "a"), "Alpha", "1.0.0", null) { Target = "alex/our-mods" }, null, CancellationToken.None);
+        core.Sources.Publish(Source, key, new ModToPublish(ModZip("Beta.zip", "b"), "Beta", "2.0.0", null) { Target = "https://github.com/sam/sam-mods" }, null, CancellationToken.None);
+
+        Assert.Contains(_web.Requests, r => r.Method == "POST" && r.Path == "/repos/alex/our-mods/releases" && r.Auth == "Bearer " + Token);
+        Assert.Contains(_web.Requests, r => r.Method == "POST" && r.Path == "/repos/sam/sam-mods/releases" && r.Auth == "Bearer github_pat_SAMS_REPO_TOKEN");
+
+        var found = core.Sources.Search(Source, key, "", 10, CancellationToken.None);
+        Assert.Equal(["Alpha alex/our-mods", "Beta sam/sam-mods"], found.Select(p => $"{p.Name} {p.Categories[0]}").Order());
+        Assert.Equal("beta 2.0.0", $"{core.InstallFromSource("mygame", Source, "beta").Steps[0].PackageId} {core.InstallFromSource("mygame", Source, "beta").Steps[0].Version}");
+
+        // A destination that isn't in the list is refused.
+        var ex = Assert.Throws<ModItException>(() =>
+            core.Sources.Publish(Source, key, new ModToPublish(ModZip("Gamma.zip", "g"), "Gamma", "1.0.0", null) { Target = "someone/else" }, null, CancellationToken.None));
+        Assert.Contains("isn't one of your repositories", ex.Message, StringComparison.Ordinal);
+
+        // A keyed secret for an arbitrary name is only accepted for keyed settings.
+        Assert.Throws<ArgumentException>(() => manager.SetSecret(Source, "repositories:x", "nope"));
+    }
+
     [Fact]
     public void Manifests_UsingNetAuth_MustDeclareASecret()
     {
@@ -247,6 +285,9 @@ public sealed class GitHubModsTests : IAsyncDisposable
 
         public bool FailUploads { get; set; }
 
+        /// <summary>Repositories that exist (others answer 404).</summary>
+        public HashSet<string> KnownRepos { get; } = new(StringComparer.OrdinalIgnoreCase) { "alex/our-mods" };
+
         private long _nextId = 100;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -255,7 +296,15 @@ public sealed class GitHubModsTests : IAsyncDisposable
             var auth = request.Headers.Authorization?.ToString();
             Requests.Enqueue(new Seen(request.Method.Method, uri.Host, uri.AbsolutePath, auth));
             var body = request.Content is null ? null : await request.Content.ReadAsByteArrayAsync(cancellationToken);
-            const string repo = "/repos/alex/our-mods";
+            var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var repoName = uri.Host is "api.github.com" or "uploads.github.com" && segments.Length >= 3 && segments[0] == "repos" ? $"{segments[1]}/{segments[2]}"
+                : uri.Host == "github.com" && segments.Length >= 2 ? $"{segments[0]}/{segments[1]}" : "";
+            if (repoName.Length > 0 && !KnownRepos.Contains(repoName))
+            {
+                return Json(HttpStatusCode.NotFound, new JsonObject { ["message"] = "Not Found" });
+            }
+
+            var repo = "/repos/" + repoName;
 
             if (uri.Host == "api.github.com" && uri.AbsolutePath == repo + "/releases" && request.Method == HttpMethod.Get)
             {
@@ -266,7 +315,7 @@ public sealed class GitHubModsTests : IAsyncDisposable
                     return redirect;
                 }
 
-                return Json(HttpStatusCode.OK, new JsonArray([.. Releases.Select(r => r.DeepClone())]));
+                return Json(HttpStatusCode.OK, new JsonArray([.. Releases.Where(r => r["_repo"]!.GetValue<string>() == repoName).Select(r => r.DeepClone())]));
             }
 
             if (uri.Host == "cache.githubusercontent.com")
@@ -291,7 +340,8 @@ public sealed class GitHubModsTests : IAsyncDisposable
                     ["name"] = input["name"]!.GetValue<string>(),
                     ["body"] = input["body"]!.GetValue<string>(),
                     ["draft"] = false,
-                    ["html_url"] = $"https://github.com/alex/our-mods/releases/tag/{tag}",
+                    ["html_url"] = $"https://github.com/{repoName}/releases/tag/{tag}",
+                    ["_repo"] = repoName,
                     ["upload_url"] = $"https://uploads.github.com{repo}/releases/{id}/assets{{?name,label}}",
                     ["published_at"] = DateTimeOffset.UtcNow.AddSeconds(id).ToString("o"),
                     ["author"] = new JsonObject { ["login"] = "alex" },
@@ -318,7 +368,7 @@ public sealed class GitHubModsTests : IAsyncDisposable
                     ["size"] = body!.Length,
                     ["download_count"] = 3,
                     ["digest"] = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(body)),
-                    ["browser_download_url"] = $"https://github.com/alex/our-mods/releases/download/{release["tag_name"]}/{name}",
+                    ["browser_download_url"] = $"https://github.com/{repoName}/releases/download/{release["tag_name"]}/{name}",
                 });
                 return Json(HttpStatusCode.Created, new JsonObject { ["name"] = name });
             }
@@ -332,7 +382,7 @@ public sealed class GitHubModsTests : IAsyncDisposable
             if (uri.Host == "github.com" && uri.AbsolutePath.Contains("/releases/download/", StringComparison.Ordinal))
             {
                 var tag = uri.AbsolutePath.Split('/')[^2];
-                var release = Releases.Single(r => r["tag_name"]!.GetValue<string>() == tag);
+                var release = Releases.Single(r => r["tag_name"]!.GetValue<string>() == tag && r["_repo"]!.GetValue<string>() == repoName);
                 var redirect = new HttpResponseMessage(HttpStatusCode.Found);
                 redirect.Headers.Location = new Uri($"https://release-assets.githubusercontent.com/{release["id"]}");
                 return redirect;

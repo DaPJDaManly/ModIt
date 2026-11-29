@@ -16,6 +16,8 @@
   </ItemGroup>
   <ItemGroup>
     <BundledPlugin Include="..\..\plugins\games\ModIt.Game.Generic\ModIt.Game.Generic.csproj" />
+    <!-- Not bundled for every test: copied to samples\ and installed only by tests that ask for the upload source. -->
+    <SamplePlugin Include="..\..\plugins\sources\ModIt.Source.GitHub\ModIt.Source.GitHub.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

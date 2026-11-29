@@ -68,7 +68,17 @@ public sealed record PermissionRequest(string Name, IReadOnlyList<string>? Scope
 /// A user setting. Non-secret values are given to the plugin at startup. Secret values (tokens) are kept in the OS
 /// credential store and never given to the plugin; the host attaches them to requests the plugin makes (see net.auth).
 /// </summary>
-public sealed record PluginSettingDefinition(string Key, string Label, string? Description = null, bool Secret = false, string? Default = null);
+public sealed record PluginSettingDefinition(string Key, string Label, string? Description = null, bool Secret = false, string? Default = null)
+{
+    /// <summary>The value is a list (one item per line), e.g. several repositories.</summary>
+    public bool List { get; init; }
+
+    /// <summary>For a secret: one value may be saved per item ("key:item"), falling back to the plain key.</summary>
+    public bool Keyed { get; init; }
+
+    /// <summary>Managed by a dedicated page in ModIt rather than the plugin's settings card.</summary>
+    public bool Hidden { get; init; }
+}
 
 public sealed class ManifestException(string message) : Exception(message);
 
@@ -182,6 +192,11 @@ public static partial class ManifestValidator
             if (s.Secret && s.Default is not null)
             {
                 problems.Add($"secret setting '{s.Key}' can't have a default value.");
+            }
+
+            if (s.Keyed && !s.Secret)
+            {
+                problems.Add($"setting '{s.Key}' can only be keyed if it is secret.");
             }
         }
 
