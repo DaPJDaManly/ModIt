@@ -1,0 +1,259 @@
+using ModIt.Core;
+using ModIt.Installation;
+using ModIt.Platform.Windows;
+using ModIt.Storage;
+
+namespace ModIt.Installation.Tests;
+
+public sealed class EngineTests : IDisposable
+{
+    private readonly TestEnv _env = new("engine");
+
+    public EngineTests()
+    {
+        _env.RegisterGame();
+        _env.WriteGameFile("game.exe", "EXE");
+        _env.WriteGameFile("Data/base.dat", "BASE");
+        _env.WriteGameFile("Data/shared.txt", "ORIGINAL SHARED");
+        Directory.CreateDirectory(Path.Combine(_env.GameDir, "EmptyOriginalFolder"));
+    }
+
+    public void Dispose() => _env.Dispose();
+
+    private ModItApp App => _env.App;
+
+    [Fact]
+    public void DeployThenPurge_RestoresByteIdenticalBaseline()
+    {
+        var baseline = _env.SnapshotGame();
+        _env.InstallMod("A", Files.Of(("Data/shared.txt", "A shared"), ("Data/new/a.txt", "a"), ("Data/new/deep/x.txt", "x")));
+        App.CreateProfile(TestEnv.GameId, "p");
+        App.AddModToProfile(TestEnv.GameId, "p", "A");
+
+        var report = App.Deploy(TestEnv.GameId, "p");
+
+        Assert.Equal("A shared", _env.ReadGameFile("Data/shared.txt"));
+        Assert.Equal(1, report.BackedUp);
+        Assert.Equal(3, report.Linked);
+
+        App.Purge(TestEnv.GameId);
+
+        _env.SnapshotGame().AssertEqual(baseline, "after purge");
+        Assert.Empty(App.Library.GetBaselines(App.ResolveInstallation(TestEnv.GameId).Id));
+    }
+
+    [Fact]
+    public void HigherPriorityWins_AndReorderingSwapsWinner()
+    {
+        _env.InstallMod("Low", Files.Of(("Data/c.txt", "low")));
+        _env.InstallMod("High", Files.Of(("Data/c.txt", "high")));
+        App.CreateProfile(TestEnv.GameId, "p");
+        App.AddModToProfile(TestEnv.GameId, "p", "Low");
+        App.AddModToProfile(TestEnv.GameId, "p", "High"); // added later = higher priority
+
+        App.Deploy(TestEnv.GameId, "p");
+        Assert.Equal("high", _env.ReadGameFile("Data/c.txt"));
+
+        App.MoveMod(TestEnv.GameId, "p", "High", 0);
+        var report = App.Deploy(TestEnv.GameId, "p");
+        Assert.Equal("low", _env.ReadGameFile("Data/c.txt"));
+        Assert.Equal(1, report.Removed);
+        Assert.Equal(1, report.Linked);
+
+        var preview = App.PreviewDeploy(TestEnv.GameId, "p");
+        Assert.Single(preview.Conflicts);
+        Assert.Empty(preview.Plan.Ops);
+    }
+
+    [Fact]
+    public void HardlinkStrategy_CreatesLinks_CopyStrategy_DoesNot()
+    {
+        _env.InstallMod("A", Files.Of(("Data/a.txt", "a")));
+        App.CreateProfile(TestEnv.GameId, "links", Strategies.Hardlink);
+        App.CreateProfile(TestEnv.GameId, "copies", Strategies.Copy);
+        App.AddModToProfile(TestEnv.GameId, "links", "A");
+        App.AddModToProfile(TestEnv.GameId, "copies", "A");
+        var platform = PlatformFactory.CreateForCurrentOs();
+        var target = Path.Combine(_env.GameDir, "Data", "a.txt");
+
+        App.Deploy(TestEnv.GameId, "links");
+        Assert.Equal(2, platform.GetHardLinkCount(target));
+
+        var report = App.Deploy(TestEnv.GameId, "copies");
+        Assert.Equal(1, platform.GetHardLinkCount(target));
+        Assert.Equal(1, report.Copied);
+        Assert.Equal("a", _env.ReadGameFile("Data/a.txt"));
+    }
+
+    [Fact]
+    public void ProfileSwitch_ChangesOnlyDifferences()
+    {
+        _env.InstallMod("Common", Files.Of(("Data/common1.txt", "c1"), ("Data/common2.txt", "c2")));
+        _env.InstallMod("OnlyA", Files.Of(("Data/a.txt", "a")));
+        _env.InstallMod("OnlyB", Files.Of(("Data/b.txt", "b"), ("Data/shared.txt", "B shared")));
+        App.CreateProfile(TestEnv.GameId, "A");
+        App.CreateProfile(TestEnv.GameId, "B");
+        App.AddModToProfile(TestEnv.GameId, "A", "Common");
+        App.AddModToProfile(TestEnv.GameId, "A", "OnlyA");
+        App.AddModToProfile(TestEnv.GameId, "B", "Common");
+        App.AddModToProfile(TestEnv.GameId, "B", "OnlyB");
+
+        App.Deploy(TestEnv.GameId, "A");
+        var report = App.Deploy(TestEnv.GameId, "B");
+
+        Assert.Equal(2, report.Unchanged);
+        Assert.Equal(1, report.Removed);
+        Assert.Equal(2, report.Linked);
+        Assert.Equal(1, report.BackedUp);
+        Assert.False(File.Exists(Path.Combine(_env.GameDir, "Data", "a.txt")));
+        Assert.Equal("B shared", _env.ReadGameFile("Data/shared.txt"));
+
+        App.Deploy(TestEnv.GameId, "A");
+        Assert.Equal("ORIGINAL SHARED", _env.ReadGameFile("Data/shared.txt"));
+    }
+
+    [Fact]
+    public void DisablingMod_RestoresOriginal()
+    {
+        _env.InstallMod("A", Files.Of(("game.exe", "PATCHED EXE")));
+        App.CreateProfile(TestEnv.GameId, "p");
+        App.AddModToProfile(TestEnv.GameId, "p", "A");
+        App.Deploy(TestEnv.GameId, "p");
+        Assert.Equal("PATCHED EXE", _env.ReadGameFile("game.exe"));
+
+        App.SetModEnabled(TestEnv.GameId, "p", "A", false);
+        var report = App.Deploy(TestEnv.GameId, "p");
+
+        Assert.Equal("EXE", _env.ReadGameFile("game.exe"));
+        Assert.Equal(1, report.Restored);
+    }
+
+    [Fact]
+    public void ModifiedDeployedFile_IsKeptInOverwriteFolder_NotDeleted()
+    {
+        _env.InstallMod("A", Files.Of(("Data/config.ini", "default")));
+        App.CreateProfile(TestEnv.GameId, "p", Strategies.Copy);
+        App.AddModToProfile(TestEnv.GameId, "p", "A");
+        App.Deploy(TestEnv.GameId, "p");
+        _env.WriteGameFile("Data/config.ini", "user edited");
+
+        var report = App.Purge(TestEnv.GameId);
+
+        Assert.Single(report.Quarantined);
+        Assert.False(File.Exists(Path.Combine(_env.GameDir, "Data", "config.ini")));
+        var kept = Directory.GetFiles(App.Paths.OverwriteDir, "config.ini", SearchOption.AllDirectories);
+        Assert.Equal("user edited", File.ReadAllText(Assert.Single(kept)));
+    }
+
+    [Fact]
+    public void UserFilesInModItCreatedFolder_FolderIsKeptOnPurge()
+    {
+        _env.InstallMod("A", Files.Of(("Plugins/mod.dll", "dll")));
+        App.CreateProfile(TestEnv.GameId, "p");
+        App.AddModToProfile(TestEnv.GameId, "p", "A");
+        App.Deploy(TestEnv.GameId, "p");
+        _env.WriteGameFile("Plugins/user-notes.txt", "mine");
+
+        var report = App.Purge(TestEnv.GameId);
+
+        Assert.Equal("mine", _env.ReadGameFile("Plugins/user-notes.txt"));
+        Assert.False(File.Exists(Path.Combine(_env.GameDir, "Plugins", "mod.dll")));
+        Assert.Single(report.DirsKeptNotEmpty);
+
+        // Once the user's file is gone, a later purge removes the folder ModIt created.
+        File.Delete(Path.Combine(_env.GameDir, "Plugins", "user-notes.txt"));
+        App.Purge(TestEnv.GameId);
+        Assert.False(Directory.Exists(Path.Combine(_env.GameDir, "Plugins")));
+    }
+
+    [Fact]
+    public void FailureDuringDeploy_IsRolledBackAutomatically()
+    {
+        var baseline = _env.SnapshotGame();
+        var a = _env.InstallMod("A", Files.Of(("Data/shared.txt", "A"), ("Data/z-last.txt", "z")));
+        App.CreateProfile(TestEnv.GameId, "p");
+        App.AddModToProfile(TestEnv.GameId, "p", "A");
+
+        // Sabotage: the last staged file disappears, so the final link fails after earlier ops succeeded.
+        var staged = App.Paths.StagingFile(a.Staging.Uid, "game", "Data/z-last.txt");
+        File.SetAttributes(staged, FileAttributes.Normal);
+        File.Delete(staged);
+
+        Assert.Throws<DeploymentFailedException>(() => App.Deploy(TestEnv.GameId, "p"));
+
+        _env.SnapshotGame().AssertEqual(baseline, "after automatic rollback");
+        Assert.Empty(App.FindInterrupted());
+
+        var verify = App.Verify(TestEnv.GameId, repair: true);
+        Assert.Contains(verify.RepairActions, s => s.Contains("rebuilt staging", StringComparison.Ordinal));
+        App.Deploy(TestEnv.GameId, "p");
+        Assert.Equal("z", _env.ReadGameFile("Data/z-last.txt"));
+    }
+
+    [Fact]
+    public void Verify_DetectsAndRepairsDrift_IncludingSharedHardlinkContent()
+    {
+        _env.InstallMod("A", Files.Of(("Data/a.txt", "pristine")));
+        App.CreateProfile(TestEnv.GameId, "p", Strategies.Hardlink);
+        App.AddModToProfile(TestEnv.GameId, "p", "A");
+        App.Deploy(TestEnv.GameId, "p");
+
+        // Editing a hard-linked file in place also changes the staged copy (same file on disk).
+        File.WriteAllText(Path.Combine(_env.GameDir, "Data", "a.txt"), "edited in place");
+
+        var report = App.Verify(TestEnv.GameId, repair: false);
+        Assert.False(report.Healthy);
+        Assert.Single(report.ModifiedDeployedFiles);
+        Assert.Single(report.CorruptStagings);
+        Assert.Throws<ModItException>(() => App.Deploy(TestEnv.GameId, "p")); // corrupt staging blocks deploys
+
+        var repaired = App.Verify(TestEnv.GameId, repair: true);
+        Assert.NotEmpty(repaired.RepairActions);
+        Assert.Equal("pristine", _env.ReadGameFile("Data/a.txt"));
+        Assert.True(App.Verify(TestEnv.GameId, repair: false).Healthy);
+        Assert.Single(Directory.GetFiles(App.Paths.OverwriteDir, "a.txt", SearchOption.AllDirectories)); // edit preserved
+    }
+
+    [Fact]
+    public void ReinstallingSameArchive_ReusesStaging()
+    {
+        var zip = _env.MakeZip("A", Files.Of(("Data/a.txt", "a")));
+        var first = App.InstallMod(TestEnv.GameId, zip, "A", "1");
+        var second = App.InstallMod(TestEnv.GameId, zip, "A", "1");
+        Assert.False(first.ReusedExistingStaging);
+        Assert.True(second.ReusedExistingStaging);
+        Assert.Equal(first.Staging.Uid, second.Staging.Uid);
+    }
+
+    [Fact]
+    public void SingleTopFolder_IsStripped_WhenPlanAsksForIt()
+    {
+        var zip = _env.MakeZip("Wrapped", Files.Of(("WrappedMod/Data/w.txt", "w"), ("WrappedMod/readme.txt", "r")));
+        var result = App.InstallMod(TestEnv.GameId, zip, "Wrapped", "1", InstallPlan.Everything("game"));
+        var files = App.Library.GetStagingFiles(result.Staging.Id).Select(f => f.RelPath).Order().ToList();
+        Assert.Equal(["Data/w.txt", "readme.txt"], files);
+    }
+
+    [Fact]
+    public void DeployIsRefused_WhileAnInterruptedOperationExists()
+    {
+        _env.InstallMod("A", Files.Of(("Data/a.txt", "a")));
+        App.CreateProfile(TestEnv.GameId, "p");
+        App.AddModToProfile(TestEnv.GameId, "p", "A");
+        var crashing = _env.Restart(new ThrowingCrashInjector("op-performed", 0));
+        Assert.Throws<SimulatedCrashException>(() => crashing.Deploy(TestEnv.GameId, "p"));
+
+        var app = _env.Restart();
+        Assert.Throws<RecoveryRequiredException>(() => app.Deploy(TestEnv.GameId, "p"));
+        Assert.Single(app.Recover(TestEnv.GameId, RecoveryMode.Rollback));
+        app.Deploy(TestEnv.GameId, "p");
+    }
+
+    [Fact]
+    public void InstallationLock_IsExclusive()
+    {
+        var uid = App.ResolveInstallation(TestEnv.GameId).Uid;
+        using var held = InstallationLock.Acquire(App.Paths, uid, TimeSpan.FromSeconds(1));
+        Assert.Throws<InvalidOperationException>(() => InstallationLock.Acquire(App.Paths, uid, TimeSpan.FromMilliseconds(300)));
+    }
+}

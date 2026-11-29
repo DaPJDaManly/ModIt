@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ModIt.Cli</RootNamespace>
+    <AssemblyName>modit</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ModIt.Core\ModIt.Core.csproj" />
+    <ProjectReference Include="..\ModIt.Platform.Windows\ModIt.Platform.Windows.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,201 @@
+# UI Architecture
+
+> Status: Design. No UI exists yet.
+
+## 1. Requirements recap
+
+- One consistent shell (branding, navigation, accessibility) with **game-specific management environments** inside it.
+- Plugins, including third-party ones running out of process, must be able to contribute dashboards, navigation sections, management screens, config panels, install wizards, diagnostics, launch options, and specialized visuals. They do it **without injecting executable code** into the app.
+- Must scale to Skyrim-sized data (thousands of rows, live filtering, drag reordering).
+- Dark, modern, polished, smooth, and accessible.
+
+## 2. Layers
+
+```
+┌──────────────────────────────── Shell (ModIt.Desktop) ────────────────────────────────┐
+│ Left rail: Home · My Games · Modlists · Downloads · Plugins · Community · Settings     │
+│ Top bar: search (global), job/progress indicator, notifications, account (optional)    │
+│ ┌──────────────────────────── Content host ──────────────────────────────────────────┐ │
+│ │  Built-in pages (Home, Library, Downloads…)    OR    Game Workspace                │ │
+│ │                                                       ├─ Workspace header (art,     │ │
+│ │                                                       │   install, profile picker,  │ │
+│ │                                                       │   Launch button, status)    │ │
+│ │                                                       ├─ Section nav (plugin-defined)│ │
+│ │                                                       └─ Section content            │ │
+│ │                                                           (built-in or declarative) │ │
+│ └────────────────────────────────────────────────────────────────────────────────────┘ │
+└─────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+1. **Design system (`ModIt.UI`):** tokens, theme, and controls. No app logic.
+2. **Shell and built-in pages (`ModIt.Desktop`):** MVVM with CommunityToolkit.Mvvm. Pages depend only on `ModIt.Core` service interfaces.
+3. **Declarative view renderer:** turns plugin UI documents into design-system controls.
+4. **Game workspace framework:** the frame each game lives in. Its sections come from the game plugin, or from the default workspace if the plugin provides none.
+
+## 3. Design system
+
+### 3.1 Tokens
+
+Defined once in `ModIt.UI/Themes/Tokens.axaml`. Plugins can only reference tokens, never raw colors.
+
+| Group | Examples |
+|---|---|
+| Color (semantic) | `surface.base`, `surface.raised`, `surface.overlay`, `text.primary/secondary/disabled`, `accent`, `success`, `warning`, `danger`, `info`, `border.subtle` |
+| Game accent | `accent.game`: each game workspace can set one accent color (from the plugin manifest, contrast-checked by the host; a non-compliant color is adjusted automatically) |
+| Typography | Inter (OFL) or the system UI font; scale `display / title / heading / body / caption / mono` |
+| Spacing | 4-px grid: `space.1` (4) … `space.8` (48) |
+| Radius, elevation, motion | `radius.s/m/l`; `elevation.1–3`; `motion.fast (120ms) / normal (200ms) / slow (320ms)` with standard easing; all motion respects the OS "reduce animations" setting |
+
+Themes: **Dark (default)**, Light, and High Contrast (which follows the Windows contrast themes). Theme switching is live.
+
+### 3.2 Component catalog (v1)
+
+These are available both to built-in pages and, by name, to plugin UI documents:
+
+- **Layout:** `Stack`, `Grid`, `Split` (resizable), `Tabs`, `Card`, `Section`, `Expander`, `ScrollView`, `Toolbar`, `Spacer`
+- **Content:** `Text`, `Heading`, `Markdown` (sanitized), `Image` (plugin assets or permitted remote), `Icon` (built-in set), `Badge`, `Tag`, `KeyValueList`, `Callout` (info/warn/error), `EmptyState`
+- **Input:** `Button`, `IconButton`, `Toggle`, `Checkbox`, `Radio`, `Select`, `ComboBox`, `TextField`, `NumberField`, `Slider`, `PathPicker` (host-mediated), `SearchBox`, `Form` (generated from JSON Schema)
+- **Data:** `DataTable` (virtualized, sortable, filterable columns, multi-select, row actions, grouping, cell templates from a fixed set), `ReorderableList` (virtualized drag/drop with keyboard reordering), `TreeView` (virtualized, lazy), `FileTree` (with conflict overlays), `ConflictMatrix`, `Timeline`, `LogViewer` (streaming, filterable), `DiffView` (text/config diffs)
+- **Feedback:** `ProgressBar`, `ProgressRing`, `JobList`, `StatusPill`, `Toast` (via host API)
+- **Visualization:** `Stat` (KPI tile), `BarChart`, `Sparkline`, `DependencyGraph` (force-directed, virtualized)
+- **Game-flavored composites:** `ModCard`, `ModRow`, `LoadOrderList` (a ReorderableList with masters, flags, and locks), `ProfilePicker`, `LaunchButton`, `ArtworkHeader`, `InstallWizard`
+
+Each component has documented properties, events, accessibility semantics, and keyboard behavior. Adding a component is a minor API version bump.
+
+## 4. Declarative extension UI
+
+### 4.1 Why declarative
+
+| Option | Isolation | Polish / consistency | Power | Verdict |
+|---|---|---|---|---|
+| Plugins ship Avalonia assemblies loaded in-process | ✗ (full trust) | Variable | Unlimited | Rejected (violates requirements) |
+| Plugins render their own window / embedded web view | Process isolation possible | Inconsistent, poor accessibility, heavy | High | Rejected as default; maybe a sandboxed "web panel" escape hatch later |
+| **Plugins send component trees + data; the host renders** | ✓ | ✓ Consistent by construction | High, if the catalog is rich | **Chosen** |
+
+The same model already works at scale in VS Code (contributions plus webviews), Slack Block Kit, and Adaptive Cards. ModIt's catalog is richer and data-oriented.
+
+### 4.2 Contribution points (manifest `contributes.ui` → `ui/index.json`)
+
+```jsonc
+{
+  "workspace": {
+    "game": "skyrimse",
+    "accent": "#7AA2F7",
+    "header": { "artwork": "assets/hero.jpg", "stats": ["mods.enabled", "plugins.active", "conflicts.count"] },
+    "sections": [
+      { "id": "mods",        "title": "%mods%",        "icon": "list",     "view": "builtin:mods" },
+      { "id": "plugins",     "title": "%plugins%",     "icon": "layers",   "view": "ui/plugins.json" },
+      { "id": "conflicts",   "title": "%conflicts%",   "icon": "swap",     "view": "builtin:conflicts" },
+      { "id": "data",        "title": "%data%",        "icon": "folder",   "view": "builtin:fileTree" },
+      { "id": "ini",         "title": "%ini%",         "icon": "settings", "view": "builtin:config" },
+      { "id": "diagnostics", "title": "%diag%",        "icon": "pulse",    "view": "ui/diagnostics.json", "badge": "diagnostics.count" }
+    ],
+    "defaultSection": "mods"
+  },
+  "dashboardWidgets": [ { "id": "skyrim.skse", "view": "ui/widget-skse.json", "size": "small" } ],
+  "modContextActions": [ { "id": "skyrim.openInXEdit", "title": "Open in SSEEdit", "when": "mod.hasPlugins" } ],
+  "launchOptions": "dynamic",
+  "settingsPage": "ui/settings.json"
+}
+```
+
+- `builtin:*` views are first-party, host-implemented, high-performance screens (mods list, conflicts, file tree, config editor, downloads) that a plugin *configures* (columns, filters, terminology) but doesn't reimplement.
+- Plugin view documents can mix built-in composites with catalog components.
+- Strings use `%key%` placeholders resolved from the plugin's `locales/`.
+
+### 4.3 View document
+
+```jsonc
+// ui/plugins.json
+{
+  "type": "Section",
+  "children": [
+    { "type": "Toolbar", "children": [
+        { "type": "Button", "text": "%sortWithLoot%", "icon": "sparkle", "action": "loot.sort",
+          "enabled": "{{ capabilities.loot }}" },
+        { "type": "SearchBox", "bind": "state.filter" },
+        { "type": "Stat", "label": "%fullPlugins%",  "value": "{{ state.counts.full }} / 254" },
+        { "type": "Stat", "label": "%lightPlugins%", "value": "{{ state.counts.light }} / 4096" }
+    ]},
+    { "type": "LoadOrderList",
+      "source": "data:loadOrder",            // host requests ui/data {view, source, range, filter}
+      "filter": "{{ state.filter }}",
+      "columns": ["index", "name", "flags", "masters", "mod"],
+      "onReorder": "loadOrder.move",          // → plugin action with {from, to, ids}
+      "locked": "{{ row.implicit }}" }
+  ]
+}
+```
+
+- **Bindings** (`{{ }}`) use a tiny, safe expression language: property paths, comparisons, boolean logic, string formatting, and a fixed set of functions. **No loops, no general computation, no code.** It's evaluated host-side.
+- **Actions** are names. Triggering one sends `ui/action {viewInstance, action, args}` to the plugin, which responds with state patches and/or intents.
+- **State** is a JSON object per view instance, owned by the host and updated by plugins through JSON Patch (`host/ui.update`). The host diffs and re-renders only what changed.
+- Validation: every document is validated against the UI JSON Schema at plugin install and load. Invalid documents render an error panel, not a crash.
+
+### 4.4 Data for large views
+
+Virtualized components request data in windows:
+
+`ui/data {view, source, range:{start, count}, sort, filter}` → `{total, rows:[…], version}`
+
+- Rows are flat records with stable IDs. The host caches and prefetches neighboring windows.
+- Changes are pushed as `host/ui.update` with `{source, version, ops:[insert/remove/update/move]}`, so a reorder of 3,000 plugins doesn't re-send everything.
+- Filtering and sorting run on the plugin side (or host side for `builtin:` views, which query SQLite directly). Target: < 50 ms per window.
+
+### 4.5 Escape hatch (future, not v1)
+
+A **sandboxed web panel** component (WebView2 / WebKitGTK) with no network, no Node, and a postMessage bridge restricted to the same host API, for genuinely unusual visuals. Deferred. It would only be introduced if the catalog proves insufficient, because it hurts accessibility and consistency.
+
+## 5. Game workspace experiences (reference)
+
+| Game | Feel | Sections |
+|---|---|---|
+| R.E.P.O. | Light, card-forward, friendly | Installed (cards with toggle/update), Browse (Thunderstore grid), Updates, Config (generated forms from BepInEx cfg), Multiplayer (compare with friends) |
+| Skyrim SE | Dense, power-user, keyboard-driven | Mods (priority table with separators), Plugins (load order), Conflicts, Data (merged tree), INI, Diagnostics, Tools, Saves |
+| Minecraft | Instance gallery, then instance detail | Instances grid → Overview, Mods, Resource packs, Shaders, Worlds & datapacks, Config, Java & launch, Export |
+
+Each looks different through its section set, composites, density setting (`comfortable` / `compact`), header layout, and accent color. All stay within one visual language.
+
+## 6. Install wizards (FOMOD and others)
+
+Wizards are view documents returned by `game/planInstall` (`wizard` field): steps → groups → options (radio/checkbox semantics, images, descriptions, conditions evaluated **by the plugin** on `game/continueInstall`). The host provides the frame (back/next, progress, summary page, "remember choices").
+
+## 7. Shell pages
+
+| Page | Purpose |
+|---|---|
+| **Home** | Continue where you left off (recent profiles), updates available, active downloads, diagnostics needing attention, plugin dashboard widgets |
+| **My Games** | Library grid of detected and added games with artwork, store badges, and profile count. "Add game" (detect / browse / supported-games catalog). |
+| **Modlists** | Your exported lists, imported lists, version history, and an import flow with a resolution checklist |
+| **Downloads** | Queue, history, pending manual downloads (the user-assisted checklist), archive store browser |
+| **Plugins** | Installed plugins, health, permissions (view/revoke), updates, registry browser |
+| **Community** | Optional online features; shows a clear "not signed in, everything still works locally" state |
+| **Settings** | General, storage locations per volume, deployment defaults, sources and accounts, privacy (hash lookups, remote images), appearance, accessibility, advanced (developer mode) |
+
+## 8. Progress, notifications, and errors
+
+- One global **Jobs** indicator in the top bar opens a flyout with all running jobs, each with a stage, determinate progress where possible, and cancel.
+- Toasts for completion and errors, plus a notification center with history. Critical prompts (crash recovery, permission changes) are modal and never auto-dismiss.
+- Errors show plain language first, then "Details", then a "Copy diagnostic info" action.
+
+## 9. Accessibility
+
+- Every interactive control has an automation name and role (Avalonia automation peers). Declarative components get these automatically from required `label` properties, and the UI schema rejects unlabeled inputs.
+- Full keyboard operation: focus visuals, logical tab order, shortcuts (documented, rebindable), and keyboard reordering in lists (Alt+↑/↓).
+- Contrast meets WCAG 2.2 AA in all themes, checked in CI against the token pairs.
+- Respect OS text scaling, reduced motion, and high-contrast settings.
+- Screen reader testing with Narrator (Windows) and later Orca (Linux).
+
+## 10. Performance budgets
+
+| Interaction | Budget |
+|---|---|
+| Cold start to interactive shell | < 1.5 s (plugins start lazily) |
+| Open a game workspace (plugin cold start included) | < 800 ms to header, < 1.5 s to first data |
+| Scroll a 5,000-row list | 60 fps, no blank rows beyond one frame |
+| Search filter in a large list | < 100 ms for visible update |
+| Profile switch (hardlink, 500 mods) | < 10 s with progress |
+
+## 11. Customizable layouts
+
+Users can resize splits, choose columns, set density, pin sections, and reorder dashboard widgets. Layout state is saved per game workspace in the app DB (`ui_layout_state`).

@@ -1,0 +1,13 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>ModIt.Core</RootNamespace>
+    
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ModIt.Installation\ModIt.Installation.csproj" />
+    <ProjectReference Include="..\ModIt.Storage\ModIt.Storage.csproj" />
+    <ProjectReference Include="..\ModIt.Platform\ModIt.Platform.csproj" />
+
+  </ItemGroup>
+</Project>
+

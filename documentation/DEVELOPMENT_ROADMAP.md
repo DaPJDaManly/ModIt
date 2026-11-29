@@ -1,0 +1,174 @@
+# Development Roadmap
+
+> Status: Proposed. Durations are rough estimates for one primary developer working with AI assistance. Each milestone ends with working, tested software. It doesn't end with "UI mockups wired to nothing".
+
+## Guiding order
+
+**Safety core → shell → plugin platform → one simple game end-to-end → sharing → hard games → public release.**
+
+The riskiest, least-visible parts come first: the transactional installation engine and the plugin sandbox. Everything else depends on them being right.
+
+```
+M0 Setup ─► M1 Core engine ─► M2 Desktop shell ─► M3 Plugin platform ─► M4 R.E.P.O. + Thunderstore
+                                                                             │
+                                          M5 Modlists & sharing ◄────────────┘
+                                                  │
+                         M6 Skyrim SE + Nexus ◄───┤
+                         M7 Minecraft + Modrinth ◄┘
+                                                  │
+                                    M8 Public alpha ─► M9 Online services, CurseForge, Linux
+```
+
+---
+
+## M0 — Environment and decisions (≈ 1–2 days)
+
+- [x] Install Git (2.56.1), and create the repository with `.gitignore`, `.gitattributes`, and `global.json` pinning SDK 10.0.4xx.
+- [~] **Move the project out of OneDrive.** Owner's decision: keep the source in OneDrive, but build output is redirected to `%LOCALAPPDATA%\ModIt-build` (Directory.Build.props). The repo can still move later.
+- [x] License decided: **MPL-2.0** (`LICENSE`, package metadata).
+- [ ] Decide the modlist file extension (`.mwlist` or an alternative). Not needed until M5.
+- [ ] CI: not set up. The repository has no remote yet. Needs a decision on hosting (e.g., GitHub).
+
+**Exit:** a clean, empty solution builds in CI from the new location.
+
+## M1 — Core foundation and installation engine (≈ 3–4 weeks) ← *proposed first implementation milestone*
+
+See the detailed proposal at the end of this document.
+
+**Exit:** a headless `modit` CLI can register a folder-based test game, import archives, create profiles, deploy, switch profiles, purge back to a byte-identical baseline, and recover from a kill at any point. All of this is covered by automated tests.
+
+## M2 — Desktop shell and design system (≈ 3 weeks)
+
+- Avalonia 12 app with the shell (navigation rail, top bar, jobs flyout, notifications), dark, light, and high-contrast themes, and tokens.
+- Built-in pages wired to real M1 services: My Games (manual game add), Profiles, Mods list (`builtin:mods`), Downloads (local imports), Settings (storage locations), crash-recovery dialog.
+- Default game workspace (GAME_INTEGRATION_SPEC.md §6), driven through a temporary *in-process* game adapter interface that M3 replaces with the RPC bridge.
+- Accessibility baseline: automation names, keyboard navigation, contrast tests.
+
+**Exit:** a non-technical tester can add a folder game, install a zip, switch profiles, and undo everything, using only the UI.
+
+## M3 — Plugin platform (≈ 4–5 weeks)
+
+- `ModIt.Plugins.Protocol` + JSON Schemas; `ModIt.Plugins.Host` (discovery, manifest validation, compatibility, process supervision, StreamJsonRpc over stdio).
+- **Spike first (week 1):** a .NET plugin running in an AppContainer with no capabilities plus a Job Object. Confirm the runtime starts, stdio works, and file and network access are actually denied. If this fails, choose the fallback (restricted token + low integrity), and document it.
+- Brokers: fs (handles), net (allowlist + rate limit), secrets, kv, ui.notify/prompt, intents.
+- Permission UI: install prompt, Plugins page, revoke, audit log.
+- `ModIt.Plugins.Sdk` + fake-host test kit + `dotnet new` templates.
+- Declarative UI renderer v1: core layout, content, and input components, `DataTable`, `Form`, bindings, actions, JSON Patch state.
+- Port the M2 folder-game adapter to a first-party plugin, `modit.game.generic` (generic "copy these folders into the game dir" support). Add `modit.source.local`.
+- Archive extraction moved into the sandboxed worker.
+
+**Exit:** all game- and source-specific behavior lives in sandboxed plugins. Misbehaving test plugins can't crash the app or escape their permissions. Plugin API frozen as **v1.0-preview**.
+
+## M4 — First real game: R.E.P.O. + Thunderstore (≈ 3–4 weeks)
+
+- `modit.source.thunderstore`: package index (cached, incremental), search, details, dependency strings, direct download with verification.
+- `modit.game.repo`: detection, BepInExPack management, launch-redirect via Doorstop, install mapping, dependency auto-install, BepInEx cfg config forms, diagnostics.
+- R.E.P.O. workspace: Installed, Browse, Updates, Config, Multiplayer (compare against a modlist).
+- Import r2modman / Thunderstore Mod Manager profiles (read-only, copy-in) from the locally installed managers.
+- Real-install validation on the dev machine's R.E.P.O.
+
+**Exit:** a user can go from nothing to a modded R.E.P.O. session with a few clicks, switch profiles instantly, and remove everything cleanly.
+
+## M5 — Modlists and sharing (≈ 2–3 weeks)
+
+- `.mwlist` 0.1 reader/writer, schema, exporter (config patching + secret stripping + preview), importer (resolution summary, manual checklist, flexible/exact), diff, revision history.
+- Bundling with license enforcement.
+- `modit://import?url=` deep links (with confirmation).
+- Multiplayer compare (R.E.P.O.) via `.mwlist`.
+
+**Exit:** two machines can reproduce the same R.E.P.O. profile from a shared file, with hash-verified results.
+
+## M6 — Skyrim Special Edition + Nexus Mods (≈ 6–8 weeks)
+
+- `modit.game.skyrimse`: detection (Steam/GOG, AE content), hardlink deployment, plugin header parsing, load order (masters, ESL, limits), `plugins.txt` generation, INI overlays (with the OneDrive-redirected Documents case tested), SKSE/Address Library diagnostics, FOMOD XML wizard, BSA/BA2 indexing, conflict views, Data tree, tools launching, MO2/Vortex import.
+- Built-in high-performance `LoadOrderList`, `ConflictMatrix`, `FileTree`. Performance budgets verified with a synthetic 2,000-mod / 3,500-plugin profile.
+- Optional LOOT helper (GPL, out of process) after a license review of libloot and the masterlist data.
+- `modit.source.nexus`: personal-key development mode, metadata, update checks, rate-limit compliance, `nxm://` hand-off flow, browser-assisted downloads, MD5 identify. **Start the Nexus app-registration conversation at the beginning of this milestone.**
+
+**Exit:** a 300+ mod real Skyrim setup can be imported from MO2 or Vortex, managed, and purged safely. Load order validation and conflict views are correct against fixtures.
+
+## M7 — Minecraft + Modrinth (≈ 5–6 weeks)
+
+- `modit.source.modrinth` (User-Agent, rate limits, hash lookup).
+- `modit.game.minecraft`: instances, version manifest, Fabric/Quilt/NeoForge/Forge loader installation (sandboxed installers), Java runtime management, mod metadata parsing, resource/shader/data packs, side awareness, server pack export, `.mrpack` and CurseForge-zip import/export, launch through the official launcher profile.
+- Submit the Minecraft Services API access application (for a possible native launch later).
+
+**Exit:** create a Fabric instance with 50 Modrinth mods, export it as `.mrpack` and `.mwlist`, and launch it through the official launcher.
+
+## M8 — Public alpha hardening (≈ 4 weeks)
+
+- Code signing, Velopack (or an equivalent) signed updater, installer.
+- Plugin registry v0 (a static, signed index is enough) + plugin updates + revocation list.
+- Nexus app registration completed, or the Nexus plugin excluded from public builds.
+- Fuzzing pass, threat-model review, diagnostics bundle, crash reporting (opt-in).
+- User documentation, SDK documentation site, sample third-party plugin.
+
+**Exit:** signed public alpha with R.E.P.O., Skyrim SE, and Minecraft support.
+
+## M9+ — Later
+
+- Online services (optional accounts, modlist links, community lists, plugin publishing). These are designed as separate, replaceable services, and the app stays fully functional without them.
+- CurseForge source (after API terms review).
+- More games (Fallout 4, Starfield, Lethal Company, Valheim, Cyberpunk 2077, KCD2, Baldur's Gate 3, Stardew Valley…), mostly via the generic and Thunderstore plugins.
+- Linux/SteamOS (Proton prefix awareness, bubblewrap sandbox, libsecret).
+- Optional VFS deployment strategy research.
+- Sandboxed web-panel UI escape hatch, if the component catalog proves insufficient.
+
+---
+
+## M1 status (2026-11-28): implemented
+
+| Exit criterion | Result |
+|---|---|
+| 1. Tests green; engine line coverage ≥ 85% | 69 passed, 1 opt-in skipped. `ModIt.Installation` line coverage **85.8%** (branch 82.5%), Core 86.3%, Storage 90.3%. CI isn't set up yet (no remote). |
+| 2. 1,000 random sequences end in a byte-identical purge | **Passed** (`MODIT_PROPERTY_RUNS=1000`, 233 s). The default CI run uses 60. |
+| 3. Crash at every op → rollback = before, resume = after | **Passed** for both strategies at every `op-started`/`op-performed`/commit checkpoint, plus 3 real process-kill tests via the CLI. Scenario size is ~14 ops rather than 200. The checkpoints cover every op kind and chain. |
+| 4. Malicious archives write nothing outside the root | **Passed**: zip-slip, absolute paths, drive letters, ADS, reserved names, symlinks (tar), duplicates, bombs, limits. No 7z/rar fixtures yet. |
+| 5. 500 mods / 200k files deploy < 60 s; 10% switch < 10 s | **Passed** on the dev machine: full deploy **48.4 s**, switch **3.0 s**, purge 19.3 s (`MODIT_PERF=1`). |
+| 6. No real game or repository referenced in `src/` | **Passed** (architecture test). |
+
+Bugs found and fixed through testing: unsafe redo after group commit (the successor rule), undo deleting byte-identical originals, quarantine overwriting a preserved file, and the SharpCompress reader limitation. See TECHNICAL_DESIGN.md §6.3.1.
+
+Known gaps carried forward: per-volume stores, snapshots ("restore to yesterday"), config overlays, multi-installation selection in the CLI, CLI coverage (36%), CI.
+
+## Proposed first implementation milestone (M1) in detail
+
+### Goal
+Build and prove the **safety-critical core** without any UI or plugin complexity. These are the parts every later feature trusts.
+
+### Scope
+
+| Area | Deliverable |
+|---|---|
+| Solution | `ModIt.sln` with `ModIt.Core`, `ModIt.Storage`, `ModIt.Installation`, `ModIt.Archives`, `ModIt.Platform`, `ModIt.Platform.Windows`, `ModIt.Cli`, plus test projects; `Directory.Build.props` (nullable, warnings as errors, analyzers), Central Package Management, architecture tests |
+| Storage | SQLite with migrations: `0001_initial` covering stores, games, installations, archives, mods, mod versions, stagings, staging_files, profiles, profile_mods, deployments, deployed_files, baseline_files, snapshots; separate `journal.db` |
+| Platform | Known folders (via the Windows API), volume info, hardlink/copy primitives, file IDs, read-only ACL on staging |
+| Content store | Import an archive → SHA-256 → content-addressed storage with dedup |
+| Extraction | SharpCompress-based extraction **with full path validation and limits** (in-process for M1; moved to the sandboxed worker in M3, behind the same interface) |
+| Install | A trivial *test game definition* (JSON: roots and a mapping rule) in the test and CLI layer only. It stands in for game plugins and is **not** a shipped feature. Staging keyed by (archive, planHash). |
+| Deployment | Desired-state computation by priority, diff against the manifest and disk, journaled execution, hardlink and copy strategies, baseline capture of displaced originals, drift detection, profile switch, purge, snapshots |
+| Recovery | Startup recovery scanner, rollback and resume |
+| Jobs | A minimal job runner with progress and cancellation, plus a per-installation lock |
+| CLI | `modit game add-test`, `modit archive import`, `modit profile create/list/enable/priority`, `modit deploy`, `modit purge`, `modit verify`, `modit recover` |
+| Tests | Unit tests; property-based deploy/purge round trips (FsCheck); **crash-injection tests** that kill a child process at each journal step and then recover; path-validation tests with malicious archives (zip-slip, ADS, reserved names, bombs); migration tests |
+| Docs | `DEPENDENCIES.md` (each package evaluated), updates to TECHNICAL_DESIGN.md with anything learned |
+
+### Explicitly out of scope for M1
+UI, plugins/IPC, network downloads, real games, modlists, load order, config overlays. These are deferred, not forgotten.
+
+### Exit criteria
+1. `dotnet test` is green in CI, and installation-engine line coverage is ≥ 85%.
+2. Property test: 1,000 random sequences of (enable/disable/reorder/deploy/switch) followed by purge restore the fake game folder to **byte-identical** baseline, including pre-existing "original" files that mods overwrote.
+3. Crash-injection: for every operation index in a 200-op deployment, killing the process and running `recover` (rollback) yields the pre-deployment state, and `recover --resume` yields the post-deployment state.
+4. Malicious-archive suite: 0 files written outside the extraction root.
+5. Deploying 500 synthetic mods / 200k files with hardlinks completes in under 60 s on the dev machine, and an incremental profile switch (10% different) completes in under 10 s.
+6. No code references a specific real game or repository.
+
+### Risks
+- Hardlink semantics, such as editing-through-link and antivirus locking files, show up in M1 tests, which is intentional.
+- SQLite write throughput for `staging_files` bulk inserts (mitigation: batched prepared statements in one transaction).
+
+### Before starting M1, the project owner needs to:
+1. Install Git, and move the folder out of OneDrive (or approve that we do the move).
+2. Choose the license (recommendation: MPL-2.0 or Apache-2.0).
+3. Confirm the solution structure in TECHNICAL_DESIGN.md §3.

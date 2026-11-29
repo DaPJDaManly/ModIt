@@ -1,0 +1,70 @@
+# ModIt
+
+A universal, extensible, user-controlled mod manager for PC games. Licensed under the [Mozilla Public License 2.0](LICENSE).
+
+**Status: Milestone 1 (core engine) is implemented.** There's no UI and no game or repository support yet. What exists is the safety-critical foundation: content store, safe archive extraction, transactional deployment with crash recovery, profiles, and a developer CLI. See [documentation/DEVELOPMENT_ROADMAP.md](documentation/DEVELOPMENT_ROADMAP.md) for what's next.
+
+## Build and test
+
+Requirements: .NET SDK 10.0.4xx (pinned in `global.json`) on Windows. The Linux platform layer isn't written yet.
+
+```powershell
+dotnet build ModIt.slnx
+dotnet test --solution ModIt.slnx
+```
+
+Build output goes to `%LOCALAPPDATA%\ModIt-build\artifacts` instead of the source tree, so cloud-synced folders don't churn. Set `MODIT_IN_TREE_BUILD=true` to build into `./artifacts` instead.
+
+Opt-in heavy tests:
+
+| Variable | Effect |
+|---|---|
+| `MODIT_PROPERTY_RUNS=1000` | Number of random deploy/switch/purge sequences (default 60) |
+| `MODIT_PROPERTY_SEED=<n>` | Replay a specific random sequence |
+| `MODIT_PERF=1` | 500 mods / 200,000 files performance test (several minutes) |
+
+## Try the CLI
+
+The M1 CLI works on a **developer test game**: any folder you point it at, with every archive file mapped 1:1 into that folder. It isn't real game support. Game plugins arrive in Milestone 3.
+
+```powershell
+$modit = "$env:LOCALAPPDATA\ModIt-build\artifacts\bin\ModIt.Cli\debug\modit.exe"
+& $modit --home C:\temp\modit-home game add-test demo --path C:\temp\demo-game
+& $modit --home C:\temp\modit-home install demo C:\temp\SomeMod.zip --name SomeMod
+& $modit --home C:\temp\modit-home profile create demo main
+& $modit --home C:\temp\modit-home profile add demo main SomeMod
+& $modit --home C:\temp\modit-home plan demo main
+& $modit --home C:\temp\modit-home deploy demo main
+& $modit --home C:\temp\modit-home purge demo
+```
+
+Run `modit help` for all commands. Don't point the test game at a real game installation yet: M1 has no game-specific knowledge, such as plugin load orders or which folder files belong in.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `src/ModIt.Platform`, `src/ModIt.Platform.Windows` | OS abstraction (hard links, volumes, known folders) |
+| `src/ModIt.Storage` | SQLite library and journal databases, migrations, repositories |
+| `src/ModIt.Archives` | Safe archive extraction (path validation, bomb limits) |
+| `src/ModIt.Installation` | Content store, install plans, deployment planner, journaled executor, recovery |
+| `src/ModIt.Core` | Application services façade (games, mods, profiles, deploy, verify, recover) |
+| `src/ModIt.Cli` | `modit` command line |
+| `tests/` | Unit, integration, crash-injection, randomized, process-kill, architecture and performance tests |
+| `documentation/` | Architecture and specifications (start with [PROJECT_OVERVIEW](documentation/PROJECT_OVERVIEW.md)) |
+
+## Documentation
+
+| Document | |
+|---|---|
+| [PROJECT_OVERVIEW](documentation/PROJECT_OVERVIEW.md) | Vision, investigation findings, key decisions |
+| [TECHNICAL_DESIGN](documentation/TECHNICAL_DESIGN.md) | Stack, structure, installation engine |
+| [PLUGIN_SDK](documentation/PLUGIN_SDK.md) | Plugin model and protocol |
+| [GAME_INTEGRATION_SPEC](documentation/GAME_INTEGRATION_SPEC.md) | Game plugin contract; R.E.P.O., Skyrim SE, Minecraft designs |
+| [MOD_SOURCE_INTEGRATION_SPEC](documentation/MOD_SOURCE_INTEGRATION_SPEC.md) | Source plugins, capabilities, per-repository rules |
+| [UI_ARCHITECTURE](documentation/UI_ARCHITECTURE.md) | Shell, design system, declarative plugin UI |
+| [MODLIST_FORMAT](documentation/MODLIST_FORMAT.md) | `.mwlist` specification |
+| [DATABASE_SCHEMA](documentation/DATABASE_SCHEMA.md) | SQLite schema |
+| [SECURITY_MODEL](documentation/SECURITY_MODEL.md) | Threat model and sandbox |
+| [DEVELOPMENT_ROADMAP](documentation/DEVELOPMENT_ROADMAP.md) | Milestones and status |
+| [DEPENDENCIES](documentation/DEPENDENCIES.md) | Third-party package register |

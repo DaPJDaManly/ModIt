@@ -1,0 +1,19 @@
+# Build output (normally redirected to %LOCALAPPDATA%\ModIt-build, see Directory.Build.props)
+artifacts/
+bin/
+obj/
+TestResults/
+
+# IDE
+.vs/
+.idea/
+*.user
+*.suo
+
+# Local data
+*.db
+*.db-wal
+*.db-shm
+
+# Claude Code local settings
+.claude/settings.local.json

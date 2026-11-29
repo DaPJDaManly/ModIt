@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ModIt.Archives/ModIt.Archives.csproj" />
+    <Project Path="src/ModIt.Cli/ModIt.Cli.csproj" />
+    <Project Path="src/ModIt.Core/ModIt.Core.csproj" />
+    <Project Path="src/ModIt.Installation/ModIt.Installation.csproj" />
+    <Project Path="src/ModIt.Platform.Windows/ModIt.Platform.Windows.csproj" />
+    <Project Path="src/ModIt.Platform/ModIt.Platform.csproj" />
+    <Project Path="src/ModIt.Storage/ModIt.Storage.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ModIt.Architecture.Tests/ModIt.Architecture.Tests.csproj" />
+    <Project Path="tests/ModIt.Archives.Tests/ModIt.Archives.Tests.csproj" />
+    <Project Path="tests/ModIt.Installation.Tests/ModIt.Installation.Tests.csproj" />
+    <Project Path="tests/ModIt.Storage.Tests/ModIt.Storage.Tests.csproj" />
+  </Folder>
+</Solution>

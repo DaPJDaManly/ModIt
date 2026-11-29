@@ -1,0 +1,272 @@
+# ModIt Plugin SDK
+
+> Status: Design (Plugin API **v1, draft**). Nothing in this document is implemented yet. Method names and shapes may change until API v1.0 is frozen at the end of Milestone 3.
+
+## 1. Plugin model
+
+A ModIt plugin is an **independently installable package** that runs as a **separate, sandboxed process** and talks to ModIt over **JSON-RPC 2.0 on stdin/stdout**.
+
+There are two plugin kinds, and a package declares exactly one:
+
+| Kind | Purpose | Contract |
+|---|---|---|
+| `game` | Teaches ModIt how to detect, install, configure, deploy, and launch a game, and contributes that game's UI | GAME_INTEGRATION_SPEC.md |
+| `source` | Teaches ModIt how to search, describe, authenticate with, and acquire files from a mod repository | MOD_SOURCE_INTEGRATION_SPEC.md |
+
+A third kind, `tool` (integrations such as LOOT, xEdit, and BodySlide launchers), is reserved for later. Until then, game plugins expose tools themselves.
+
+**Why game and source plugins are separate:** a Nexus mod for Skyrim is acquired by `source.nexus` and installed by `game.skyrimse`. Neither knows about the other. The core passes an *archive* (plus source metadata) between them.
+
+## 2. Package layout
+
+```
+modit.game.skyrimse-1.2.0.mitplugin      (zip)
+├─ plugin.json                (manifest, required)
+├─ plugin.json.sig            (detached signature, required for distribution)
+├─ bin/                       (entry executable and its files)
+├─ ui/                        (declarative UI documents, JSON)
+├─ assets/                    (icons, artwork: PNG/SVG, no executable content)
+├─ schemas/                   (config schemas)
+├─ locales/en.json            (localized strings)
+├─ LICENSE
+└─ THIRD_PARTY_NOTICES
+```
+
+## 3. Manifest (`plugin.json`)
+
+```jsonc
+{
+  "$schema": "https://schemas.modit.app/plugin/v1.json",
+  "id": "modit.game.skyrimse",            // reverse-DNS-ish, globally unique, immutable
+  "kind": "game",
+  "name": "The Elder Scrolls V: Skyrim Special Edition",
+  "version": "1.2.0",                       // SemVer of the plugin itself
+  "publisher": { "id": "modit", "name": "ModIt Team", "url": "https://modit.app" },
+  "license": "GPL-3.0-or-later",
+  "description": "Load order, ESP/ESM/ESL management, SKSE, conflicts, LOOT.",
+
+  "api": { "version": "^1.0" },             // host API range this plugin targets
+  "host": { "minVersion": "0.4.0" },       // optional minimum ModIt version
+
+  "entry": {
+    "runtime": "dotnet",                    // "dotnet" | "native"
+    "path": "bin/ModIt.Game.SkyrimSE.dll"   // native: "bin/plugin.exe" (+ per-platform map)
+  },
+  "platforms": ["windows-x64", "linux-x64"],
+
+  "dependencies": [
+    { "id": "modit.tool.loot", "version": "^0.3", "optional": true }
+  ],
+
+  "permissions": [
+    { "name": "fs.game.read" },
+    { "name": "fs.game.deploy" },                                    // via the core's deploy engine only
+    { "name": "fs.known.read",  "scope": ["Documents/My Games/Skyrim Special Edition", "LocalAppData/Skyrim Special Edition"] },
+    { "name": "config.manage" },
+    { "name": "process.launch.game" },
+    { "name": "process.launch.tool", "scope": ["loot.exe", "SSEEdit.exe"] },
+    { "name": "net.http", "scope": ["raw.githubusercontent.com"], "reason": "Download LOOT masterlist" }
+  ],
+
+  "contributes": {
+    "games": [{
+      "id": "skyrimse",
+      "displayName": "Skyrim Special Edition",
+      "stores": [
+        { "store": "steam", "appId": "489830" },
+        { "store": "gog",   "productId": "1711230643" }
+      ],
+      "artwork": { "cover": "assets/cover.png", "hero": "assets/hero.jpg", "icon": "assets/icon.png" }
+    }],
+    "ui": "ui/index.json",                  // workspace, sections, panels (UI_ARCHITECTURE.md)
+    "configSchemas": "schemas/",
+    "installerFormats": ["fomod", "bain"],
+    "settings": "schemas/plugin-settings.json"
+  }
+}
+```
+
+Manifest rules:
+- `id` must match `^[a-z0-9]+(\.[a-z0-9-]+){1,4}$`. The `modit.` prefix is reserved for first-party plugins.
+- Every permission must be declared statically. Undeclared permissions are always denied. The `reason` text is shown to the user at install time.
+- Store IDs are informational and help detection. The GOG product ID above is illustrative and must be verified when the plugin is built.
+
+## 4. Lifecycle
+
+```
+Installed → (user enables, approves permissions) → Enabled
+Enabled  → host spawns process on first need → Starting → handshake → Ready
+Ready    → idle for N minutes with no open UI → Stopping → Stopped (restartable)
+Ready    → crash / handshake timeout / protocol violation → Faulted → restart w/ backoff (max 3) → Disabled-with-error
+```
+
+### 4.1 Handshake
+
+The host starts the process with a minimal environment and then sends:
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+  "hostVersion":"0.4.0","apiVersion":"1.0.3",
+  "pluginId":"modit.game.skyrimse",
+  "grantedPermissions":["fs.game.read","fs.game.deploy","config.manage","process.launch.game"],
+  "locale":"en-US","platform":"windows-x64",
+  "dataDir":"plugindata://self/"
+}}
+```
+
+The plugin replies with its capabilities. The host rejects the plugin if they exceed what the manifest declares:
+
+```json
+{"jsonrpc":"2.0","id":1,"result":{
+  "apiVersion":"1.0.0",
+  "capabilities":{
+    "game.detect":true,"game.installPlan":true,"game.deployRules":true,
+    "game.loadOrder":true,"game.diagnostics":true,"game.launch":true,
+    "ui.views":["skyrim.plugins","skyrim.conflicts","skyrim.diagnostics"]
+  }
+}}
+```
+
+Then the host sends `initialized`. The deadline for the full handshake is 10 seconds (configurable for debugging).
+
+### 4.2 Shutdown
+
+The host sends `shutdown` and waits up to 5 s for the response, then sends `exit`. After 2 more seconds the process is terminated through its Job Object.
+
+## 5. Protocol conventions
+
+- **Framing:** LSP-style `Content-Length: N\r\n\r\n<utf-8 JSON>`.
+- **Direction:** both sides can send requests. *Host → plugin* methods are the plugin's contract (`game/*`, `source/*`, `ui/*`). *Plugin → host* methods are the **Host API** (`host/*`).
+- **Cancellation:** `$/cancelRequest {id}`. Every long call must honor it.
+- **Progress:** `$/progress {token, value:{stage, current, total, message}}`. The token comes from the request's `progressToken`.
+- **Errors:** JSON-RPC error objects with ModIt codes in `data.code` (e.g., `MIT-PLUGIN-PERMISSION-DENIED`, `MIT-SOURCE-AUTH-REQUIRED`, `MIT-NOT-SUPPORTED`).
+- **Limits:** messages larger than 16 MiB are rejected. Bulk data such as file indexes are streamed in pages (`cursor`/`next`). File *contents* never cross the wire except small text documents. Plugins operate on **handles** (`archive://`, `staging://`, `game://<installationId>/…`, `plugindata://self/…`) that the host resolves and permission-checks.
+- **Timeouts:** default 30 s per request unless the request is progress-reporting. Ping/health requests: 5 s.
+- **Unknown methods:** `MethodNotFound`. A host must tolerate plugins that don't implement optional capabilities.
+
+## 6. Host API (plugin → host), v1
+
+All host methods are checked against granted permissions. A denial returns `MIT-PLUGIN-PERMISSION-DENIED` and is logged in the plugin's audit log.
+
+### 6.1 Files (brokered)
+
+| Method | Permission | Notes |
+|---|---|---|
+| `host/fs.list {handle, glob?, cursor?}` | depends on handle's root | Paged listing |
+| `host/fs.stat {handle}` | same | size, mtime, hashes (computed on request) |
+| `host/fs.readText {handle, maxBytes}` | same | ≤ 4 MiB, UTF-8/UTF-16 detection |
+| `host/fs.readBytes {handle, offset, length}` | same | ≤ 1 MiB per call, for header parsing (e.g., ESP flags) |
+| `host/fs.writeText {handle, content}` | `plugindata` only, or a generated file through the deploy engine | Direct writes into game folders are not allowed. Use `game.deployRules` / generated files. |
+| `host/fs.hash {handle, algo}` | read on root | sha256, sha1, md5, xxh128 |
+
+Roots and handles:
+- `game://<installationId>/…`: the detected installation (requires `fs.game.read`).
+- `known://<Folder>/…`: OS known folders, limited to the manifest scope (requires `fs.known.read`).
+- `archive://<sha256>/…`: read-only view into an extracted archive the host gave the plugin.
+- `staging://<stagingId>/…`: read-only staged mod.
+- `profile://<profileId>/…`: the profile's data folder (requires `profile.data`).
+- `plugindata://self/…`: the plugin's private read/write area.
+
+### 6.2 Network (brokered)
+
+`host/net.fetch {method, url, headers, body?, responseType:"json"|"text"|"bytes"|"download", downloadHandle?}`
+- Requires `net.http` with the URL's host in the manifest's scope (exact host or `*.domain`). HTTPS only.
+- The host applies the plugin's declared rate limits, honors `Retry-After`, and adds a ModIt-identifying User-Agent unless the plugin supplies a compliant one.
+- `responseType:"download"` streams to a host-managed file and returns an `archive://` candidate handle. That's how source plugins download.
+
+### 6.3 Secrets
+
+`host/secrets.get|set|delete {key}`. These are stored in the OS credential store and namespaced per plugin. Plugins can never read another plugin's secrets.
+
+### 6.4 Storage
+
+`host/kv.get|set|delete|list {key}`. A small, per-plugin, JSON-valued store (SQLite-backed, capped at 64 MiB). Use it for caches and plugin settings.
+
+### 6.5 UI and interaction
+
+| Method | Purpose |
+|---|---|
+| `host/ui.notify {level, title, message, actions?}` | Toast notification |
+| `host/ui.update {viewInstance, patch}` | Push state changes to an open view (JSON Patch on the view's state) |
+| `host/ui.prompt {kind:"confirm"\|"choice"\|"form", schema}` | Modal dialog rendered by the host |
+| `host/ui.openExternal {url}` | Opens a URL in the user's browser. Allowed only for hosts in the `net.http` or `openExternal` scope, and the user sees the URL. |
+
+### 6.6 Library and profiles (read; writes through intents)
+
+`host/library.getProfile`, `host/library.listMods`, `host/library.getModVersion`, `host/library.getFileIndex`. All are read-only. To *change* state, a plugin submits an **intent**: `host/intent.submit {type:"setLoadOrder"|"installMod"|"enableMod"|"queueDownload"|…}`. The core validates intents, journals them, and may require user confirmation.
+
+### 6.7 Processes
+
+`host/process.launch {target:"game"|"tool", ...}` with permission `process.launch.game` or `process.launch.tool`, scoped to listed executables inside the game installation or a registered tool location. Plugins can't launch arbitrary binaries or shell commands.
+
+### 6.8 Logging
+
+Plugins log by writing to stderr, or by calling `host/log {level, message, data}`. Logs go to `logs/plugins/<id>.log` and to the in-app plugin console.
+
+## 7. Versioning and compatibility
+
+- **API version** (`MAJOR.MINOR.PATCH`):
+  - MAJOR: breaking change. The host supports the current major and the previous major for at least 12 months through an adapter layer.
+  - MINOR: additive (new optional methods and fields). Plugins must ignore unknown fields.
+  - PATCH: clarifications and bug fixes.
+- The host refuses to start a plugin whose `api.version` range doesn't include a supported version, and it shows "Incompatible: requires API ^2.0".
+- Plugin **dependencies** are resolved at install time with SemVer ranges. Optional dependencies only light up features.
+- Plugin **updates** are fetched from a plugin registry (or a manual `.mitplugin` file). They're verified (signature, manifest), staged, and swapped at the next idle stop. Users see a diff of permission changes and must re-approve any new permissions. Updates can be pinned or rolled back (the previous version is kept).
+
+## 8. Writing a plugin in C#
+
+```csharp
+// Program.cs
+using ModIt.Plugins.Sdk;
+
+await PluginHost.RunAsync<RepoGamePlugin>(args);   // sets up stdio JSON-RPC, handshake, logging
+
+public sealed class RepoGamePlugin : GamePlugin
+{
+    public override async Task<DetectResult> DetectAsync(DetectRequest req, CancellationToken ct)
+    {
+        // Ask the host for store-detected candidates first (cheap, no extra permissions)
+        var candidates = await Host.Games.GetStoreCandidatesAsync(ct);
+        return DetectResult.From(candidates.Where(c => c.Steam?.AppId == "3241660")
+                                           .Select(c => new Installation(c.Root, version: null)));
+    }
+
+    public override async Task<InstallPlan> PlanInstallAsync(InstallRequest req, CancellationToken ct)
+    {
+        var manifest = await Host.Fs.ReadJsonAsync<ThunderstoreManifest>(req.Archive / "manifest.json", ct);
+        return InstallPlan.MapTree(req.Archive, target: $"BepInEx/plugins/{req.PackageFullName}")
+                          .WithDependencies(manifest.Dependencies.Select(Dependency.ThunderstoreString));
+    }
+}
+```
+
+The SDK provides:
+- `GamePlugin` / `SourcePlugin` base classes with default `NotSupported` implementations.
+- Typed host proxies (`Host.Fs`, `Host.Net`, `Host.Secrets`, `Host.Ui`, `Host.Library`).
+- `ModIt.Plugins.Sdk.Testing`: an in-memory fake host with permission enforcement and a fake file system, so a plugin can be unit-tested without ModIt.
+- A `dotnet new modit-game` / `modit-source` template, and `modit plugin pack` / `modit plugin run --debug` CLI commands. `--debug` relaxes the sandbox for the debugger attach only, and the UI shows that clearly.
+
+Other languages: any language that can speak JSON-RPC on stdio can implement the protocol. The JSON Schemas in `schemas/protocol/` are normative.
+
+## 9. Distribution and trust
+
+| Tier | Source | Signing | Default behavior |
+|---|---|---|---|
+| First-party | Bundled or official registry | ModIt key | Enabled; permissions pre-shown at first run |
+| Verified | Official registry, verified publisher | Publisher key countersigned by registry | Installable with a permission prompt |
+| Community | Registry, unverified | Publisher key | Warning plus permission prompt |
+| Local / sideloaded | `.mitplugin` file | Optional | "Developer mode" toggle required, with a prominent warning |
+
+See SECURITY_MODEL.md for signature formats and revocation.
+
+## 10. Error reporting
+
+- Plugins throw `PluginException(code, message, userMessage?, details?)`. The SDK maps it to a JSON-RPC error.
+- The host aggregates per-plugin health: crash count, average response time, permission denials. These appear on the Plugins page.
+- Crash dumps from plugin processes are written only if the user enables it, and they're never uploaded automatically.
+
+## 11. Open questions (to resolve before API v1.0 freeze)
+
+1. Should first-party plugins get an expedited "trusted in-process" mode for performance? **Current answer: no.** Measure first. Bulk paths (file indexes, staging) are already host-side.
+2. Whether to support a `tool` plugin kind in v1, or keep tools inside game plugins.
+3. How to describe very large reorderable lists (Skyrim load order with 3,000+ plugins) without full re-sends. Proposal: host-owned list state with `ui.update` JSON Patches (UI_ARCHITECTURE.md §5).
