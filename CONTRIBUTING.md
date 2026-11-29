@@ -51,8 +51,19 @@ Two rules the tests enforce:
 
 ## Day to day
 
-- Work on a **branch** and open a **pull request** into `main`, even for small changes, so you both see what changed.
-- Keep `dotnet test --solution ModIt.slnx` green. Add a test with each feature or fix.
+Everyone works straight on `main`, using the same routine for every change:
+
+1. **Get the latest** before touching anything: `git pull --rebase origin main`.
+2. **Make the change.** Add a test with each feature or fix.
+3. **Run the tests**: `dotnet test --solution ModIt.slnx`. Don't push if anything fails.
+4. **Commit and push**: `git push origin main`. The other person gets it the next time they pull.
+
+If the pull reports a conflict (you both changed the same lines), stop and sort it out together rather than
+overwriting the other person's work. Using Claude Code? `CLAUDE.md` tells it to follow this routine automatically.
+
+Other rules:
+
+- Keep `dotnet test --solution ModIt.slnx` green.
 - For UI changes, run the rendering tests with `MODIT_SCREENSHOTS` set and look at the pages you changed.
 - **Never commit secrets.** No tokens, keys or passwords. Users' tokens live only in Windows Credential Manager.
 - Don't commit other people's copyrighted art or files (for example game logos or mod files). ModIt reads official
