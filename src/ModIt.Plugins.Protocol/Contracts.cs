@@ -241,7 +241,11 @@ public sealed record SourceResolveParams(string GameKey, string PackageId, strin
 }
 
 /// <summary>Version is the pinned/minimum version, or "" when any compatible version will do.</summary>
-public sealed record DependencyDto(string PackageId, string Version);
+public sealed record DependencyDto(string PackageId, string Version)
+{
+    /// <summary>The source plugin that hosts the dependency, when it isn't the same source (e.g. a group mod needing a library hosted elsewhere).</summary>
+    public string? Source { get; init; }
+}
 
 public sealed record SourceReleaseDto(string PackageId, string Version, IReadOnlyList<DependencyDto> Dependencies, long? FileSize);
 

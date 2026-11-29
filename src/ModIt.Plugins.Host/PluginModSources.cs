@@ -53,7 +53,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
     public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
     {
         var r = Call<SourceReleaseDto>(sourcePluginId, Methods.SourceResolve, new SourceResolveParams(gameKey, packageId, version) { Context = context }, SearchTimeout, cancellationToken);
-        return new PackageRelease(r.PackageId, r.Version, r.Dependencies.Select(d => new PackageDependency(d.PackageId, d.Version)).ToList(), r.FileSize);
+        return new PackageRelease(r.PackageId, r.Version, r.Dependencies.Select(d => new PackageDependency(d.PackageId, d.Version) { Source = d.Source }).ToList(), r.FileSize);
     }
 
     public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)

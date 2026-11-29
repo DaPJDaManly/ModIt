@@ -69,8 +69,13 @@ public sealed class PluginUiTests : IDisposable
     [Fact]
     public async Task TurningPluginOff_RemovesItsGameTypes_AndGamesFallBackToSavedRules()
     {
-        // Precondition first: the plugin's game type is there (its first start can be slow on a busy PC).
-        await WaitUntil(() => _env.Core.Integrations.GameTypes.Count == 1);
+        // Precondition first: the plugin's game type is there. Its first start can time out on a busy PC, so ask again.
+        for (var attempt = 0; attempt < 3 && _env.Core.Integrations.GameTypes.Count == 0; attempt++)
+        {
+            await _env.Services.RefreshGameTypesAsync();
+        }
+
+        Assert.Single(_env.Core.Integrations.GameTypes);
         var page = new PluginsViewModel(_env.Services);
         await page.LoadAsync();
         page.Plugins[0].Enabled = false; // applied asynchronously

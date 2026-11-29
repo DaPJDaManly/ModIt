@@ -58,7 +58,8 @@ public sealed partial class GitHubModsSource : SourcePlugin
     public override async Task<SourceReleaseDto> ResolveAsync(SourceResolveParams request, CancellationToken cancellationToken)
     {
         var r = await FindAsync(request.GameKey, request.PackageId, request.Version, cancellationToken);
-        return new SourceReleaseDto(r.Meta.Id, r.Meta.Version, [], r.Asset.Size);
+        var deps = r.Meta.Requires.Select(d => new DependencyDto(d.Id, d.Version) { Source = d.Source }).ToList();
+        return new SourceReleaseDto(r.Meta.Id, r.Meta.Version, deps, r.Asset.Size);
     }
 
     public override async Task<DownloadTicket> DownloadAsync(SourceDownloadParams request, CancellationToken cancellationToken)
@@ -88,8 +89,15 @@ public sealed partial class GitHubModsSource : SourcePlugin
         }
 
         var tag = $"{id}-v{version}";
+        var requires = await ReadRequirementsAsync(request, cancellationToken);
         var meta = new JsonObject { ["v"] = 1, ["game"] = request.GameKey, ["id"] = id, ["name"] = request.Name.Trim(), ["version"] = version };
-        var body = $"{(request.Notes ?? "").Trim()}\n\n{Marker}{meta.ToJsonString()} -->";
+        if (requires.Count > 0)
+        {
+            meta["requires"] = new JsonArray([.. requires.Select(d => (JsonNode)new JsonObject { ["source"] = d.Source, ["id"] = d.Id, ["version"] = d.Version })]);
+        }
+
+        var requiresText = requires.Count == 0 ? "" : "\n\nRequires: " + string.Join(", ", requires.Select(d => $"{d.Id} {d.Version}"));
+        var body = $"{(request.Notes ?? "").Trim()}{requiresText}\n\n{Marker}{meta.ToJsonString()} -->";
         var create = await Host.SendAsync(new NetFetchParams($"{Api}/repos/{repo}/releases")
         {
             Method = "POST",
@@ -129,6 +137,75 @@ public sealed partial class GitHubModsSource : SourcePlugin
         _cache = null;
         return new SourcePublishResult(id, version, created["html_url"]?.GetValue<string>());
     }
+
+    private const string ThunderstoreSource = "modit.source.thunderstore";
+    private const long MaxManifestScanBytes = 64L * 1024 * 1024;
+
+    /// <summary>
+    /// A Thunderstore-style package lists what it needs in manifest.json ("Owner-Name-1.2.3"). Those come from
+    /// Thunderstore when a friend installs, so the group's release only has to hold the mod itself.
+    /// </summary>
+    private async Task<List<ModRequirement>> ReadRequirementsAsync(SourcePublishParams request, CancellationToken cancellationToken)
+    {
+        if (!request.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            return [];
+        }
+
+        using var buffer = new MemoryStream();
+        long offset = 0;
+        while (true)
+        {
+            var chunk = await Host.ReadBytesAsync(request.FileHandle, request.FileName, offset, 1024 * 1024, cancellationToken);
+            if (chunk.FileLength > MaxManifestScanBytes)
+            {
+                return []; // very large archives: skip auto-detection rather than read it all
+            }
+
+            buffer.Write(chunk.Data);
+            offset += chunk.Data.Length;
+            if (chunk.Data.Length == 0 || offset >= chunk.FileLength)
+            {
+                break;
+            }
+        }
+
+        return ParseRequirements(buffer.ToArray());
+    }
+
+    public static List<ModRequirement> ParseRequirements(byte[] zipBytes)
+    {
+        try
+        {
+            using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(zipBytes), System.IO.Compression.ZipArchiveMode.Read);
+            var entry = zip.Entries.Where(e => e.Name.Equals("manifest.json", StringComparison.OrdinalIgnoreCase) && e.FullName.Count(c => c == '/') <= 1)
+                .OrderBy(e => e.FullName.Length).FirstOrDefault();
+            if (entry is null || entry.Length > 256 * 1024)
+            {
+                return [];
+            }
+
+            using var reader = new StreamReader(entry.Open());
+            if (JsonNode.Parse(reader.ReadToEnd(), documentOptions: new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }) is not JsonObject manifest ||
+                manifest["dependencies"] is not JsonArray deps)
+            {
+                return [];
+            }
+
+            return deps.Select(d => d?.GetValueKind() == JsonValueKind.String ? DependencyPattern().Match(d.GetValue<string>()) : null)
+                .Where(m => m is { Success: true })
+                .Select(m => new ModRequirement(ThunderstoreSource, m!.Groups["id"].Value, m.Groups["version"].Value))
+                .Take(50)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is InvalidDataException or JsonException or IOException or InvalidOperationException)
+        {
+            return [];
+        }
+    }
+
+    [GeneratedRegex(@"^(?<id>[A-Za-z0-9_]+-[A-Za-z0-9_]+)-(?<version>\d+(\.\d+)*)$")]
+    private static partial Regex DependencyPattern();
 
     private string Repository()
     {
@@ -209,7 +286,10 @@ public sealed partial class GitHubModsSource : SourcePlugin
                 return null;
             }
 
-            var meta = new ModMeta(m["game"]!.GetValue<string>(), m["id"]!.GetValue<string>(), m["name"]!.GetValue<string>(), m["version"]!.GetValue<string>());
+            var requires = (m["requires"] as JsonArray ?? []).OfType<JsonObject>()
+                .Select(d => new ModRequirement(d["source"]?.GetValue<string>(), d["id"]!.GetValue<string>(), d["version"]?.GetValue<string>() ?? ""))
+                .Take(50).ToList();
+            var meta = new ModMeta(m["game"]!.GetValue<string>(), m["id"]!.GetValue<string>(), m["name"]!.GetValue<string>(), m["version"]!.GetValue<string>(), requires);
             if (r["assets"] is not JsonArray { Count: > 0 } assets || assets[0] is not JsonObject a ||
                 a["browser_download_url"]?.GetValue<string>() is not { } url || !url.StartsWith("https://github.com/", StringComparison.Ordinal))
             {
@@ -262,7 +342,10 @@ public sealed partial class GitHubModsSource : SourcePlugin
     private static partial Regex SlugParts();
 }
 
-public sealed record ModMeta(string Game, string Id, string Name, string Version);
+public sealed record ModMeta(string Game, string Id, string Name, string Version, IReadOnlyList<ModRequirement> Requires);
+
+/// <summary>A mod this one needs; Source is the plugin that hosts it (null: the group's own mods).</summary>
+public sealed record ModRequirement(string? Source, string Id, string Version);
 
 public sealed record ModAsset(string Name, string Url, long Size, long DownloadCount, string? Digest);
 

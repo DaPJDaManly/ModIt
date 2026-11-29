@@ -28,7 +28,11 @@ public sealed record SourcePackage(
     string? WebsiteUrl);
 
 /// <summary>A dependency of a package release: package id plus the version the author pinned.</summary>
-public sealed record PackageDependency(string PackageId, string Version);
+public sealed record PackageDependency(string PackageId, string Version)
+{
+    /// <summary>Another source plugin that hosts it (null: the same source as the package that needs it).</summary>
+    public string? Source { get; init; }
+}
 
 /// <summary>A specific downloadable release.</summary>
 public sealed record PackageRelease(string PackageId, string Version, IReadOnlyList<PackageDependency> Dependencies, long? FileSize);

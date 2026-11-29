@@ -177,6 +177,7 @@ For modlist imports with many manual files, the UI presents a **checklist** ("12
 - **Browsing and installing:** anonymous. The token, when saved, is sent only to raise GitHub's 60-requests-per-hour anonymous limit. Downloads are checked against GitHub's own asset `digest` (SHA-256), verified by the host.
 - **Posting:** `source/publish` creates the release, then uploads the file to `uploads.github.com` through a read-only handle. A failed upload deletes the release and tag again, and the same version can't be posted twice.
 - **Token:** posting needs a fine-grained token with "Contents: Read and write" on that repository. It's kept in Windows Credential Manager and attached by the host (`net.auth`); the plugin never sees it.
+- **Requirements from other sources:** when a posted zip has a Thunderstore `manifest.json`, its `dependencies` are stored in the marker (`requires`, with `source: modit.source.thunderstore`) and listed in the notes. Installing pulls them from Thunderstore first, through cross-source dependencies (`DependencyDto.source`).
 - **Not done:** live validation against github.com, which waits for the owner's repository and token; dependencies between group mods; editing or deleting posted versions from ModIt (use GitHub's website).
 
 ### 5.6 Direct URL

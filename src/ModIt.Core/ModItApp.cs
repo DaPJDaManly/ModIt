@@ -312,11 +312,12 @@ public sealed class ModItApp
         var context = SettingsOf(gameId);
 
         // 1. Resolve the dependency closure (depth-first, dependencies before dependents).
-        var order = new List<(PackageRelease Release, string? InstalledVersion, bool Dependency)>();
+        var order = new List<(PackageRelease Release, string? InstalledVersion, bool Dependency, string Source)>();
+        var available = Sources.SourcesFor(gameKey).Select(s => s.PluginId).ToHashSet(StringComparer.Ordinal);
         var visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        void Visit(string id, string? wantedVersion, bool isDependency)
+        void Visit(string id, string? wantedVersion, bool isDependency, string source)
         {
             if (done.Contains(id))
             {
@@ -345,12 +346,12 @@ public sealed class ModItApp
 
             if (satisfied is not null)
             {
-                order.Add((new PackageRelease(id, satisfied, [], null), satisfied, isDependency));
+                order.Add((new PackageRelease(id, satisfied, [], null), satisfied, isDependency, source));
             }
             else
             {
                 progress?.Report(new JobProgress("resolve", order.Count, 0, id));
-                var release = Sources.Resolve(sourcePluginId, gameKey, id, wantedVersion, cancellationToken, context);
+                var release = Sources.Resolve(source, gameKey, id, wantedVersion, cancellationToken, context);
                 if (!string.Equals(release.PackageId, id, StringComparison.OrdinalIgnoreCase))
                 {
                     // The source knows the package by another id (e.g. a stable project id vs. its readable name).
@@ -366,11 +367,18 @@ public sealed class ModItApp
 
                 foreach (var dep in release.Dependencies)
                 {
-                    Visit(dep.PackageId, dep.Version, isDependency: true);
+                    // A dependency may live on another source (e.g. a group mod needing a library hosted elsewhere).
+                    var depSource = dep.Source ?? source;
+                    if (!available.Contains(depSource))
+                    {
+                        throw new ModItException($"{release.PackageId} needs {dep.PackageId}, which comes from a mod source that isn't available for this game ({depSource}).");
+                    }
+
+                    Visit(dep.PackageId, dep.Version, isDependency: true, depSource);
                 }
 
                 var alreadyHave = installed.FirstOrDefault(v => LooseVersion.Compare(v, release.Version) == 0);
-                order.Add((release, alreadyHave, isDependency));
+                order.Add((release, alreadyHave, isDependency, source));
             }
 
             visiting.Remove(id);
@@ -378,7 +386,7 @@ public sealed class ModItApp
             done.Add(order[^1].Release.PackageId);
         }
 
-        Visit(packageId, version, isDependency: false);
+        Visit(packageId, version, isDependency: false, sourcePluginId);
 
         // 2. Download and install what's missing, then add everything to the profile.
         var downloadDir = Path.Combine(Paths.TempDir, "downloads", Ids.New());
@@ -387,14 +395,14 @@ public sealed class ModItApp
         try
         {
             var i = 0;
-            foreach (var (release, installedVersion, isDependency) in order)
+            foreach (var (release, installedVersion, isDependency, source) in order)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 progress?.Report(new JobProgress("install", ++i, order.Count, release.PackageId));
                 if (installedVersion is null)
                 {
-                    var file = Sources.Download(sourcePluginId, gameKey, release, downloadDir, null, cancellationToken, context);
-                    var origin = new ArchiveOrigin(sourcePluginId,
+                    var file = Sources.Download(source, gameKey, release, downloadDir, null, cancellationToken, context);
+                    var origin = new ArchiveOrigin(source,
                         JsonSerializer.Serialize(new { package = release.PackageId, version = release.Version }), "direct");
                     InstallMod(gameId, file, release.PackageId, release.Version, null, cancellationToken, $"{release.PackageId}-{release.Version}", origin);
                     File.Delete(file);

@@ -27,7 +27,19 @@ public sealed class GitHubModsTests : IAsyncDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "modit-tests", "gh-" + Guid.NewGuid().ToString("N")[..10]);
     private PluginManager? _manager;
 
-    private (ModItApp Core, PluginManager Manager, PluginModSources Sources, string GameDir) Start()
+    private readonly FakeThunderstore _thunderstore = new();
+
+    /// <summary>Routes Thunderstore hosts to the fake Thunderstore and everything else to the fake GitHub.</summary>
+    private sealed class Both(FakeThunderstore thunderstore, HttpMessageHandler github) : HttpMessageHandler
+    {
+        private readonly HttpMessageInvoker _ts = new(thunderstore);
+        private readonly HttpMessageInvoker _gh = new(github);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            request.RequestUri!.Host.EndsWith("thunderstore.io", StringComparison.Ordinal) ? _ts.SendAsync(request, cancellationToken) : _gh.SendAsync(request, cancellationToken);
+    }
+
+    private (ModItApp Core, PluginManager Manager, PluginModSources Sources, string GameDir) Start(bool repo = false)
     {
         var home = Path.Combine(_root, "home");
         _manager = new PluginManager(new PluginHostOptions
@@ -37,7 +49,7 @@ public sealed class GitHubModsTests : IAsyncDisposable
             LogsRoot = Path.Combine(home, "logs"),
             BundledDirectories = [Path.Combine(AppContext.BaseDirectory, "plugins")],
             Sandbox = new AppContainerSandbox(),
-            HttpHandler = _web,
+            HttpHandler = new Both(_thunderstore, _web),
             Secrets = _secrets,
         });
         _manager.InstallBundledAndDiscover();
@@ -48,7 +60,12 @@ public sealed class GitHubModsTests : IAsyncDisposable
         var gameDir = Path.Combine(_root, "game");
         Directory.CreateDirectory(gameDir);
         var core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), integrations: games, services: new ModItServices { Sources = sources });
-        core.AddGame(games.GameTypes.Single(t => t.PluginId == "modit.game.generic"), "My Game", gameDir, "mygame");
+        if (repo)
+        {
+            File.WriteAllText(Path.Combine(gameDir, "REPO.exe"), "game");
+        }
+
+        core.AddGame(games.GameTypes.Single(t => t.PluginId == (repo ? "modit.game.repo" : "modit.game.generic")), "My Game", gameDir, "mygame");
         core.CreateProfile("mygame", "Main");
         return (core, _manager, sources, gameDir);
     }
@@ -152,6 +169,35 @@ public sealed class GitHubModsTests : IAsyncDisposable
         Assert.Contains("nothing was posted", ex.Message, StringComparison.Ordinal);
         Assert.Empty(_web.Releases);
         Assert.Contains(_web.Requests, r => r.Method == "DELETE" && r.Path.Contains("/git/refs/tags/broken-v1.0.0", StringComparison.Ordinal));
+    }
+
+    /// <summary>Like the owner's Patpack: a group mod whose manifest.json needs Thunderstore libraries.</summary>
+    [Fact]
+    public async Task PostedModsRequirements_ComeFromThunderstore_WhenAFriendInstalls()
+    {
+        _thunderstore.AddPackage("BepInEx", "BepInExPack", "5.4.2305", [], FakeThunderstore.Zip(
+            ("BepInExPack/BepInEx/core/BepInEx.dll", "bepinex"), ("BepInExPack/winhttp.dll", "doorstop"), ("manifest.json", "{}")));
+        _thunderstore.AddPackage("Zehs", "REPOLib", "4.5.1", ["BepInEx-BepInExPack-5.4.2305"], FakeThunderstore.Zip(("plugins/REPOLib.dll", "repolib"), ("manifest.json", "{}")));
+        _thunderstore.Publish();
+
+        var (core, manager, _, gameDir) = Start(repo: true);
+        var key = core.GameKey("mygame")!;
+        await manager.SetSettingsAsync(Source, new Dictionary<string, string> { ["repository"] = "alex/our-mods" });
+        manager.SetSecret(Source, "token", Token);
+
+        var zip = Path.Combine(_root, "Patpack-1.3.3.zip");
+        File.WriteAllBytes(zip, FakeThunderstore.Zip(
+            ("manifest.json", """{"name":"Patpack","version_number":"1.3.3","dependencies":["BepInEx-BepInExPack-5.4.2305","Zehs-REPOLib-4.5.1"]}"""),
+            ("Patpack.dll", "patpack"), ("README.md", "readme")));
+        core.Sources.Publish(Source, key, new ModToPublish(zip, "Patpack", "1.3.3", "Big update"), null, CancellationToken.None);
+        Assert.Contains("Requires: BepInEx-BepInExPack 5.4.2305, Zehs-REPOLib 4.5.1", Assert.Single(_web.Releases)["body"]!.GetValue<string>(), StringComparison.Ordinal);
+
+        var result = core.InstallFromSource("mygame", Source, "patpack", addToProfile: "Main");
+        Assert.Equal(["BepInEx-BepInExPack", "Zehs-REPOLib", "patpack"], result.Steps.Select(s => s.PackageId));
+        core.Deploy("mygame", "Main");
+        Assert.True(File.Exists(Path.Combine(gameDir, "BepInEx", "core", "BepInEx.dll")), "BepInEx from Thunderstore");
+        Assert.True(File.Exists(Path.Combine(gameDir, "BepInEx", "plugins", "Zehs-REPOLib", "REPOLib.dll")), "REPOLib from Thunderstore");
+        Assert.Equal("patpack", File.ReadAllText(Path.Combine(gameDir, "BepInEx", "plugins", "Patpack", "Patpack.dll"))); // laid out from its manifest
     }
 
     [Fact]
