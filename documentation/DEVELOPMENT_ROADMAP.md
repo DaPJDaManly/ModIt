@@ -221,13 +221,13 @@ See the detailed proposal at the end of this document.
   - **New host contract:** `game/generateFiles` with **merged view handles** (the deploy root as it will look: disk + staged mods − removed mods), and `host/fs.readBytes` / `host/fs.readBytesMany`. The core stages generated files as a `[generated]` mod (a deterministic zip) through the normal journal, so they get crash recovery, verify and purge for free. `DesiredFile.ForceCopy` marks files that must not be hardlinked.
   - **Desktop:** a Load order section with indexes and diagnostics callouts on the Overview.
   - **Tests:** a full deploy, order, `Plugins.txt` and purge round trip through the real sandboxed plugin (fake game folder and fake LocalAppData), FOMOD refusal, and the 254-plugin limit with 255 plugins (this exposed the host's 200 req/s rate limit, hence the batched `fs.readBytesMany`).
+  - **Validated on a real install (2026-11-29, with the owner's approval):** a vanilla Steam Skyrim SE/AE (build 24914197; 10 official and Creation Club plugins), using the opt-in `RealSkyrimValidation` test (`MODIT_REAL_SKYRIM=1`) and a generated test mod with no downloads. The implicit order came out as the official masters followed by the `Skyrim.ccc` entries that are present, including `_ResourcePack.esl`, with no diagnostics. The test plugins were hardlinked into Data and listed in `Plugins.txt`, and redeploying was a no-op. After purge the game folder matched exactly (files ≤ 32 MiB compared by SHA-256, larger ones by size and timestamp), and `Plugins.txt` was byte-identical with its original timestamp.
 - **Not done yet:**
   - **Nexus Mods source:** this needs the owner to register an application with Nexus, or to use a personal API key in development mode. Either way ModIt never automates premium-only downloads; free users go through `nxm://` and the browser, and registering that handler needs the owner's go-ahead.
   - **FOMOD wizard:** this needs declarative plugin UI (the wizard is host-rendered), which isn't built yet.
   - **Load order editing:** manual reordering in the app, and LOOT (a GPL review is pending).
   - **Other Skyrim tooling:** BSA/BA2 indexing, the conflict matrix and Data tree, INI overlays, GOG detection, and executable-version checks for SKSE and Address Library.
   - **Launch:** SKSE launch (the host only allows `steam://` today) and MO2/Vortex import.
-  - **Real-install validation:** no real Skyrim install has been tested yet. That would write to a real Data folder and Plugins.txt, so it waits for the owner's approval.
   - **Performance budget:** the 2,000-mod / 3,500-plugin budget is unverified.
 
 ## M7 — Minecraft + Modrinth (≈ 5–6 weeks)
