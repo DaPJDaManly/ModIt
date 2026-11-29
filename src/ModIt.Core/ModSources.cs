@@ -12,6 +12,11 @@ public sealed record ModSourceInfo(string PluginId, string DisplayName, string G
 
     /// <summary>Users can post mods to this source from ModIt.</summary>
     public bool CanPublish { get; init; }
+
+    /// <summary>What it can browse: "mod" and e.g. "shader", "resourcepack".</summary>
+    public IReadOnlyList<string> ContentTypes { get; init; } = ModsOnly;
+
+    private static readonly string[] ModsOnly = ["mod"];
 }
 
 /// <summary>A package as listed by a source.</summary>
@@ -25,7 +30,14 @@ public sealed record SourcePackage(
     IReadOnlyList<string> Categories,
     bool Deprecated,
     bool Nsfw,
-    string? WebsiteUrl);
+    string? WebsiteUrl)
+{
+    /// <summary>A small square picture (an https link the source gave; fetch it with IModSources.Image).</summary>
+    public string? IconUrl { get; init; }
+
+    /// <summary>Screenshots and other pictures (https links), featured first.</summary>
+    public IReadOnlyList<string> Images { get; init; } = [];
+}
 
 /// <summary>A dependency of a package release: package id plus the version the author pinned.</summary>
 public sealed record PackageDependency(string PackageId, string Version)
@@ -52,6 +64,12 @@ public interface IModSources
 
     /// <summary>Downloads a release into <paramref name="targetDirectory"/> and returns the file path.</summary>
     string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null);
+
+    /// <summary>
+    /// A picture the source listed (icon or screenshot), downloaded from one of the source's own sites, checked to be
+    /// an image, and cached. Returns its local path, or null if it can't be shown.
+    /// </summary>
+    string? Image(string sourcePluginId, string url, CancellationToken cancellationToken) => null;
 
     /// <summary>Reads another mod manager's profile from the files in <paramref name="folder"/> (copied there by the core).</summary>
     ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken);

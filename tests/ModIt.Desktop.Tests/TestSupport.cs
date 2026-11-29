@@ -139,7 +139,7 @@ public sealed class DesktopTestEnv : IDisposable
 {
     /// <param name="withUploadSource">Also installs the GitHub upload source (from the test output's samples folder) and plugin mod sources.</param>
     /// <param name="gameTypes">Game types to offer without plugins (e.g. a fake one whose setups are grouped).</param>
-    public DesktopTestEnv(bool withPlugins = false, bool withUploadSource = false, ModIt.Core.IGameIntegrations? gameTypes = null)
+    public DesktopTestEnv(bool withPlugins = false, bool withUploadSource = false, ModIt.Core.IGameIntegrations? gameTypes = null, ModIt.Core.IModSources? sources = null)
     {
         Root = Path.Combine(Path.GetTempPath(), "modit-tests", "desktop-" + Guid.NewGuid().ToString("N")[..10]);
         GameDir = Path.Combine(Root, "game");
@@ -169,7 +169,8 @@ public sealed class DesktopTestEnv : IDisposable
             }
         }
 
-        Core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), integrations: (ModIt.Core.IGameIntegrations?)integrations ?? gameTypes);
+        Core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), integrations: (ModIt.Core.IGameIntegrations?)integrations ?? gameTypes,
+            services: sources is null ? null : new ModItServices { Sources = sources });
         Services = new AppServices(Core, Dialogs, new FakeTheme(), new NotificationsViewModel(TimeSpan.FromMilliseconds(50)), Plugins, integrations, Sources);
     }
 

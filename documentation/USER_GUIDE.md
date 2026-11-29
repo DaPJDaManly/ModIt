@@ -40,9 +40,10 @@ If something fails part-way (for example the internet drops), the instance is st
 
 ## 2. Get mods
 
-- **Browse** (R.E.P.O. through Thunderstore, Minecraft through Modrinth):
+- **Browse** (R.E.P.O. through Thunderstore, Minecraft through Modrinth). Minecraft modlists also have **Get resource packs** and **Get shader packs** tabs:
   - **Search:** results match your game. For Minecraft, that means your instance's loader and version.
   - **Install:** **Install** brings in every required dependency.
+  - **Pictures:** results show the project's icon, and **N pictures** opens its screenshots full size (← → to flip, Esc to close). Pictures come only from the source's own sites and are checked to be real images before they're shown.
   - **Downloads:** files come from the site itself and are checked against the size and hash it publishes.
 - **Install from file…:** any `.zip`, `.7z` or `.rar`, or a `.jar` for Minecraft. ModIt decides where the files go, and tells you about anything unusual:
   - Skyrim FOMOD installers and Minecraft data packs aren't supported yet. ModIt says so instead of guessing.

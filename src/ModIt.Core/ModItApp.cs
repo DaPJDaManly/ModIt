@@ -296,6 +296,21 @@ public sealed class ModItApp
     /// <summary>The game's settings (e.g. mod loader and game version), passed to its plugin and to mod sources.</summary>
     public IReadOnlyDictionary<string, string> SettingsOf(string gameId) => GameDefinition.FromJson(ResolveGame(gameId).DefinitionJson).Settings;
 
+    /// <summary>
+    /// What mod sources are told about the game: its settings, plus "contentType" when browsing something other than
+    /// mods (e.g. "shader", "resourcepack").
+    /// </summary>
+    public IReadOnlyDictionary<string, string> SourceContext(string gameId, string? contentType = null)
+    {
+        var settings = SettingsOf(gameId);
+        if (contentType is null or "mod")
+        {
+            return settings;
+        }
+
+        return new Dictionary<string, string>(settings) { ["contentType"] = contentType };
+    }
+
     /// <summary>Changes the game's settings. Already-installed mods aren't re-checked; new installs and searches use the new values.</summary>
     public void UpdateGameSettings(string gameId, IReadOnlyDictionary<string, string> settings)
     {
@@ -568,11 +583,11 @@ public sealed class ModItApp
     /// Every archive is downloaded only by the source's permitted method, then installed like a local archive.
     /// </summary>
     public SourceInstallResult InstallFromSource(string gameId, string sourcePluginId, string packageId, string? version = null,
-        string? addToProfile = null, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
+        string? addToProfile = null, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default, string? contentType = null)
     {
         var game = ResolveGame(gameId);
         var gameKey = GameKey(gameId) ?? throw new ModItException("This game wasn't added through a game plugin, so it has no mod sources.");
-        var context = SettingsOf(gameId);
+        var context = SourceContext(gameId, contentType);
 
         // 1. Resolve the dependency closure (depth-first, dependencies before dependents).
         var order = new List<(PackageRelease Release, string? InstalledVersion, bool Dependency, string Source)>();

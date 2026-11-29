@@ -16,6 +16,9 @@ public sealed record WorkspaceSection(string Id, string Title, string IconKey)
     public string? PathPrefix { get; init; }
 
     public string? Description { get; init; }
+
+    /// <summary>For a browse tab: what it browses ("mod", "shader", "resourcepack").</summary>
+    public string Content { get; init; } = "mod";
 }
 
 public sealed record AvailableMod(string Name, string Versions);
@@ -66,6 +69,23 @@ public sealed partial class BrowseItemViewModel(ModIt.Core.SourcePackage package
     public bool Deprecated => package.Deprecated;
 
     public string? WebsiteUrl => package.WebsiteUrl;
+
+    public string? IconUrl => package.IconUrl;
+
+    public IReadOnlyList<string> Images => package.Images;
+
+    public bool HasImages => Images.Count > 0;
+
+    public string PicturesText => Images.Count == 1 ? "1 picture" : $"{Images.Count} pictures";
+
+    public string Initial => Name.Length > 0 ? Name[..1].ToUpperInvariant() : "?";
+
+    /// <summary>The downloaded icon, once it has loaded.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasIcon))]
+    public partial string? IconPath { get; set; }
+
+    public bool HasIcon => IconPath is not null;
 
     [ObservableProperty]
     public partial bool Installed { get; set; } = installed;
@@ -174,12 +194,13 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     };
 
     /// <summary>Rebuilds the tabs from the game plugin's layout (or the default), keeping the current tab when it still exists.</summary>
-    private void BuildSections(GameTypeDescriptor? type, bool hasSource)
+    private void BuildSections(GameTypeDescriptor? type, IReadOnlyList<ModIt.Core.ModSourceInfo> sources)
     {
         var views = type is { Views.Count: > 0 }
-            ? type.Views.Select(v => new WorkspaceSection(v.Id, v.Label, IconFor(v.Kind)) { Kind = v.Kind, PathPrefix = v.PathPrefix, Description = v.Description })
+            ? type.Views.Select(v => new WorkspaceSection(v.Id, v.Label, IconFor(v.Kind)) { Kind = v.Kind, PathPrefix = v.PathPrefix, Description = v.Description, Content = v.Content ?? "mod" })
             : DefaultSections(type);
-        var wanted = views.Where(s => s.Kind != "browse" || hasSource).ToList();
+        // A browse tab only when some mod source can browse what it shows (mods, shader packs, …).
+        var wanted = views.Where(s => s.Kind != "browse" || sources.Any(src => src.ContentTypes.Contains(s.Content))).ToList();
         if (wanted.Select(s => s.Id).SequenceEqual(Sections.Select(s => s.Id)))
         {
             return;
@@ -267,9 +288,19 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     partial void OnSelectedSectionChanged(WorkspaceSection value)
     {
-        if (value.Kind == "browse" && BrowseResults.Count == 0 && !IsSearching)
+        if (value.Kind == "browse")
         {
-            _ = SearchAsync();
+            if (_resultsContent != value.Content)
+            {
+                OnPropertyChanged(nameof(SearchPlaceholder));
+                BrowseResults.Clear(); // results belong to another browse tab (e.g. mods vs shader packs)
+                RefreshBrowseSources();
+            }
+
+            if (BrowseResults.Count == 0 && !IsSearching)
+            {
+                _ = SearchAsync();
+            }
         }
 
         ApplyModFilter();
@@ -398,6 +429,164 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     private ModIt.Core.ModSourceInfo? _source => SelectedSource;
 
+    /// <summary>Every mod source for this game, whatever it browses.</summary>
+    private IReadOnlyList<ModIt.Core.ModSourceInfo> _allSources = [];
+
+    /// <summary>What the current browse tab shows: "mod", "shader", "resourcepack".</summary>
+    public string BrowseContent => SelectedSection.Kind == "browse" ? SelectedSection.Content : "mod";
+
+    /// <summary>The content type the shown results are for.</summary>
+    private string? _resultsContent;
+
+    private CancellationTokenSource? _iconLoading;
+
+    /// <summary>The sources that can browse the current tab's content.</summary>
+    private void RefreshBrowseSources()
+    {
+        var content = BrowseContent;
+        var fitting = _allSources.Where(s => s.ContentTypes.Contains(content)).ToList();
+        var keepSource = SelectedSource?.PluginId;
+        if (!fitting.Select(s => s.PluginId).SequenceEqual(BrowseSources.Select(s => s.PluginId)))
+        {
+            BrowseSources.Clear();
+            foreach (var s in fitting)
+            {
+                BrowseSources.Add(s);
+            }
+        }
+
+        // Keep the same source when it still fits (a reload makes new, equal-looking records; switching would re-search).
+        var next = fitting.FirstOrDefault(s => s.PluginId == keepSource) ?? fitting.FirstOrDefault();
+        if (next?.PluginId != SelectedSource?.PluginId)
+        {
+            SelectedSource = next;
+        }
+
+        OnPropertyChanged(nameof(HasSeveralSources));
+    }
+
+    public string SearchPlaceholder => $"Search {ContentWord}";
+
+    private string ContentWord => BrowseContent switch
+    {
+        "shader" => "shader packs",
+        "resourcepack" => "resource packs",
+        _ => "mods",
+    };
+
+    /// <summary>Downloads the results' icons in the background (a few at a time); a new search cancels the old ones.</summary>
+    private async Task LoadIconsAsync(string sourcePluginId, IReadOnlyList<BrowseItemViewModel> items)
+    {
+        _iconLoading?.Cancel();
+        var cts = _iconLoading = new CancellationTokenSource();
+        using var gate = new SemaphoreSlim(6);
+        await Task.WhenAll(items.Where(i => i.IconUrl is not null).Select(async item =>
+        {
+            await gate.WaitAsync();
+            try
+            {
+                if (cts.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                var path = await Task.Run(() => Services.Core.Sources.Image(sourcePluginId, item.IconUrl!, cts.Token));
+                if (!cts.IsCancellationRequested)
+                {
+                    item.IconPath = path;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or ModItException)
+            {
+                // No icon: the initial shows instead.
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }));
+    }
+
+    // ------------------------------------------------------------------ picture viewer
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsViewingPictures), nameof(PictureCaption))]
+    public partial BrowseItemViewModel? PictureItem { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PictureCaption))]
+    public partial int PictureIndex { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPicture))]
+    public partial string? PicturePath { get; set; }
+
+    [ObservableProperty]
+    public partial string? PictureStatus { get; set; }
+
+    public bool IsViewingPictures => PictureItem is not null;
+
+    public bool HasPicture => PicturePath is not null;
+
+    public string PictureCaption => PictureItem is { } item ? $"{item.Name} · {PictureIndex + 1} of {item.Images.Count}" : "";
+
+    [RelayCommand]
+    private Task ShowPictures(BrowseItemViewModel item)
+    {
+        PictureItem = item;
+        PictureIndex = 0;
+        return LoadPictureAsync();
+    }
+
+    [RelayCommand]
+    private Task NextPicture()
+    {
+        if (PictureItem is not { Images.Count: > 1 } item)
+        {
+            return Task.CompletedTask;
+        }
+
+        PictureIndex = (PictureIndex + 1) % item.Images.Count;
+        return LoadPictureAsync();
+    }
+
+    [RelayCommand]
+    private Task PreviousPicture()
+    {
+        if (PictureItem is not { Images.Count: > 1 } item)
+        {
+            return Task.CompletedTask;
+        }
+
+        PictureIndex = (PictureIndex - 1 + item.Images.Count) % item.Images.Count;
+        return LoadPictureAsync();
+    }
+
+    [RelayCommand]
+    private void ClosePictures()
+    {
+        PictureItem = null;
+        PicturePath = null;
+    }
+
+    private async Task LoadPictureAsync()
+    {
+        if (PictureItem is not { } item || _source is not { } source || item.Images.Count == 0)
+        {
+            return;
+        }
+
+        var index = PictureIndex;
+        PicturePath = null;
+        PictureStatus = "Loading picture…";
+        var path = await Task.Run(() => Services.Core.Sources.Image(source.PluginId, item.Images[index], CancellationToken.None));
+        if (PictureItem == item && PictureIndex == index)
+        {
+            PicturePath = path;
+            PictureStatus = path is null ? "This picture couldn't be loaded." : null;
+        }
+    }
+
     /// <summary>Mod sources for this game: game-specific ones first, then ones that serve every game (e.g. group mods).</summary>
     public ObservableCollection<ModIt.Core.ModSourceInfo> BrowseSources { get; } = [];
 
@@ -442,11 +631,12 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         IsSearching = true;
         BrowseStatus = BrowseResults.Count == 0 && SearchText.Length == 0 ? $"Loading {source.DisplayName}…" : "Searching…";
         var query = SearchText;
+        var content = BrowseContent;
         try
         {
             var (packages, installed) = await Task.Run(() =>
             {
-                var found = Services.Core.Sources.Search(source.PluginId, gameKey, query, 100, CancellationToken.None, Services.Core.SettingsOf(_gameId));
+                var found = Services.Core.Sources.Search(source.PluginId, gameKey, query, 100, CancellationToken.None, Services.Core.SourceContext(_gameId, content));
                 var game = Services.Core.ResolveGame(_gameId);
                 var names = Services.Core.Library.ListMods(game.Id).Select(m => m.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 return (found, names);
@@ -457,7 +647,9 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 BrowseResults.Add(new BrowseItemViewModel(p, installed.Contains(p.PackageId)));
             }
 
-            BrowseStatus = BrowseResults.Count == 0 ? "No mods found." : null;
+            _resultsContent = content;
+            BrowseStatus = BrowseResults.Count == 0 ? $"No {ContentWord} found." : null;
+            _ = LoadIconsAsync(source.PluginId, BrowseResults.ToList());
         }
         catch (Exception ex)
         {
@@ -489,8 +681,9 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
 
         var profile = SelectedProfile!.Name;
+        var contentType = BrowseContent;
         var outcome = await Services.Jobs.Run($"Install {item.Name}", (core, progress, ct) =>
-            core.InstallFromSource(_gameId, source.PluginId, item.PackageId, null, profile, progress, ct), source: source.DisplayName);
+            core.InstallFromSource(_gameId, source.PluginId, item.PackageId, null, profile, progress, ct, contentType), source: source.DisplayName);
         if (outcome.Succeeded && outcome.Value is { } result)
         {
             var deps = result.Steps.Count(s => s.Dependency);
@@ -603,22 +796,14 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         OnPropertyChanged(nameof(RemoveText));
 
         // Sections contributed by available mod sources.
-        var available = Services.Core.GameKey(_gameId) is { } key
+        _allSources = Services.Core.GameKey(_gameId) is { } key
             ? Services.Core.Sources.SourcesFor(key).OrderBy(s => s.GameKey == "*").ThenBy(s => s.DisplayName, StringComparer.OrdinalIgnoreCase).ToList()
             : [];
-        var keepSource = SelectedSource?.PluginId;
-        BrowseSources.Clear();
-        foreach (var s in available)
-        {
-            BrowseSources.Add(s);
-        }
-
-        SelectedSource = available.FirstOrDefault(s => s.PluginId == keepSource) ?? available.FirstOrDefault();
-        OnPropertyChanged(nameof(HasSeveralSources));
+        RefreshBrowseSources();
 
         // The layout comes from the game plugin; artwork from the store client's own cache.
         var type = GameType();
-        BuildSections(type, _source is not null);
+        BuildSections(type, _allSources);
         TypeName = type?.DisplayName ?? (data.game.PluginId == GamesViewModel.FolderGamePluginId ? "Custom folder" : "Game");
         HeroArtwork = data.inst.Store == "steam" && data.inst.StoreRef is { } appId
             ? await Task.Run(() => Services.Core.Stores.FindArtwork(appId, "hero") ?? Services.Core.Stores.FindArtwork(appId, "header"))

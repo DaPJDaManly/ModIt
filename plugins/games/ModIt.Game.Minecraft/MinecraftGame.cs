@@ -36,6 +36,8 @@ public sealed partial class MinecraftGame : GamePlugin
                     new GameViewDto("resourcepacks", "Resource packs", "mods", "resourcepacks/"),
                     new GameViewDto("shaderpacks", "Shader packs", "mods", "shaderpacks/"),
                     new GameViewDto("browse", "Get mods", "browse"),
+                    new GameViewDto("get-resourcepacks", "Get resource packs", "browse", Content: "resourcepack"),
+                    new GameViewDto("get-shaderpacks", "Get shader packs", "browse", Content: "shader"),
                     new GameViewDto("files", "Files", "files"),
                 ],
                 Settings =

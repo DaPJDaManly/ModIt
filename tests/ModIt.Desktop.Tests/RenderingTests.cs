@@ -258,6 +258,168 @@ public sealed class RenderingTests : IDisposable
         window.Close();
     });
 
+    /// <summary>Get shader packs: the tab asks the source for shader packs, shows icons, and opens a picture viewer.</summary>
+    [Fact]
+    public Task BrowsePacks_WithPictures_Render() => Ui.Run(() =>
+    {
+        var pictures = Path.Combine(Path.GetTempPath(), "modit-tests", "pics-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(pictures);
+        var source = new PictureSource(pictures);
+        using var env = new DesktopTestEnv(gameTypes: new GroupedGameTypes(), sources: source);
+        var type = env.Core.Integrations.GameTypes[0];
+        var folder = Path.Combine(env.Root, "instances", "fab");
+        Directory.CreateDirectory(folder);
+        env.Core.AddGame(type, "Speedy Fabric", folder, "fab", new Dictionary<string, string> { ["loader"] = "fabric", ["gameVersion"] = "1.21.1" });
+        env.Core.CreateProfile("fab", "Main");
+
+        var shell = new MainWindowViewModel(env.Services, new DialogHost());
+        var window = new MainWindow { DataContext = shell, Width = 1360, Height = 860 };
+        window.Show();
+        shell.OpenGame("fab");
+        var ws = (GameWorkspaceViewModel)shell.CurrentPage!;
+        Ui.Wait(ws.LoadAsync());
+        Assert.Equal(["Overview", "Mods", "Get mods", "Get resource packs", "Get shader packs"], ws.Sections.Select(s => s.Title));
+        ws.SelectedSection = ws.Sections.Single(s => s.Id == "get-shaderpacks");
+        WaitUntil(() => ws.BrowseResults.Count == 3 && ws.BrowseResults.All(r => r.HasIcon));
+        Assert.Equal("shader", source.LastContentType);
+        Assert.Equal("Search shader packs", ws.SearchPlaceholder);
+        Capture(window, "browse-shaderpacks");
+        AssertInteractiveControlsLabelled(window, "shader pack browse");
+
+        ws.ShowPicturesCommand.Execute(ws.BrowseResults[0]);
+        WaitUntil(() => ws.HasPicture);
+        Assert.Equal("Glow Shaders · 1 of 3", ws.PictureCaption);
+        Capture(window, "picture-viewer");
+        AssertInteractiveControlsLabelled(window, "picture viewer");
+        ws.NextPictureCommand.Execute(null);
+        WaitUntil(() => ws.HasPicture && ws.PictureIndex == 1);
+        ws.ClosePicturesCommand.Execute(null);
+        Assert.False(ws.IsViewingPictures);
+
+        ws.SelectedSection = ws.Sections.Single(s => s.Id == "get-mods");
+        WaitUntil(() => source.LastContentType is null && ws.BrowseResults.Count == 3);
+        window.Close();
+        Directory.Delete(pictures, recursive: true);
+    });
+
+    /// <summary>Mod sites (Modrinth) publish pictures as WebP; the app must decode them, and shrug off broken files.</summary>
+    [Fact]
+    public Task WebpAndBrokenPictures_AreHandled() => Ui.Run(() =>
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "modit-tests", "webp-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var source = new SkiaSharp.SKBitmap(120, 80);
+            source.Erase(new SkiaSharp.SKColor(0x5B, 0x8D, 0xEF));
+            using var image = SkiaSharp.SKImage.FromBitmap(source);
+            using var webp = image.Encode(SkiaSharp.SKEncodedImageFormat.Webp, 80);
+            var path = Path.Combine(dir, "shot.webp");
+            File.WriteAllBytes(path, webp.ToArray());
+            var bitmap = Assert.IsAssignableFrom<Avalonia.Media.Imaging.Bitmap>(
+                PathToBitmapConverter.Instance.Convert(path, typeof(object), "60", System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(60, bitmap.PixelSize.Width);
+
+            var broken = Path.Combine(dir, "broken.png");
+            File.WriteAllBytes(broken, [0x89, 0x50, 0x4E, 0x47, 1, 2, 3]);
+            Assert.Null(PathToBitmapConverter.Instance.Convert(broken, typeof(object), "60", System.Globalization.CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    });
+
+    private static void WaitUntil(Func<bool> condition)
+    {
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < until, "Timed out waiting for the page.");
+            Ui.Pump(TimeSpan.FromMilliseconds(50));
+        }
+    }
+
+    /// <summary>A mod source that browses mods, shader packs and resource packs, with generated pictures.</summary>
+    private sealed class PictureSource : ModIt.Core.IModSources
+    {
+        private readonly Dictionary<string, string> _files = [];
+
+        public PictureSource(string folder)
+        {
+            var colors = new[] { (0x5B, 0x8D, 0xEF), (0xE0, 0x7A, 0x5F), (0x3D, 0xA3, 0x7E), (0xB0, 0x6A, 0xD8), (0xE8, 0xB9, 0x4A) };
+            var n = 0;
+            foreach (var name in new[] { "Glow Shaders", "Soft Shadows", "Clear Water" })
+            {
+                var slug = name.Replace(" ", "-").ToLowerInvariant();
+                _files[$"https://pictures.test/{slug}/icon.png"] = Picture(folder, $"{slug}-icon", 64, 64, colors[n % 5]);
+                for (var i = 0; i < 3; i++)
+                {
+                    _files[$"https://pictures.test/{slug}/{i}.png"] = Picture(folder, $"{slug}-{i}", 640, 360, colors[(n + i + 1) % 5]);
+                }
+
+                n++;
+            }
+        }
+
+        public string? LastContentType { get; private set; }
+
+        private static string Picture(string folder, string name, int width, int height, (int R, int G, int B) color)
+        {
+            using var bitmap = new Avalonia.Media.Imaging.WriteableBitmap(new Avalonia.PixelSize(width, height), new Avalonia.Vector(96, 96),
+                Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul);
+            var pixels = new int[width * height];
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    var shade = 0.55 + 0.45 * (x + y) / (width + height);
+                    pixels[y * width + x] = unchecked((int)(0xFF000000u | ((uint)(color.R * shade) << 16) | ((uint)(color.G * shade) << 8) | (uint)(color.B * shade)));
+                }
+            }
+
+            using (var buffer = bitmap.Lock())
+            {
+                System.Runtime.InteropServices.Marshal.Copy(pixels, 0, buffer.Address, pixels.Length);
+            }
+
+            var path = Path.Combine(folder, name + ".png");
+#pragma warning disable CS0618 // PNG is the default encoding
+            bitmap.Save(path);
+#pragma warning restore CS0618
+            return path;
+        }
+
+        public IReadOnlyList<ModIt.Core.ModSourceInfo> SourcesFor(string gameKey) =>
+            [new("test.pictures", "Block Repo", gameKey) { ContentTypes = ["mod", "shader", "resourcepack"] }];
+
+        public IReadOnlyList<ModIt.Core.SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken,
+            IReadOnlyDictionary<string, string>? context = null)
+        {
+            LastContentType = context?.GetValueOrDefault("contentType");
+            return new[] { "Glow Shaders", "Soft Shadows", "Clear Water" }.Select(name =>
+            {
+                var slug = name.Replace(" ", "-").ToLowerInvariant();
+                return new ModIt.Core.SourcePackage(slug, name, "someone", $"{name}, for tests.", "1.0", 12_345, [], false, false, null)
+                {
+                    IconUrl = $"https://pictures.test/{slug}/icon.png",
+                    Images = Enumerable.Range(0, 3).Select(i => $"https://pictures.test/{slug}/{i}.png").ToList(),
+                };
+            }).ToList();
+        }
+
+        public string? Image(string sourcePluginId, string url, CancellationToken cancellationToken) => _files.GetValueOrDefault(url);
+
+        public ModIt.Core.PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken,
+            IReadOnlyDictionary<string, string>? context = null) => throw new NotSupportedException();
+
+        public string Download(string sourcePluginId, string gameKey, ModIt.Core.PackageRelease release, string targetDirectory, IProgress<ModIt.Installation.JobProgress>? progress,
+            CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) => throw new NotSupportedException();
+
+        public ModIt.Core.ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
     /// <summary>A game type whose setups are grouped, like one per mod loader and version.</summary>
     private sealed class GroupedGameTypes : ModIt.Core.IGameIntegrations
     {
@@ -267,6 +429,14 @@ public sealed class RenderingTests : IDisposable
             {
                 ManagedFolder = "BlockGame",
                 InstanceTerm = "Modlist",
+                Views =
+                [
+                    new ModIt.Core.GameView("overview", "Overview", "overview", null, null),
+                    new ModIt.Core.GameView("mods", "Mods", "mods", null, null),
+                    new ModIt.Core.GameView("get-mods", "Get mods", "browse", null, null),
+                    new ModIt.Core.GameView("get-resourcepacks", "Get resource packs", "browse", null, null, "resourcepack"),
+                    new ModIt.Core.GameView("get-shaderpacks", "Get shader packs", "browse", null, null, "shader"),
+                ],
                 Settings =
                 [
                     new ModIt.Core.GameSetting("loader", "Mod loader", ["fabric", "neoforge"], "fabric", null),

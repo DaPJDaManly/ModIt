@@ -179,7 +179,8 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                 prefix = rel + "/";
             }
 
-            result.Add(new GameView(v.Id, Clip(v.Label.Trim(), 32), v.Kind, prefix, v.Description is null ? null : Clip(v.Description, 200)));
+            result.Add(new GameView(v.Id, Clip(v.Label.Trim(), 32), v.Kind, prefix, v.Description is null ? null : Clip(v.Description, 200),
+                v.Kind == "browse" && v.Content is { } content && System.Text.RegularExpressions.Regex.IsMatch(content, "^[a-z][a-z0-9-]{0,23}$") ? content : null));
         }
 
         return result;

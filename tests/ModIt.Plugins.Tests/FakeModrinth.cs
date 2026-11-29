@@ -19,7 +19,18 @@ public sealed class FakeModrinth : HttpMessageHandler
         public string Url => $"https://cdn.modrinth.com/data/{ProjectId}/versions/{Id}/{FileName}";
     }
 
-    public sealed record Project(string Id, string Slug, string Title, string Author);
+    public sealed record Project(string Id, string Slug, string Title, string Author, string Type = "mod")
+    {
+        public string IconUrl => $"https://cdn.modrinth.com/data/{Id}/icon.png";
+
+        public string ImageUrl => $"https://cdn.modrinth.com/data/{Id}/images/shot.png";
+    }
+
+    /// <summary>A tiny real PNG (served for every project icon and screenshot).</summary>
+    public static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+
+    /// <summary>Served at this URL instead of an image (to test that non-images are refused).</summary>
+    public string? NotAnImageUrl { get; set; }
 
     public List<Project> Projects { get; } = [];
 
@@ -40,6 +51,16 @@ public sealed class FakeModrinth : HttpMessageHandler
         Requests.Enqueue(uri.AbsoluteUri);
         if (uri.Host == "cdn.modrinth.com")
         {
+            if (uri.AbsoluteUri == NotAnImageUrl)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<html>not a picture</html>") });
+            }
+
+            if (Projects.Any(p => p.IconUrl == uri.AbsoluteUri || p.ImageUrl == uri.AbsoluteUri))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Png) });
+            }
+
             var v = Versions.FirstOrDefault(x => x.Url == uri.AbsoluteUri);
             return Task.FromResult(v is null ? new HttpResponseMessage(HttpStatusCode.NotFound) : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(v.File) });
         }
@@ -58,14 +79,16 @@ public sealed class FakeModrinth : HttpMessageHandler
             var loaders = facets.Where(f => f.All(x => x.StartsWith("categories:", StringComparison.Ordinal))).SelectMany(f => f).Select(x => x["categories:".Length..]).ToList();
             var gameVersion = facets.SelectMany(f => f).FirstOrDefault(x => x.StartsWith("versions:", StringComparison.Ordinal))?["versions:".Length..];
             var query = q["query"] ?? "";
+            var type = facets.SelectMany(f => f).FirstOrDefault(x => x.StartsWith("project_type:", StringComparison.Ordinal))?["project_type:".Length..] ?? "mod";
             body = new
             {
                 hits = Projects.Where(p => p.Slug.Contains(query, StringComparison.OrdinalIgnoreCase) || p.Title.Contains(query, StringComparison.OrdinalIgnoreCase))
-                    .Where(p => Compatible(p.Id, loaders, gameVersion).Any())
+                    .Where(p => p.Type == type && Compatible(p.Id, loaders, gameVersion).Any())
                     .Select(p => new
                     {
                         project_id = p.Id, slug = p.Slug, title = p.Title, description = p.Title + " for tests", author = p.Author, downloads = 1000,
-                        categories = new[] { "optimization" }, latest_version = Versions.Last(v => v.ProjectId == p.Id).Id, project_type = "mod",
+                        categories = new[] { "optimization" }, latest_version = Versions.Last(v => v.ProjectId == p.Id).Id, project_type = p.Type,
+                        icon_url = p.IconUrl, featured_gallery = p.ImageUrl, gallery = new[] { p.ImageUrl },
                     }),
                 total_hits = 0,
             };

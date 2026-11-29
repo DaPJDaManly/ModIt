@@ -83,9 +83,14 @@ public sealed class PathToBitmapConverter : IValueConverter
                     bitmap = Avalonia.Media.Imaging.Bitmap.DecodeToWidth(stream, width);
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException or NullReferenceException)
             {
-                bitmap = null; // a broken cache file just means no artwork
+                bitmap = null; // a broken or undecodable file just means no picture
+            }
+
+            if (Cache.Count >= 160)
+            {
+                Cache.Clear(); // bounded: pictures viewed long ago are decoded again if shown again
             }
 
             Cache[(path, width)] = bitmap;

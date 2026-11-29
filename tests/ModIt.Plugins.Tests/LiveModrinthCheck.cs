@@ -40,7 +40,23 @@ public sealed class LiveModrinthCheck : IAsyncDisposable
         Assert.Contains("1.21.1", release.Version, StringComparison.Ordinal);
         Assert.True(release.FileSize > 0);
 
-        var log = $"search: {string.Join(", ", found.Select(f => $"{f.PackageId} {f.LatestVersion}"))}\nresolve: {release.PackageId} {release.Version} deps [{string.Join(", ", release.Dependencies.Select(d => $"{d.PackageId} '{d.Version}'"))}] size {release.FileSize}";
+        // Shader packs and resource packs, with pictures (a small icon and one screenshot are downloaded and checked).
+        var shaderContext = new Dictionary<string, string>(context) { ["contentType"] = "shader" };
+        var shaders = sources.Search("modit.source.modrinth", "modit.game.minecraft:instance", "complementary", 10, CancellationToken.None, shaderContext);
+        var shader = shaders.First(p => p.PackageId.Contains("complementary", StringComparison.OrdinalIgnoreCase) && p.Images.Count > 0);
+        Assert.StartsWith("https://modrinth.com/shader/", shader.WebsiteUrl);
+        var icon = sources.Image("modit.source.modrinth", shader.IconUrl!, CancellationToken.None);
+        var picture = sources.Image("modit.source.modrinth", shader.Images[0], CancellationToken.None);
+        Assert.NotNull(icon);
+        Assert.NotNull(picture);
+        var packs = sources.Search("modit.source.modrinth", "modit.game.minecraft:instance", "faithful", 10, CancellationToken.None,
+            new Dictionary<string, string>(context) { ["contentType"] = "resourcepack" });
+        Assert.Contains(packs, p => p.WebsiteUrl!.StartsWith("https://modrinth.com/resourcepack/", StringComparison.Ordinal));
+        var shaderRelease = sources.Resolve("modit.source.modrinth", "modit.game.minecraft:instance", shader.PackageId, null, CancellationToken.None, shaderContext);
+
+        var log = $"search: {string.Join(", ", found.Select(f => $"{f.PackageId} {f.LatestVersion}"))}\nresolve: {release.PackageId} {release.Version} deps [{string.Join(", ", release.Dependencies.Select(d => $"{d.PackageId} '{d.Version}'"))}] size {release.FileSize}" +
+                  $"\nshader: {shader.PackageId} {shaderRelease.Version} icon {Path.GetFileName(icon)} picture {Path.GetFileName(picture)} ({shader.Images.Count} pictures)" +
+                  $"\npacks: {string.Join(", ", packs.Take(5).Select(p => p.PackageId))}";
         await File.WriteAllTextAsync(Path.Combine(Path.GetTempPath(), "modit-live-modrinth.log"), log);
     }
 

@@ -30,6 +30,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
                         ProfileImportLabel = described.ProfileImport?.Label is { Length: > 0 and <= 120 } label ? label : null,
                         ProfileImportPatterns = described.ProfileImport?.FilePatterns.Where(p => p.Length <= 40 && !p.Contains('/') && !p.Contains('\\')).Take(8).ToList() ?? [],
                         CanPublish = described.CanPublish,
+                        ContentTypes = described.ContentTypes.Where(t => System.Text.RegularExpressions.Regex.IsMatch(t, "^[a-z][a-z0-9-]{0,23}$")).Take(10).DefaultIfEmpty("mod").ToList(),
                     });
                 }
             }
@@ -47,7 +48,83 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
     public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
     {
         var result = Call<SourceSearchResult>(sourcePluginId, Methods.SourceSearch, new SourceSearchParams(gameKey, query, Math.Clamp(limit, 1, 200)) { Context = context }, SearchTimeout, cancellationToken);
-        return result.Packages.Select(p => new SourcePackage(p.PackageId, p.Name, p.Owner, p.Summary, p.LatestVersion, p.Downloads, p.Categories, p.Deprecated, p.Nsfw, p.WebsiteUrl)).ToList();
+        return result.Packages.Select(p => new SourcePackage(p.PackageId, p.Name, p.Owner, p.Summary, p.LatestVersion, p.Downloads, p.Categories, p.Deprecated, p.Nsfw, p.WebsiteUrl)
+        {
+            IconUrl = HttpsUrl(p.IconUrl),
+            Images = p.Images.Select(HttpsUrl).OfType<string>().Distinct().Take(20).ToList(),
+        }).ToList();
+    }
+
+    private static string? HttpsUrl(string? url) =>
+        url is { Length: <= 1000 } && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps ? u.AbsoluteUri : null;
+
+    private const long MaxImageBytes = 12L * 1024 * 1024;
+
+    /// <summary>
+    /// Downloads a picture a source listed, only from the source's own allowed sites, up to 12 MiB, and keeps it only if
+    /// its bytes are a PNG, JPEG, GIF, WebP or BMP image. Cached by URL in the plugin data folder.
+    /// </summary>
+    public string? Image(string sourcePluginId, string url, CancellationToken cancellationToken)
+    {
+        if (HttpsUrl(url) is not { } safe || manager.NetScope(sourcePluginId) is not { Count: > 0 } scope || !ManifestValidator.HostInScope(new Uri(safe), scope))
+        {
+            return null;
+        }
+
+        var cache = Path.Combine(manager.Options.DataRoot, ".image-cache");
+        var key = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(safe)));
+        var existing = Directory.Exists(cache)
+            ? Directory.GetFiles(cache, key + ".*").FirstOrDefault(f => Path.GetExtension(f) is ".png" or ".jpg" or ".gif" or ".webp" or ".bmp")
+            : null;
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        Directory.CreateDirectory(cache);
+        var temp = Path.Combine(cache, key + ".download");
+        try
+        {
+            manager.Http.DownloadAsync(safe, scope, temp, MaxImageBytes, null, cancellationToken).GetAwaiter().GetResult();
+            var extension = ImageExtension(temp);
+            if (extension is null)
+            {
+                return null;
+            }
+
+            var target = Path.Combine(cache, key + extension);
+            File.Move(temp, target, overwrite: true);
+            return target;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or NetworkDeniedException or IOException or TaskCanceledException)
+        {
+            return null;
+        }
+        finally
+        {
+            if (File.Exists(temp))
+            {
+                File.Delete(temp);
+            }
+        }
+    }
+
+    /// <summary>The file's real image type from its first bytes, or null if it isn't a picture ModIt shows.</summary>
+    internal static string? ImageExtension(string path)
+    {
+        Span<byte> head = stackalloc byte[12];
+        using var stream = File.OpenRead(path);
+        var n = stream.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+        head = head[..n];
+        return head switch
+        {
+            [0x89, 0x50, 0x4E, 0x47, ..] => ".png",
+            [0xFF, 0xD8, 0xFF, ..] => ".jpg",
+            [0x47, 0x49, 0x46, 0x38, ..] => ".gif",
+            [0x52, 0x49, 0x46, 0x46, _, _, _, _, 0x57, 0x45, 0x42, 0x50] => ".webp",
+            [0x42, 0x4D, ..] => ".bmp",
+            _ => null,
+        };
     }
 
     public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)

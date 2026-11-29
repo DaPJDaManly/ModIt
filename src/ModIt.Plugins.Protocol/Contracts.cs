@@ -211,7 +211,8 @@ public sealed record LaunchDto
 /// that folder, e.g. "resourcepacks/"), "browse" (mod sources), "order" (the order the plugin generates, e.g. a load
 /// order), "files" (what deploying will change, and file conflicts), "settings" (the game's settings).
 /// </summary>
-public sealed record GameViewDto(string Id, string Label, string Kind, string? PathPrefix = null, string? Description = null);
+/// <para>A "browse" view may name a Content type (e.g. "shader", "resourcepack"; none: mods) that mod sources filter by.</para>
+public sealed record GameViewDto(string Id, string Label, string Kind, string? PathPrefix = null, string? Description = null, string? Content = null);
 
 /// <summary>A setting: free text when Options is empty, otherwise one of Options.</summary>
 public sealed record GameSettingDto(string Key, string Label, IReadOnlyList<string> Options, string? Default = null, string? Description = null);
@@ -322,6 +323,12 @@ public sealed record SourceDescribeResult(string DisplayName, IReadOnlyList<Sour
 
     /// <summary>If the source can import other managers' profiles (source/readProfile): what to call it and which files to offer.</summary>
     public ProfileImportDto? ProfileImport { get; init; }
+
+    /// <summary>
+    /// What the source can browse (passed as "contentType" in the context of search, resolve and download): "mod"
+    /// (the default) and e.g. "shader", "resourcepack".
+    /// </summary>
+    public IReadOnlyList<string> ContentTypes { get; init; } = ["mod"];
 }
 
 public sealed record ProfileImportDto(string Label, IReadOnlyList<string> FilePatterns);
@@ -353,6 +360,12 @@ public sealed record SourcePackageDto
     public bool Nsfw { get; init; }
 
     public string? WebsiteUrl { get; init; }
+
+    /// <summary>A small square picture of the package (https; the host downloads and checks it).</summary>
+    public string? IconUrl { get; init; }
+
+    /// <summary>Screenshots and other pictures of the package (https), featured first.</summary>
+    public IReadOnlyList<string> Images { get; init; } = [];
 }
 
 public sealed record SourceSearchResult(IReadOnlyList<SourcePackageDto> Packages);

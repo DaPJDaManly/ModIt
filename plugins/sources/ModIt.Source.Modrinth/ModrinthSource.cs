@@ -24,12 +24,14 @@ public sealed partial class ModrinthSource : SourcePlugin
         Task.FromResult(new SourceDescribeResult("Modrinth", [new SourceGameDto(GameKey, null)], "https://modrinth.com/legal/terms")
         {
             ProfileImport = new ProfileImportDto("modpack (.mrpack or CurseForge .zip)", ["*.mrpack", "*.zip"]),
+            ContentTypes = ["mod", "shader", "resourcepack"],
         });
 
     public override async Task<SourceSearchResult> SearchAsync(SourceSearchParams request, CancellationToken cancellationToken)
     {
         Require(request.GameKey);
-        var facets = new List<string[]> { new[] { "project_type:mod" } };
+        var content = ContentType(request.Context);
+        var facets = new List<string[]> { new[] { "project_type:" + content } };
         var (loaders, gameVersion) = Filters(request.Context);
         if (loaders.Count > 0)
         {
@@ -59,7 +61,9 @@ public sealed partial class ModrinthSource : SourcePlugin
             LatestVersion = h.LatestVersion is not null && numbers.TryGetValue(h.LatestVersion, out var n) ? n : "",
             Downloads = h.Downloads,
             Categories = h.Categories ?? [],
-            WebsiteUrl = $"https://modrinth.com/mod/{h.Slug ?? h.ProjectId}",
+            WebsiteUrl = $"https://modrinth.com/{content}/{h.Slug ?? h.ProjectId}",
+            IconUrl = string.IsNullOrEmpty(h.IconUrl) ? null : h.IconUrl,
+            Images = new[] { h.FeaturedGallery }.Concat(h.Gallery ?? []).OfType<string>().Where(u => u.Length > 0).Distinct().ToList(),
         }).ToList());
     }
 
@@ -396,10 +400,14 @@ public sealed partial class ModrinthSource : SourcePlugin
     private static string DescribeFilter(List<string> loaders, string? gameVersion) =>
         string.Join(" ", new[] { loaders.FirstOrDefault(), gameVersion }.Where(s => s is not null)) is { Length: > 0 } s ? s : "this game";
 
-    /// <summary>Quilt instances also accept Fabric mods.</summary>
+    /// <summary>What is browsed: "mod" (default), "shader" or "resourcepack" (Modrinth's project types).</summary>
+    private static string ContentType(IReadOnlyDictionary<string, string>? context) =>
+        context?.GetValueOrDefault("contentType") is "shader" or "resourcepack" ? context["contentType"] : "mod";
+
+    /// <summary>Quilt instances also accept Fabric mods. Shader and resource packs don't depend on the mod loader.</summary>
     private static (List<string> Loaders, string? GameVersion) Filters(IReadOnlyDictionary<string, string>? context)
     {
-        var loader = context?.GetValueOrDefault("loader");
+        var loader = ContentType(context) == "mod" ? context?.GetValueOrDefault("loader") : null;
         var loaders = loader switch
         {
             null or "" => new List<string>(),
@@ -497,6 +505,12 @@ internal sealed class MrHit
     public List<string>? Categories { get; set; }
 
     public string? LatestVersion { get; set; }
+
+    public string? IconUrl { get; set; }
+
+    public List<string>? Gallery { get; set; }
+
+    public string? FeaturedGallery { get; set; }
 }
 
 internal sealed class MrProject

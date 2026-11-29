@@ -40,7 +40,7 @@ public sealed record GameTypeDescriptor(
 }
 
 /// <summary>A workspace view: Kind is one of GameView.Kinds; PathPrefix narrows a "mods" view to mods with files under that folder.</summary>
-public sealed record GameView(string Id, string Label, string Kind, string? PathPrefix, string? Description)
+public sealed record GameView(string Id, string Label, string Kind, string? PathPrefix, string? Description, string? Content = null)
 {
     public static readonly IReadOnlySet<string> Kinds = new HashSet<string>(StringComparer.Ordinal) { "overview", "mods", "browse", "order", "files", "settings" };
 }

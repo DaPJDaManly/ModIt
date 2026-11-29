@@ -67,6 +67,7 @@ public sealed partial class ThunderstoreSource : SourcePlugin
                 Deprecated = p.Deprecated,
                 Nsfw = p.Nsfw,
                 WebsiteUrl = p.PackageUrl,
+                IconUrl = p.Latest.Icon,
             })
             .ToList();
         return new SourceSearchResult(ranked);
@@ -272,4 +273,7 @@ internal sealed class TsVersion
     public long Downloads { get; set; }
 
     public long? FileSize { get; set; }
+
+    /// <summary>The package icon (Thunderstore's package list includes it on each version).</summary>
+    public string? Icon { get; set; }
 }

@@ -142,6 +142,49 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         Assert.Equal(File.ReadAllBytes(pack), File.ReadAllBytes(Path.Combine(instance, "resourcepacks", "Faithful_32x.zip")));
     }
 
+    /// <summary>
+    /// Shader packs and resource packs are browsed and installed like mods (no mod-loader filter), land in their folders,
+    /// and results carry pictures the host downloads only from the source's sites and only if they're real images.
+    /// </summary>
+    [Fact]
+    public void ShaderAndResourcePacks_AreBrowsedInstalled_AndPicturesAreChecked()
+    {
+        _web.Projects.Add(new("SHADER01", "complementary", "Complementary Shaders", "EminGT", "shader"));
+        _web.Versions.Add(new("SHADV001", "SHADER01", "r5.2", ["iris", "optifine"], ["1.21.1"], "Complementary_r5.2.zip",
+            FakeThunderstore.Zip(("shaders/composite.fsh", "void main(){}"), ("shaders/lang/en_us.lang", "x")), []));
+        _web.Projects.Add(new("PACK0001", "faithful", "Faithful 32x", "xMrVizzy", "resourcepack"));
+        _web.Versions.Add(new("PACKV001", "PACK0001", "1.21", ["minecraft"], ["1.21.1"], "Faithful-32x.zip",
+            FakeThunderstore.Zip(("pack.mcmeta", "{}"), ("assets/minecraft/textures/block/stone.png", "x")), []));
+        var (core, _, instance) = Start();
+        var source = Assert.Single(core.Sources.SourcesFor("modit.game.minecraft:instance"), s => s.PluginId == Source);
+        Assert.Equal(["mod", "shader", "resourcepack"], source.ContentTypes);
+
+        var shaders = core.Sources.Search(Source, "modit.game.minecraft:instance", "", 20, CancellationToken.None, core.SourceContext("mc", "shader"));
+        var shader = Assert.Single(shaders); // only shader packs, and not filtered by the instance's loader (fabric)
+        Assert.Equal("complementary", shader.PackageId);
+        Assert.Equal("https://modrinth.com/shader/complementary", shader.WebsiteUrl);
+        Assert.Equal(["https://cdn.modrinth.com/data/SHADER01/images/shot.png"], shader.Images);
+        Assert.DoesNotContain(core.Sources.Search(Source, "modit.game.minecraft:instance", "", 20, CancellationToken.None, core.SourceContext("mc")), p => p.PackageId == "complementary");
+
+        core.InstallFromSource("mc", Source, "complementary", null, "Main", contentType: "shader");
+        core.InstallFromSource("mc", Source, "faithful", null, "Main", contentType: "resourcepack");
+        core.Deploy("mc", "Main");
+        Assert.True(File.Exists(Path.Combine(instance, "shaderpacks", "Complementary_r5.2.zip")));
+        Assert.True(File.Exists(Path.Combine(instance, "resourcepacks", "Faithful-32x.zip")));
+
+        // Pictures: downloaded once, cached, and only real images from the source's own sites.
+        var icon = core.Sources.Image(Source, shader.IconUrl!, CancellationToken.None);
+        Assert.NotNull(icon);
+        Assert.Equal(FakeModrinth.Png, File.ReadAllBytes(icon));
+        var downloads = _web.Count("/icon.png");
+        Assert.Equal(icon, core.Sources.Image(Source, shader.IconUrl!, CancellationToken.None));
+        Assert.Equal(downloads, _web.Count("/icon.png"));
+        _web.NotAnImageUrl = "https://cdn.modrinth.com/data/SHADER01/images/fake.png";
+        Assert.Null(core.Sources.Image(Source, _web.NotAnImageUrl, CancellationToken.None));
+        Assert.Null(core.Sources.Image(Source, "https://example.com/icon.png", CancellationToken.None)); // not Modrinth's site
+        Assert.Null(core.Sources.Image(Source, "http://cdn.modrinth.com/data/SHADER01/icon.png", CancellationToken.None)); // not https
+    }
+
     /// <summary>A zip holding only separate mods and packs installs as one mod each; a zip with configs stays one bundle.</summary>
     [Fact]
     public void ZipOfMods_InstallsEachModSeparately()
