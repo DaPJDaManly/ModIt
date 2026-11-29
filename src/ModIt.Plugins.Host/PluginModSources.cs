@@ -1,0 +1,109 @@
+using System.Text.Json;
+using ModIt.Core;
+using ModIt.Installation;
+using ModIt.Plugins.Protocol;
+
+namespace ModIt.Plugins.Host;
+
+/// <summary>Adapts sandboxed source plugins to the core's <see cref="IModSources"/> seam.</summary>
+public sealed class PluginModSources(PluginManager manager) : IModSources
+{
+    private static readonly TimeSpan SearchTimeout = TimeSpan.FromSeconds(120); // first search may build the index
+    private volatile IReadOnlyList<ModSourceInfo> _sources = [];
+
+    public IReadOnlyList<ModSourceInfo> All => _sources;
+
+    /// <summary>Asks every enabled source plugin which games it serves.</summary>
+    public async Task RefreshAsync(CancellationToken cancellationToken = default)
+    {
+        var result = new List<ModSourceInfo>();
+        foreach (var plugin in manager.List().Where(p => p.Kind == "source" && p.Enabled && p.Problems.Count == 0))
+        {
+            try
+            {
+                var node = await manager.RequestAsync(plugin.Id, Methods.SourceDescribe, null, cancellationToken: cancellationToken).ConfigureAwait(false);
+                var described = node.Deserialize<SourceDescribeResult>(JsonRpcConnection.JsonOptions);
+                foreach (var g in described?.Games ?? [])
+                {
+                    result.Add(new ModSourceInfo(plugin.Id, described!.DisplayName, g.GameKey));
+                }
+            }
+            catch (Exception ex) when (ex is PluginUnavailableException or RemoteRpcException or JsonException)
+            {
+            }
+        }
+
+        _sources = result;
+    }
+
+    public IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey) =>
+        _sources.Where(s => s.GameKey == gameKey && manager.IsUsable(s.PluginId)).ToList();
+
+    public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken)
+    {
+        var result = Call<SourceSearchResult>(sourcePluginId, Methods.SourceSearch, new SourceSearchParams(gameKey, query, Math.Clamp(limit, 1, 200)), SearchTimeout, cancellationToken);
+        return result.Packages.Select(p => new SourcePackage(p.PackageId, p.Name, p.Owner, p.Summary, p.LatestVersion, p.Downloads, p.Categories, p.Deprecated, p.Nsfw, p.WebsiteUrl)).ToList();
+    }
+
+    public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken)
+    {
+        var r = Call<SourceReleaseDto>(sourcePluginId, Methods.SourceResolve, new SourceResolveParams(gameKey, packageId, version), SearchTimeout, cancellationToken);
+        return new PackageRelease(r.PackageId, r.Version, r.Dependencies.Select(d => new PackageDependency(d.PackageId, d.Version)).ToList(), r.FileSize);
+    }
+
+    public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken)
+    {
+        var ticket = Call<DownloadTicket>(sourcePluginId, Methods.SourceDownload, new SourceDownloadParams(gameKey, release.PackageId, release.Version), TimeSpan.FromSeconds(30), cancellationToken);
+        var scope = manager.NetScope(sourcePluginId);
+        if (scope.Count == 0)
+        {
+            throw new ModItException($"The mod source '{sourcePluginId}' isn't allowed to download (no network permission).");
+        }
+
+        // The host performs the download; the plugin only says from where. File name is ours, not the plugin's.
+        var safeName = string.Concat(Path.GetFileName(ticket.FileName).Select(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_'));
+        var path = Path.Combine(targetDirectory, string.IsNullOrEmpty(safeName) ? "download.zip" : safeName);
+        var limit = Math.Min(manager.Options.MaxDownloadBytes, (ticket.ExpectedSize ?? release.FileSize ?? manager.Options.MaxDownloadBytes) * 2 + 1024 * 1024);
+        try
+        {
+            var (bytes, _) = manager.Http.DownloadAsync(ticket.Url, scope, path, limit,
+                    progress is null ? null : new Progress<(long Done, long? Total)>(p => progress.Report(new JobProgress("download", p.Done, p.Total ?? 0, release.PackageId))),
+                    cancellationToken)
+                .GetAwaiter().GetResult(); // runs on a background job thread
+            if (ticket.ExpectedSize is long expected && expected > 0 && bytes != expected)
+            {
+                File.Delete(path);
+                throw new ModItException($"Download of {release.PackageId} {release.Version} was {bytes:N0} bytes, expected {expected:N0}. Discarded.");
+            }
+
+            manager.Audit.Record(sourcePluginId, "download", "allowed", $"{release.PackageId} {release.Version} ({bytes:N0} bytes)");
+            return path;
+        }
+        catch (NetworkDeniedException ex)
+        {
+            manager.Audit.Record(sourcePluginId, "download", "denied", ex.Message);
+            throw new ModItException($"Download blocked: {ex.Message}");
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new ModItException($"Download of {release.PackageId} failed: {ex.Message}");
+        }
+    }
+
+    private T Call<T>(string pluginId, string method, object request, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var node = manager.RequestAsync(pluginId, method, request, timeout, cancellationToken).GetAwaiter().GetResult();
+            return node.Deserialize<T>(JsonRpcConnection.JsonOptions) ?? throw new ModItException($"The mod source '{pluginId}' returned nothing.");
+        }
+        catch (PluginUnavailableException ex)
+        {
+            throw new ModItException(ex.Message);
+        }
+        catch (RemoteRpcException ex)
+        {
+            throw new ModItException(ex.Message);
+        }
+    }
+}

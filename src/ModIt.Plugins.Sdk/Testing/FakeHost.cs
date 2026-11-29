@@ -62,6 +62,37 @@ public sealed class FakeHost : IHostApi
         return Task.CompletedTask;
     }
 
+    /// <summary>Canned responses by URL: text bodies, or bytes written to SaveTo under <see cref="DataDirectory"/>.</summary>
+    public Dictionary<string, byte[]> Web { get; } = [];
+
+    public HashSet<string> AllowedHosts { get; } = [];
+
+    public string DataDirectory { get; set; } = Path.GetTempPath();
+
+    public async Task<NetFetchResult> NetFetchAsync(string url, string? saveTo = null, long maxBytes = 64L * 1024 * 1024, CancellationToken cancellationToken = default)
+    {
+        Require(Permissions.NetHttp);
+        if (!ManifestValidator.HostInScope(new Uri(url), AllowedHosts))
+        {
+            throw new RpcErrorException(RpcErrorCodes.ApplicationError, $"Host not allowed: {url}", ErrorCodes.PermissionDenied);
+        }
+
+        if (!Web.TryGetValue(url, out var body))
+        {
+            return new NetFetchResult(404, "", null, null);
+        }
+
+        if (saveTo is null)
+        {
+            return new NetFetchResult(200, System.Text.Encoding.UTF8.GetString(body), null, null);
+        }
+
+        var path = Path.Combine(DataDirectory, saveTo);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllBytesAsync(path, body, cancellationToken);
+        return new NetFetchResult(200, null, body.Length, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(body)));
+    }
+
     private Dictionary<string, string> Resolve(string handle) =>
         Handles.TryGetValue(handle, out var files) ? files : throw new RpcErrorException(RpcErrorCodes.InvalidParams, "Unknown handle.", ErrorCodes.InvalidHandle);
 

@@ -19,6 +19,9 @@ public interface IHostApi
     Task KvSetAsync(string key, string value, CancellationToken cancellationToken = default);
 
     Task KvDeleteAsync(string key, CancellationToken cancellationToken = default);
+
+    /// <summary>HTTPS GET through the host, limited to the hosts in the plugin's net.http scope.</summary>
+    Task<NetFetchResult> NetFetchAsync(string url, string? saveTo = null, long maxBytes = 64L * 1024 * 1024, CancellationToken cancellationToken = default);
 }
 
 public abstract class PluginBase
@@ -32,6 +35,13 @@ public abstract class PluginBase
     public IReadOnlyList<string> GrantedPermissions { get; private set; } = [];
 
     protected virtual IEnumerable<string> Capabilities => [];
+
+    /// <summary>
+    /// The plugin's private writable folder (the only folder it can write to). Files saved by host/net.fetch with
+    /// SaveTo land here. Set by the host as MODIT_PLUGIN_DATA (TEMP is rewritten by Windows for sandboxed processes).
+    /// </summary>
+    protected static string DataDirectory =>
+        Environment.GetEnvironmentVariable("MODIT_PLUGIN_DATA") ?? Environment.GetEnvironmentVariable("TEMP") ?? Path.GetTempPath();
 
     internal IEnumerable<string> GetCapabilities() => Capabilities;
 
@@ -54,6 +64,21 @@ public abstract class GamePlugin : PluginBase
     public abstract Task<GameDescribeResult> DescribeAsync(CancellationToken cancellationToken);
 
     public abstract Task<PlanInstallResult> PlanInstallAsync(PlanInstallParams request, CancellationToken cancellationToken);
+}
+
+/// <summary>Base class for mod source plugins (MOD_SOURCE_INTEGRATION_SPEC.md §3).</summary>
+public abstract class SourcePlugin : PluginBase
+{
+    protected override IEnumerable<string> Capabilities => ["source.describe", "source.search", "source.resolve", "source.download"];
+
+    public abstract Task<SourceDescribeResult> DescribeAsync(CancellationToken cancellationToken);
+
+    public abstract Task<SourceSearchResult> SearchAsync(SourceSearchParams request, CancellationToken cancellationToken);
+
+    public abstract Task<SourceReleaseDto> ResolveAsync(SourceResolveParams request, CancellationToken cancellationToken);
+
+    /// <summary>Returns where the host may download the release from (the host downloads; plugins never write mod files).</summary>
+    public abstract Task<DownloadTicket> DownloadAsync(SourceDownloadParams request, CancellationToken cancellationToken);
 }
 
 /// <summary>Runs a plugin: JSON-RPC over stdin/stdout, handshake, dispatch, and orderly shutdown.</summary>
@@ -107,6 +132,14 @@ public static class PluginRuntime
                 return Serialize(await game.DescribeAsync(ct).ConfigureAwait(false));
             case Methods.GamePlanInstall when plugin is GamePlugin game:
                 return Serialize(await game.PlanInstallAsync(Deserialize<PlanInstallParams>(parameters), ct).ConfigureAwait(false));
+            case Methods.SourceDescribe when plugin is SourcePlugin source:
+                return Serialize(await source.DescribeAsync(ct).ConfigureAwait(false));
+            case Methods.SourceSearch when plugin is SourcePlugin source:
+                return Serialize(await source.SearchAsync(Deserialize<SourceSearchParams>(parameters), ct).ConfigureAwait(false));
+            case Methods.SourceResolve when plugin is SourcePlugin source:
+                return Serialize(await source.ResolveAsync(Deserialize<SourceResolveParams>(parameters), ct).ConfigureAwait(false));
+            case Methods.SourceDownload when plugin is SourcePlugin source:
+                return Serialize(await source.DownloadAsync(Deserialize<SourceDownloadParams>(parameters), ct).ConfigureAwait(false));
             default:
                 return await plugin.OnRequestAsync(method, parameters, ct).ConfigureAwait(false);
         }
@@ -138,5 +171,8 @@ public static class PluginRuntime
 
         public Task KvDeleteAsync(string key, CancellationToken cancellationToken = default) =>
             connection.RequestAsync(Methods.HostKvDelete, new KvGetParams(key), Timeout, cancellationToken);
+
+        public async Task<NetFetchResult> NetFetchAsync(string url, string? saveTo = null, long maxBytes = 64L * 1024 * 1024, CancellationToken cancellationToken = default) =>
+            (await connection.RequestAsync<NetFetchResult>(Methods.HostNetFetch, new NetFetchParams(url, saveTo, maxBytes), TimeSpan.FromMinutes(5), cancellationToken).ConfigureAwait(false))!;
     }
 }

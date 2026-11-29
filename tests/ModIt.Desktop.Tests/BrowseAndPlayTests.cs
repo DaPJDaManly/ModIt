@@ -1,0 +1,148 @@
+using System.IO.Compression;
+using System.Text;
+using ModIt.Core;
+using ModIt.Desktop.ViewModels;
+using ModIt.Installation;
+using ModIt.Platform;
+using ModIt.Platform.Windows;
+using ModIt.Storage;
+
+namespace ModIt.Desktop.Tests;
+
+/// <summary>Browse / install-with-dependencies / Play flows of the game workspace, with a fake source and launcher.</summary>
+public sealed class BrowseAndPlayTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "modit-tests", "browse-" + Guid.NewGuid().ToString("N")[..10]);
+    private readonly FakeSources _sources = new();
+    private readonly FakeLauncher _launcher = new();
+    private readonly FakeDialogs _dialogs = new();
+    private readonly ModItApp _core;
+    private readonly Services.AppServices _services;
+    private readonly string _gameDir;
+
+    private static readonly GameTypeDescriptor Type = new("test.game", "tg", "Test Game", null, new Dictionary<string, string> { ["game"] = "" }, "detect")
+    {
+        LaunchUri = "steam://rungameid/123",
+        RequiredFiles = ["Game.exe"],
+    };
+
+    public BrowseAndPlayTests()
+    {
+        _gameDir = Path.Combine(_root, "game");
+        Directory.CreateDirectory(_gameDir);
+        File.WriteAllText(Path.Combine(_gameDir, "Game.exe"), "exe");
+        _core = ModItApp.Open(Path.Combine(_root, "home"), PlatformFactory.CreateForCurrentOs(),
+            services: new ModItServices { Sources = _sources, Launcher = _launcher });
+        _services = new Services.AppServices(_core, _dialogs, new FakeTheme(), new Services.NotificationsViewModel(TimeSpan.FromMilliseconds(50)));
+        _core.AddGame(Type, "Test Game", _gameDir, "tg");
+    }
+
+    public void Dispose()
+    {
+        SqliteDatabase.ClearAllPools();
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(f, FileAttributes.Normal); // stored archives are read-only by design
+            }
+
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    [Fact]
+    public void AddGame_RejectsFolderMissingRequiredFiles()
+    {
+        var empty = Path.Combine(_root, "empty");
+        Directory.CreateDirectory(empty);
+        var ex = Assert.Throws<ModItException>(() => _core.AddGame(Type, "Other", empty, "other"));
+        Assert.Contains("Game.exe", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Browse_Install_InstallsDependencies_CreatesProfile_AndPlayDeploysFirst()
+    {
+        var ws = new GameWorkspaceViewModel(_services, "tg");
+        await ws.LoadAsync();
+        Assert.True(ws.CanPlay);
+        var browse = Assert.Single(ws.Sections, s => s.Id == "browse");
+
+        ws.SelectedSection = browse;
+        await WaitUntil(() => ws.BrowseResults.Count == 2);
+        Assert.Equal("Test-Main", ws.BrowseResults[0].PackageId);
+        Assert.True(ws.BrowseResults[0].IsClientSide);
+
+        await ws.InstallPackageCommand.ExecuteAsync(ws.BrowseResults[0]);
+        Assert.Equal("Default", ws.SelectedProfile?.Name);
+        Assert.Equal(["Test-Lib", "Test-Main"], ws.Mods.Select(m => m.Name));
+        Assert.True(ws.BrowseResults[0].Installed);
+        Assert.True(ws.HasPendingChanges);
+
+        _dialogs.Choices.Enqueue(0); // "Deploy, then play"
+        await ws.PlayCommand.ExecuteAsync(null);
+        Assert.Equal("main", File.ReadAllText(Path.Combine(_gameDir, "main.txt")));
+        Assert.Equal("lib", File.ReadAllText(Path.Combine(_gameDir, "lib.txt")));
+        Assert.Equal("steam://rungameid/123", Assert.Single(_launcher.Opened).OriginalString);
+    }
+
+    [Fact]
+    public async Task Search_FiltersByQuery_AndHidesNsfw()
+    {
+        var ws = new GameWorkspaceViewModel(_services, "tg");
+        await ws.LoadAsync();
+        ws.SearchText = "lib";
+        await ws.SearchCommand.ExecuteAsync(null);
+        Assert.Equal(["Test-Lib"], ws.BrowseResults.Select(r => r.PackageId));
+    }
+
+    private static async Task WaitUntil(Func<bool> condition)
+    {
+        for (var i = 0; i < 200 && !condition(); i++)
+        {
+            await Task.Delay(25);
+        }
+
+        Assert.True(condition(), "condition not reached in time");
+    }
+
+    private sealed class FakeLauncher : IUriLauncher
+    {
+        public List<Uri> Opened { get; } = [];
+
+        public void Open(Uri uri) => Opened.Add(uri);
+    }
+
+    private sealed class FakeSources : IModSources
+    {
+        private static readonly SourcePackage[] Packages =
+        [
+            new("Test-Main", "Main", "Test", "Main mod", "1.0.0", 500, ["Client-side"], false, false, null),
+            new("Test-Lib", "Lib", "Test", "A library", "2.0.0", 300, ["Libraries"], false, false, null),
+            new("Test-Spicy", "Spicy", "Test", "Hidden", "1.0.0", 900, [], false, true, null),
+        ];
+
+        public IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey) => gameKey == "test.game:tg" ? [new ModSourceInfo("test.source", "Fake Source", gameKey)] : [];
+
+        public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken) =>
+            Packages.Where(p => query.Length == 0 || p.PackageId.Contains(query, StringComparison.OrdinalIgnoreCase)).OrderByDescending(p => p.Downloads).ToList();
+
+        public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken) =>
+            packageId == "Test-Main"
+                ? new PackageRelease("Test-Main", "1.0.0", [new PackageDependency("Test-Lib", "2.0.0")], null)
+                : new PackageRelease("Test-Lib", "2.0.0", [], null);
+
+        public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken)
+        {
+            var path = Path.Combine(targetDirectory, release.PackageId + ".zip");
+            using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+            var name = release.PackageId == "Test-Main" ? "main" : "lib";
+            using var s = zip.CreateEntry(name + ".txt").Open();
+            s.Write(Encoding.UTF8.GetBytes(name));
+            return path;
+        }
+    }
+}

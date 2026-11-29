@@ -22,8 +22,15 @@ public static class Methods
     public const string GameDescribe = "game/describe";
     public const string GamePlanInstall = "game/planInstall";
 
+    // source contract (host → plugin)
+    public const string SourceDescribe = "source/describe";
+    public const string SourceSearch = "source/search";
+    public const string SourceResolve = "source/resolve";
+    public const string SourceDownload = "source/download";
+
     // host API (plugin → host)
     public const string HostLog = "host/log";
+    public const string HostNetFetch = "host/net.fetch";
     public const string HostFsReadText = "host/fs.readText";
     public const string HostFsList = "host/fs.list";
     public const string HostKvGet = "host/kv.get";
@@ -61,6 +68,15 @@ public sealed record GameTypeInfo
     public string AddMode { get; init; } = "folder";
 
     public string ProfileTerm { get; init; } = "Profile";
+
+    /// <summary>Steam app id; the host finds the installation (plugins never scan disks).</summary>
+    public string? SteamAppId { get; init; }
+
+    /// <summary>Files that must exist in the installation folder (e.g. the game executable).</summary>
+    public IReadOnlyList<string> RequiredFiles { get; init; } = [];
+
+    /// <summary>How to start the game (only steam:// URIs are accepted by the host today).</summary>
+    public string? LaunchUri { get; init; }
 }
 
 public sealed record GameDescribeResult(IReadOnlyList<GameTypeInfo> Games);
@@ -76,6 +92,9 @@ public sealed record PlanInstallParams
     public required string ArchiveHandle { get; init; }
 
     public string? ArchiveFileName { get; init; }
+
+    /// <summary>Package identity when the archive came from a mod source (e.g. "Owner-Name-1.0.0").</summary>
+    public string? PackageHint { get; init; }
 }
 
 public sealed record MappingRuleDto(string From, string Root, string To);
@@ -93,7 +112,63 @@ public sealed record PlanInstallResult
     public IReadOnlyList<string> Notes { get; init; } = [];
 }
 
+// ---------------------------------------------------------------- source contract (MOD_SOURCE_INTEGRATION_SPEC.md §3)
+
+/// <summary>A game the source serves. GameKey is "gamePluginId:gameType" (e.g. "modit.game.repo:repo").</summary>
+public sealed record SourceGameDto(string GameKey, string? Community);
+
+public sealed record SourceDescribeResult(string DisplayName, IReadOnlyList<SourceGameDto> Games, string? TermsUrl = null);
+
+public sealed record SourceSearchParams(string GameKey, string Query, int Limit = 50);
+
+public sealed record SourcePackageDto
+{
+    public required string PackageId { get; init; }
+
+    public required string Name { get; init; }
+
+    public required string Owner { get; init; }
+
+    public string? Summary { get; init; }
+
+    public required string LatestVersion { get; init; }
+
+    public long Downloads { get; init; }
+
+    public IReadOnlyList<string> Categories { get; init; } = [];
+
+    public bool Deprecated { get; init; }
+
+    public bool Nsfw { get; init; }
+
+    public string? WebsiteUrl { get; init; }
+}
+
+public sealed record SourceSearchResult(IReadOnlyList<SourcePackageDto> Packages);
+
+public sealed record SourceResolveParams(string GameKey, string PackageId, string? Version);
+
+public sealed record DependencyDto(string PackageId, string Version);
+
+public sealed record SourceReleaseDto(string PackageId, string Version, IReadOnlyList<DependencyDto> Dependencies, long? FileSize);
+
+public sealed record SourceDownloadParams(string GameKey, string PackageId, string Version);
+
+/// <summary>
+/// Where the host may download a release from. The host performs the download itself, only from hosts in the
+/// plugin's declared net.http scope, and checks the size.
+/// </summary>
+public sealed record DownloadTicket(string Url, string FileName, long? ExpectedSize);
+
 // ---------------------------------------------------------------- host API
+
+/// <summary>
+/// HTTPS GET through the host. With SaveTo set, the body is written to that path inside the plugin's own data
+/// folder (for large data such as package indexes); otherwise the body is returned as text (≤ 4 MiB).
+/// </summary>
+public sealed record NetFetchParams(string Url, string? SaveTo = null, long MaxBytes = 64L * 1024 * 1024);
+
+public sealed record NetFetchResult(int Status, string? Text, long? SavedBytes, string? Sha256);
 
 public sealed record LogParams(string Level, string Message);
 

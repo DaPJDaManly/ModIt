@@ -1,0 +1,15 @@
+{
+  "id": "modit.game.repo",
+  "kind": "game",
+  "name": "R.E.P.O.",
+  "version": "1.0.0",
+  "publisher": { "id": "modit", "name": "ModIt" },
+  "license": "MPL-2.0",
+  "description": "Supports R.E.P.O. (Steam): finds the game, installs BepInEx and Thunderstore mods into the right folders, and launches through Steam.",
+  "api": { "version": "^1.0" },
+  "entry": { "runtime": "dotnet", "path": "ModIt.Game.Repo.dll" },
+  "permissions": [
+    { "name": "fs.archive.read", "reason": "Read a mod's manifest to identify it when it wasn't downloaded through ModIt" }
+  ],
+  "platforms": [ "windows-x64" ]
+}

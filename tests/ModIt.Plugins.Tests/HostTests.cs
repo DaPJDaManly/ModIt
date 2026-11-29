@@ -46,6 +46,7 @@ public sealed class HostEnv : IAsyncDisposable
     public string AddChaosVariant(string id, string publisher = "modit", string[]? args = null, string[]? permissions = null, string api = "^1.0")
     {
         var source = Path.Combine(AppContext.BaseDirectory, "plugins", "ModIt.TestPlugins.Chaos");
+        _profiles.Add(id);
         var dir = Path.Combine(ExtraBundled, id);
         Directory.CreateDirectory(dir);
         foreach (var f in Directory.GetFiles(source))
@@ -76,9 +77,16 @@ public sealed class HostEnv : IAsyncDisposable
     public async Task<string> Call(string pluginId, string method, string arg = "") =>
         (await Manager.RequestAsync(pluginId, method, new { arg }))?.ToJsonString() ?? "null";
 
+    private readonly List<string> _profiles = [];
+
     public async ValueTask DisposeAsync()
     {
         await Manager.DisposeAsync();
+        foreach (var id in _profiles)
+        {
+            AppContainerSandbox.DeleteProfile(id); // don't leave test sandbox profiles on the machine
+        }
+
         ModIt.Storage.SqliteDatabase.ClearAllPools();
         try
         {

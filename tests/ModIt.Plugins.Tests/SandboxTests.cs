@@ -31,6 +31,7 @@ public sealed class SandboxTests : IDisposable
 
     public void Dispose()
     {
+        AppContainerSandbox.DeleteProfile("test.sandbox.probe");
         try
         {
             Directory.Delete(_root, recursive: true);

@@ -29,7 +29,15 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         continue;
                     }
 
-                    result.Add(new GameTypeDescriptor(plugin.Id, g.GameType, g.DisplayName, g.Description, g.Roots, g.AddMode));
+                    // Only store launchers are accepted as launch URIs.
+                    var launch = g.LaunchUri is not null && g.LaunchUri.StartsWith("steam://rungameid/", StringComparison.Ordinal) &&
+                                 g.LaunchUri["steam://rungameid/".Length..].All(char.IsAsciiDigit) ? g.LaunchUri : null;
+                    result.Add(new GameTypeDescriptor(plugin.Id, g.GameType, g.DisplayName, g.Description, g.Roots, g.AddMode)
+                    {
+                        SteamAppId = g.SteamAppId is not null && g.SteamAppId.All(char.IsAsciiDigit) ? g.SteamAppId : null,
+                        RequiredFiles = g.RequiredFiles.Where(f => !f.Contains("..", StringComparison.Ordinal) && !Path.IsPathRooted(f)).ToList(),
+                        LaunchUri = launch,
+                    });
                 }
             }
             catch (Exception ex) when (ex is PluginUnavailableException or RemoteRpcException or JsonException)
@@ -43,12 +51,12 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
 
     public bool IsAvailable(string pluginId) => manager.IsUsable(pluginId);
 
-    public InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, CancellationToken cancellationToken)
+    public InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint, CancellationToken cancellationToken)
     {
         var handle = manager.Handles.Register(pluginId, extractedRoot);
         try
         {
-            var request = new PlanInstallParams { GameType = gameType, Files = files, ArchiveHandle = handle, ArchiveFileName = archiveFileName };
+            var request = new PlanInstallParams { GameType = gameType, Files = files, ArchiveHandle = handle, ArchiveFileName = archiveFileName, PackageHint = packageHint };
             var node = manager.RequestAsync(pluginId, Methods.GamePlanInstall, request, TimeSpan.FromSeconds(60), cancellationToken)
                 .GetAwaiter().GetResult(); // called on a background job thread, never the UI thread
             var result = node.Deserialize<PlanInstallResult>(JsonRpcConnection.JsonOptions)

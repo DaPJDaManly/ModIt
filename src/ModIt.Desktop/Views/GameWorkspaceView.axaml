@@ -38,10 +38,25 @@
                 <TextBlock Text="Restore game folder" Foreground="White" />
               </StackPanel>
             </Button>
-            <Button Classes="primary" Command="{Binding DeployCommand}" Padding="18,9" ToolTip.Tip="Make the game folder match the selected profile">
+            <Button Classes="subtle" Command="{Binding DeployCommand}" ToolTip.Tip="Make the game folder match the selected profile"
+                    IsVisible="{Binding CanPlay}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Data="{StaticResource IconLayers}" Foreground="White" />
+                <TextBlock Text="Deploy" Foreground="White" />
+              </StackPanel>
+            </Button>
+            <Button Classes="primary" Command="{Binding DeployCommand}" Padding="18,9" ToolTip.Tip="Make the game folder match the selected profile"
+                    IsVisible="{Binding !CanPlay}">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <PathIcon Data="{StaticResource IconDeploy}" />
                 <TextBlock Text="Deploy" />
+              </StackPanel>
+            </Button>
+            <Button Classes="primary" Command="{Binding PlayCommand}" Padding="22,9" IsVisible="{Binding CanPlay}"
+                    ToolTip.Tip="Start the game (offers to deploy first if needed)">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Data="{StaticResource IconDeploy}" />
+                <TextBlock Text="Play" />
               </StackPanel>
             </Button>
           </StackPanel>
@@ -219,6 +234,63 @@
           </DockPanel>
         </Border>
       </Grid>
+
+      <!-- Browse (contributed by a mod source plugin) -->
+      <DockPanel IsVisible="{Binding IsBrowse}">
+        <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,12">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="heading" Text="{Binding SourceName, StringFormat='Browse {0}'}" />
+              <TextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="Mods are downloaded from the site directly. Required mods (like BepInEx) are installed automatically. Each mod's author and license are on its page there." />
+            </StackPanel>
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBox Text="{Binding SearchText}" PlaceholderText="Search mods…" AutomationProperties.Name="Search mods">
+              <TextBox.KeyBindings>
+                <KeyBinding Gesture="Enter" Command="{Binding SearchCommand}" />
+              </TextBox.KeyBindings>
+            </TextBox>
+            <Button Grid.Column="1" Classes="primary" Margin="8,0,0,0" Content="Search" Command="{Binding SearchCommand}" />
+          </Grid>
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding BrowseStatus, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <ProgressBar IsIndeterminate="True" Width="60" MinWidth="60" IsVisible="{Binding IsSearching}" />
+            <TextBlock Classes="muted" Text="{Binding BrowseStatus}" TextWrapping="Wrap" />
+          </StackPanel>
+        </StackPanel>
+        <Border Classes="card" Padding="6">
+          <ListBox Classes="rows" ItemsSource="{Binding BrowseResults}" AutomationProperties.Name="Search results">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:BrowseItemViewModel">
+                <Grid ColumnDefinitions="*,Auto" Margin="4,4">
+                  <StackPanel Spacing="3">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                      <TextBlock Classes="caption" Text="{Binding Owner, StringFormat='by {0}'}" VerticalAlignment="Center" />
+                      <TextBlock Classes="caption" Text="{Binding Version, StringFormat='v{0}'}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock Classes="muted" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" MaxLines="2" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <TextBlock Classes="caption" Text="{Binding DownloadsText}" VerticalAlignment="Center" />
+                      <Border Classes="pill" IsVisible="{Binding IsClientSide}"><TextBlock Classes="caption" Text="Client-side" /></Border>
+                      <Border Classes="pill" IsVisible="{Binding IsServerSide}"><TextBlock Classes="caption" Text="Server-side" /></Border>
+                      <Border Classes="pill warning" IsVisible="{Binding Deprecated}"><TextBlock Classes="caption" Foreground="{DynamicResource WarningBrush}" Text="Deprecated" /></Border>
+                    </StackPanel>
+                  </StackPanel>
+                  <Panel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Border Classes="pill success" IsVisible="{Binding Installed}">
+                      <TextBlock Classes="caption" Foreground="{DynamicResource SuccessBrush}" Text="Installed" />
+                    </Border>
+                    <Button Classes="primary" Content="Install" IsVisible="{Binding !Installed}"
+                            Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).InstallPackageCommand}" CommandParameter="{Binding}"
+                            AutomationProperties.Name="{Binding Name, StringFormat='Install {0}'}" />
+                  </Panel>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Border>
+      </DockPanel>
 
       <!-- Files & conflicts -->
       <Grid IsVisible="{Binding IsFiles}" ColumnDefinitions="*,*">

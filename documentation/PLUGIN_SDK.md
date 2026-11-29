@@ -9,7 +9,14 @@
 > - **Permissions:** `fs.archive.read` and `storage` are enforced. `fs.game.read` and `fs.game.deploy` are in the catalog, but no host API uses them yet.
 > - **Manifest:** `entry.arguments` is supported.
 >
-> **Not implemented yet:** everything else here, including source plugins, UI contribution, intents, secrets, network, processes, signing and the registry. The C# SDK is `src/ModIt.Plugins.Sdk`, and the reference plugin is `plugins/games/ModIt.Game.Generic`.
+> **Added in Milestone 4:**
+> - **Source plugins** (`kind: "source"`, `SourcePlugin`): `source/describe`, `source/search`, `source/resolve`, and `source/download`, which returns a download ticket the host performs.
+> - **Network:** `host/net.fetch` (HTTPS GET within the `net.http` scope, optionally saved into the plugin's data folder) and the `net.http` permission with a required host scope.
+> - **Game type metadata:** `steamAppId`, `requiredFiles` and `launchUri` (only `steam://rungameid/<digits>` is accepted).
+> - **Install hints:** `packageHint` in `game/planInstall`.
+> - **Data folder:** `PluginBase.DataDirectory` (from `MODIT_PLUGIN_DATA`).
+>
+> **Not implemented yet:** UI contribution, intents, secrets, processes, signing and the registry. The C# SDK is `src/ModIt.Plugins.Sdk`. Reference plugins are `plugins/games/ModIt.Game.Generic`, `plugins/games/ModIt.Game.Repo` and `plugins/sources/ModIt.Source.Thunderstore`.
 
 ## 1. Plugin model
 

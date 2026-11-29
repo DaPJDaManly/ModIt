@@ -1,0 +1,19 @@
+{
+  "id": "modit.source.thunderstore",
+  "kind": "source",
+  "name": "Thunderstore",
+  "version": "1.0.0",
+  "publisher": { "id": "modit", "name": "ModIt" },
+  "license": "MPL-2.0",
+  "description": "Browse and install mods from Thunderstore (thunderstore.io) using its public API. Mods are downloaded from Thunderstore directly; each mod's author and license are shown on its page there.",
+  "api": { "version": "^1.0" },
+  "entry": { "runtime": "dotnet", "path": "ModIt.Source.Thunderstore.dll" },
+  "permissions": [
+    {
+      "name": "net.http",
+      "scope": [ "thunderstore.io", "*.thunderstore.io" ],
+      "reason": "Read Thunderstore's public package list and download the mods you choose"
+    }
+  ],
+  "platforms": [ "windows-x64" ]
+}

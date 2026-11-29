@@ -1,0 +1,83 @@
+using ModIt.Installation;
+
+namespace ModIt.Core;
+
+/// <summary>A mod repository (via a source plugin) that serves a particular game type.</summary>
+public sealed record ModSourceInfo(string PluginId, string DisplayName, string GameKey);
+
+/// <summary>A package as listed by a source.</summary>
+public sealed record SourcePackage(
+    string PackageId,
+    string Name,
+    string Owner,
+    string? Summary,
+    string LatestVersion,
+    long Downloads,
+    IReadOnlyList<string> Categories,
+    bool Deprecated,
+    bool Nsfw,
+    string? WebsiteUrl);
+
+/// <summary>A dependency of a package release: package id plus the version the author pinned.</summary>
+public sealed record PackageDependency(string PackageId, string Version);
+
+/// <summary>A specific downloadable release.</summary>
+public sealed record PackageRelease(string PackageId, string Version, IReadOnlyList<PackageDependency> Dependencies, long? FileSize);
+
+/// <summary>
+/// Mod repositories, supplied from outside the core (sandboxed source plugins via the plugin host).
+/// Every download goes through the source's permitted method only (MOD_SOURCE_INTEGRATION_SPEC.md).
+/// </summary>
+public interface IModSources
+{
+    IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey);
+
+    IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken);
+
+    /// <summary>Resolves a package to a release (the given version, or the latest when null).</summary>
+    PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken);
+
+    /// <summary>Downloads a release into <paramref name="targetDirectory"/> and returns the file path.</summary>
+    string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken);
+}
+
+public sealed class NoModSources : IModSources
+{
+    public static NoModSources Instance { get; } = new();
+
+    public IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey) => [];
+
+    public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken) => [];
+
+    public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken) =>
+        throw new ModItException($"The mod source '{sourcePluginId}' is not available.");
+
+    public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken) =>
+        throw new ModItException($"The mod source '{sourcePluginId}' is not available.");
+}
+
+/// <summary>Compares mod version strings: numeric dot-separated parts compared numerically, anything else ordinally.</summary>
+public static class LooseVersion
+{
+    public static int Compare(string a, string b)
+    {
+        var pa = a.Split('.', '-', '+');
+        var pb = b.Split('.', '-', '+');
+        for (var i = 0; i < Math.Max(pa.Length, pb.Length); i++)
+        {
+            var x = i < pa.Length ? pa[i] : "0";
+            var y = i < pb.Length ? pb[i] : "0";
+            var c = long.TryParse(x, out var nx) && long.TryParse(y, out var ny) ? nx.CompareTo(ny) : string.CompareOrdinal(x, y);
+            if (c != 0)
+            {
+                return c;
+            }
+        }
+
+        return 0;
+    }
+}
+
+public sealed record SourceInstallStep(string PackageId, string Version, bool AlreadyInstalled, bool Dependency);
+
+public sealed record SourceInstallResult(IReadOnlyList<SourceInstallStep> Steps);

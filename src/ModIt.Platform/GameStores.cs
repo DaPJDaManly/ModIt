@@ -1,0 +1,69 @@
+namespace ModIt.Platform;
+
+/// <summary>Finds games installed through store clients. Plugins never scan disks themselves (GAME_INTEGRATION_SPEC.md §2.1).</summary>
+public interface IGameStoreLocator
+{
+    /// <summary>Install folder of a Steam app, or null if not installed.</summary>
+    string? FindSteamApp(string appId);
+}
+
+public sealed class NoGameStores : IGameStoreLocator
+{
+    public static NoGameStores Instance { get; } = new();
+
+    public string? FindSteamApp(string appId) => null;
+}
+
+/// <summary>Opens URIs with the system handler (e.g. steam://rungameid/…). Only allow-listed schemes.</summary>
+public interface IUriLauncher
+{
+    void Open(Uri uri);
+}
+
+public static class SteamLibraryParser
+{
+    /// <summary>Extracts library folder paths from Steam's libraryfolders.vdf.</summary>
+    public static IReadOnlyList<string> ParseLibraryFolders(string vdf)
+    {
+        var result = new List<string>();
+        foreach (var raw in vdf.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (!line.StartsWith("\"path\"", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var value = QuotedValue(line, 1);
+            if (value is not null)
+            {
+                result.Add(value.Replace(@"\\", @"\", StringComparison.Ordinal));
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Reads "installdir" from an appmanifest_*.acf file.</summary>
+    public static string? ParseInstallDir(string acf)
+    {
+        foreach (var raw in acf.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.StartsWith("\"installdir\"", StringComparison.OrdinalIgnoreCase))
+            {
+                return QuotedValue(line, 1);
+            }
+        }
+
+        return null;
+    }
+
+    private static string? QuotedValue(string line, int index)
+    {
+        var parts = line.Split('"');
+        // "key" "value" → ["", key, "\t\t", value, ""]
+        var values = parts.Where((_, i) => i % 2 == 1).ToList();
+        return values.Count > index ? values[index] : null;
+    }
+}

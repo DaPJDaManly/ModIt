@@ -9,7 +9,20 @@ public sealed record GameTypeDescriptor(
     string DisplayName,
     string? Description,
     IReadOnlyDictionary<string, string> Roots,
-    string AddMode);
+    string AddMode)
+{
+    /// <summary>Steam app id used to find the installation automatically.</summary>
+    public string? SteamAppId { get; init; }
+
+    /// <summary>Files that must exist in a folder for it to be this game (e.g. the game executable).</summary>
+    public IReadOnlyList<string> RequiredFiles { get; init; } = [];
+
+    /// <summary>URI that starts the game (e.g. steam://rungameid/…), if the game can be launched.</summary>
+    public string? LaunchUri { get; init; }
+
+    /// <summary>Key identifying this game type across plugins ("pluginId:gameType").</summary>
+    public string Key => $"{PluginId}:{GameType}";
+}
 
 /// <summary>A game integration's decision about how an archive is installed.</summary>
 public sealed record InstallPlanProposal(InstallPlan Plan, string? ModName, string? Version, IReadOnlyList<string> Notes);
@@ -27,8 +40,9 @@ public interface IGameIntegrations
     /// <summary>
     /// Asks the integration how to install an extracted archive. <paramref name="extractedRoot"/> may be read
     /// (through the integration's own brokered access) only for the duration of the call.
+    /// <paramref name="packageHint"/> identifies the package when it came from a mod source (e.g. "Owner-Name-1.0.0").
     /// </summary>
-    InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, CancellationToken cancellationToken);
+    InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint, CancellationToken cancellationToken);
 }
 
 public sealed class NoGameIntegrations : IGameIntegrations
@@ -39,6 +53,6 @@ public sealed class NoGameIntegrations : IGameIntegrations
 
     public bool IsAvailable(string pluginId) => false;
 
-    public InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, CancellationToken cancellationToken) =>
+    public InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint, CancellationToken cancellationToken) =>
         throw new ModItException($"The game integration '{pluginId}' is not available.");
 }

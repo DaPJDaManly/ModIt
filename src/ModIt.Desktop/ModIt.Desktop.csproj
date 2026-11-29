@@ -21,6 +21,8 @@
   </ItemGroup>
   <ItemGroup>
     <BundledPlugin Include="..\..\plugins\games\ModIt.Game.Generic\ModIt.Game.Generic.csproj" />
+    <BundledPlugin Include="..\..\plugins\games\ModIt.Game.Repo\ModIt.Game.Repo.csproj" />
+    <BundledPlugin Include="..\..\plugins\sources\ModIt.Source.Thunderstore\ModIt.Source.Thunderstore.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ModIt.Desktop.Tests" />

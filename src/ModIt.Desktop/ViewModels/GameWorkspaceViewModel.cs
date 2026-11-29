@@ -30,6 +30,39 @@ public sealed record PlanOpRow(string Kind, string Path)
 
 public sealed record ConflictRow(string Path, string Winner, string Losers);
 
+/// <summary>A package from a mod source, as shown in Browse.</summary>
+public sealed partial class BrowseItemViewModel(ModIt.Core.SourcePackage package, bool installed) : ObservableObject
+{
+    public string PackageId => package.PackageId;
+
+    public string Name => package.Name.Replace('_', ' ');
+
+    public string Owner => package.Owner;
+
+    public string? Summary => package.Summary;
+
+    public string Version => package.LatestVersion;
+
+    public string DownloadsText => package.Downloads switch
+    {
+        >= 1_000_000 => $"{package.Downloads / 1_000_000.0:0.#}M downloads",
+        >= 1_000 => $"{package.Downloads / 1_000.0:0.#}k downloads",
+        _ => $"{package.Downloads} downloads",
+    };
+
+    /// <summary>Only categories the community itself assigned; ModIt doesn't guess client/server compatibility.</summary>
+    public bool IsClientSide => package.Categories.Contains("Client-side", StringComparer.OrdinalIgnoreCase);
+
+    public bool IsServerSide => package.Categories.Contains("Server-side", StringComparer.OrdinalIgnoreCase);
+
+    public bool Deprecated => package.Deprecated;
+
+    public string? WebsiteUrl => package.WebsiteUrl;
+
+    [ObservableProperty]
+    public partial bool Installed { get; set; } = installed;
+}
+
 /// <summary>One mod in the selected profile, in priority order (later rows win file conflicts).</summary>
 public sealed partial class ModRowViewModel : ObservableObject
 {
@@ -91,7 +124,9 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     [ObservableProperty]
     public partial string Kind { get; set; } = "";
 
-    public IReadOnlyList<WorkspaceSection> Sections { get; } =
+    private static readonly WorkspaceSection BrowseSection = new("browse", "Browse", "IconDownloads");
+
+    public ObservableCollection<WorkspaceSection> Sections { get; } =
     [
         new("overview", "Overview", "IconHome"),
         new("mods", "Mods", "IconLayers"),
@@ -99,7 +134,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     ];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsMods), nameof(IsFiles))]
+    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsMods), nameof(IsFiles), nameof(IsBrowse))]
     public partial WorkspaceSection SelectedSection { get; set; }
 
     public bool IsOverview => SelectedSection.Id == "overview";
@@ -107,6 +142,144 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public bool IsMods => SelectedSection.Id == "mods";
 
     public bool IsFiles => SelectedSection.Id == "files";
+
+    public bool IsBrowse => SelectedSection.Id == "browse";
+
+    partial void OnSelectedSectionChanged(WorkspaceSection value)
+    {
+        if (value.Id == "browse" && BrowseResults.Count == 0 && !IsSearching)
+        {
+            _ = SearchAsync();
+        }
+    }
+
+    // ------------------------------------------------------------------ launch
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanPlay))]
+    public partial string? LaunchUri { get; set; }
+
+    public bool CanPlay => LaunchUri is not null;
+
+    [RelayCommand]
+    private async Task Play()
+    {
+        if (HasPendingChanges && SelectedProfile is not null)
+        {
+            var choice = await Services.Dialogs.ChooseAsync("The game folder isn't up to date",
+                $"\"{SelectedProfile.Name}\" has {PendingCount:N0} change(s) that aren't deployed yet.",
+                ["Deploy, then play", "Play without deploying"]);
+            if (choice is null)
+            {
+                return;
+            }
+
+            if (choice == 0)
+            {
+                await DeployCommand.ExecuteAsync(null);
+                if (HasPendingChanges)
+                {
+                    return; // deploy failed; its error is already shown
+                }
+            }
+        }
+
+        var outcome = await Services.Jobs.Run($"Start {DisplayName}", (core, _, _) => core.Launch(_gameId));
+        if (outcome.Succeeded)
+        {
+            Services.Notifications.Show(NotificationLevel.Info, $"Starting {DisplayName}", "The game is starting through Steam.");
+        }
+    }
+
+    // ------------------------------------------------------------------ browse (mod sources)
+
+    private ModIt.Core.ModSourceInfo? _source;
+
+    public ObservableCollection<BrowseItemViewModel> BrowseResults { get; } = [];
+
+    [ObservableProperty]
+    public partial string SearchText { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool IsSearching { get; set; }
+
+    [ObservableProperty]
+    public partial string? BrowseStatus { get; set; }
+
+    public string SourceName => _source?.DisplayName ?? "";
+
+    [RelayCommand]
+    private Task Search() => SearchAsync();
+
+    private async Task SearchAsync()
+    {
+        if (_source is not { } source || Services.Core.GameKey(_gameId) is not { } gameKey)
+        {
+            return;
+        }
+
+        IsSearching = true;
+        BrowseStatus = BrowseResults.Count == 0 && SearchText.Length == 0 ? $"Loading {source.DisplayName}…" : "Searching…";
+        var query = SearchText;
+        try
+        {
+            var (packages, installed) = await Task.Run(() =>
+            {
+                var found = Services.Core.Sources.Search(source.PluginId, gameKey, query, 100, CancellationToken.None);
+                var game = Services.Core.ResolveGame(_gameId);
+                var names = Services.Core.Library.ListMods(game.Id).Select(m => m.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return (found, names);
+            });
+            BrowseResults.Clear();
+            foreach (var p in packages.Where(p => !p.Nsfw))
+            {
+                BrowseResults.Add(new BrowseItemViewModel(p, installed.Contains(p.PackageId)));
+            }
+
+            BrowseStatus = BrowseResults.Count == 0 ? "No mods found." : null;
+        }
+        catch (Exception ex)
+        {
+            BrowseStatus = $"Couldn't load {source.DisplayName}: {ex.Message}";
+        }
+        finally
+        {
+            IsSearching = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task InstallPackage(BrowseItemViewModel item)
+    {
+        if (_source is not { } source)
+        {
+            return;
+        }
+
+        if (SelectedProfile is null)
+        {
+            var created = await Services.Jobs.Run("Create profile", (core, _, _) => core.CreateProfile(_gameId, "Default"));
+            if (!created.Succeeded)
+            {
+                return;
+            }
+
+            await LoadAsync();
+        }
+
+        var profile = SelectedProfile!.Name;
+        var outcome = await Services.Jobs.Run($"Install {item.Name}", (core, progress, ct) =>
+            core.InstallFromSource(_gameId, source.PluginId, item.PackageId, null, profile, progress, ct));
+        if (outcome.Succeeded && outcome.Value is { } result)
+        {
+            var deps = result.Steps.Count(s => s.Dependency);
+            var downloaded = result.Steps.Count(s => !s.AlreadyInstalled);
+            Services.Notifications.Show(NotificationLevel.Success, $"Installed {item.Name}",
+                $"{downloaded} download(s){(deps > 0 ? $", including {deps} required mod(s)" : "")}. Added to \"{profile}\" — deploy to apply.");
+            item.Installed = true;
+            await RefreshProfileAsync();
+        }
+    }
 
     public ObservableCollection<ProfileRow> Profiles { get; } = [];
 
@@ -199,6 +372,24 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             var pluginId => Services.Plugins?.Get(pluginId)?.Name ?? pluginId,
         };
         DeployedProfileName = data.deployedName;
+        LaunchUri = Services.Core.LaunchUriFor(_gameId);
+
+        // Sections contributed by available mod sources.
+        _source = Services.Core.GameKey(_gameId) is { } key ? Services.Core.Sources.SourcesFor(key).FirstOrDefault() : null;
+        OnPropertyChanged(nameof(SourceName));
+        if (_source is not null && !Sections.Contains(BrowseSection))
+        {
+            Sections.Insert(2, BrowseSection);
+        }
+        else if (_source is null && Sections.Contains(BrowseSection))
+        {
+            if (SelectedSection == BrowseSection)
+            {
+                SelectedSection = Sections[0];
+            }
+
+            Sections.Remove(BrowseSection);
+        }
 
         var keep = SelectedProfile?.Name ?? data.deployedName;
         _suppressProfileReload = true;

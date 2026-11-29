@@ -28,6 +28,9 @@ public sealed class GameDefinition
     /// <summary>The integration's game type (e.g. "folder"), when the game was added through a plugin.</summary>
     public string? GameType { get; init; }
 
+    /// <summary>Saved from the integration so the game can still be launched if its plugin is unavailable.</summary>
+    public string? LaunchUri { get; init; }
+
     public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
 
     public static GameDefinition FromJson(string json) =>

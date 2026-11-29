@@ -18,8 +18,13 @@ public sealed partial class PermissionItemViewModel : ObservableObject
         Description = info.Description;
         Reason = info.Reason;
         Granted = info.Granted;
+        ScopeText = info.Scope.Count > 0 ? "Only: " + string.Join(", ", info.Scope) : null;
         _loading = false;
     }
+
+    public string? ScopeText { get; }
+
+    public bool HasScope => ScopeText is not null;
 
     public string Name { get; }
 

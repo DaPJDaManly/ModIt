@@ -171,6 +171,9 @@ public sealed class ContentStore(ModItPaths paths)
     /// <summary>Removes a staging folder that was created but turned out to be redundant.</summary>
     public void DiscardStaging(string stagingUid) => DeleteDirectory(Paths.StagingPath(stagingUid));
 
+    /// <summary>Deletes a folder tree, clearing read-only attributes first (no error if missing).</summary>
+    public static void DeleteDirectoryPublic(string path) => DeleteDirectory(path);
+
     internal static void DeleteDirectory(string path)
     {
         if (!Directory.Exists(path))

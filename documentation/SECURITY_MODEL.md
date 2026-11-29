@@ -61,6 +61,8 @@ ModIt (medium integrity, user)
 - **The environment block must contain `LOCALAPPDATA`:** without it, `CreateProcess` fails for AppContainer launches with error 203. Everything else from the user's environment is left out (PATH, USERPROFILE, tokens). Only SystemRoot, windir, processor info, `TEMP`/`TMP` (pointing to the plugin's data folder) and the plugin id are set.
 - **Folder access:** granted by ACL entries for the plugin's AppContainer SID. That's read/execute on its installed package (a copy in ModIt's data folder, never the application folder) and modify on its data folder. The .NET runtime in `Program Files` is readable through the default `ALL APPLICATION PACKAGES` ACE.
 - **Mitigation policies not yet applied:** CFG enforcement, image-load restrictions and win32k lockdown are still open (tracked in DEVELOPMENT_ROADMAP.md, M3 status).
+- **Plugin data folder:** Windows rewrites `TEMP`/`TMP` for AppContainer processes to the container's own folder. The plugin's data folder is therefore passed as `MODIT_PLUGIN_DATA` (found in M4).
+- **Network (M4):** plugins never get socket access. `host/net.fetch` and host-performed downloads allow HTTPS only, to hosts in the manifest's `net.http` scope. Redirects are followed manually, so every hop is checked (a redirect from an allowed host to any other host is refused before connecting). Bodies are size-capped. The User-Agent contains no user data.
 - **Grant storage:** grants live in `plugins/state.json`, not in the library database. The effective grant set is (user-granted ∩ manifest-declared ∩ known catalog) and is evaluated on every brokered call.
 
 ### 2.2 Brokered operations

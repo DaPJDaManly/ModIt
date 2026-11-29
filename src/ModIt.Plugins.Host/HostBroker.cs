@@ -58,19 +58,32 @@ internal sealed class HostBroker
     private long _windowStart = Environment.TickCount64;
     private int _windowCount;
 
-    public HostBroker(string pluginId, Func<IReadOnlySet<string>> granted, HandleRegistry handles, string dataDir, PluginAuditLog audit)
+    private readonly string _dataDir;
+    private readonly IReadOnlyList<string> _netScope;
+    private readonly ScopedHttp _http;
+
+    public HostBroker(string pluginId, Func<IReadOnlySet<string>> granted, HandleRegistry handles, string dataDir, PluginAuditLog audit,
+        PluginManifest manifest, ScopedHttp http)
     {
         _pluginId = pluginId;
         _granted = granted;
         _handles = handles;
+        _dataDir = dataDir;
         _kvPath = Path.Combine(dataDir, "kv.json");
         _audit = audit;
+        _http = http;
+        _netScope = manifest.Permissions.Where(p => p.Name == Permissions.NetHttp).SelectMany(p => p.Scope ?? []).ToList();
     }
 
-    public Task<JsonNode?> HandleAsync(string method, JsonNode? parameters, CancellationToken cancellationToken)
+    public async Task<JsonNode?> HandleAsync(string method, JsonNode? parameters, CancellationToken cancellationToken)
     {
         RateLimit(method);
-        return Task.FromResult(method switch
+        if (method == Methods.HostNetFetch)
+        {
+            return await NetFetchAsync(Parse<NetFetchParams>(parameters), cancellationToken).ConfigureAwait(false);
+        }
+
+        return method switch
         {
             Methods.HostFsReadText => ReadText(Parse<FsReadTextParams>(parameters)),
             Methods.HostFsList => List(Parse<FsListParams>(parameters)),
@@ -78,8 +91,58 @@ internal sealed class HostBroker
             Methods.HostKvSet => KvSet(Parse<KvSetParams>(parameters)),
             Methods.HostKvDelete => KvDelete(Parse<KvGetParams>(parameters)),
             _ => Deny(method, "unknown host method", RpcErrorCodes.MethodNotFound, ErrorCodes.NotSupported),
-        });
+        };
     }
+
+    private const long MaxSaveBytes = 256L * 1024 * 1024;
+    private const int MaxTextBytes = 4 * 1024 * 1024;
+
+    private async Task<JsonNode?> NetFetchAsync(NetFetchParams p, CancellationToken cancellationToken)
+    {
+        Require(Permissions.NetHttp, Methods.HostNetFetch);
+        if (!Uri.TryCreate(p.Url, UriKind.Absolute, out var uri) || !ManifestValidator.HostInScope(uri, _netScope))
+        {
+            Deny(Methods.HostNetFetch, $"'{Truncate(p.Url)}' is not an https URL on an allowed host", RpcErrorCodes.ApplicationError, ErrorCodes.PermissionDenied);
+        }
+
+        await _netGate.WaitAsync(cancellationToken).ConfigureAwait(false); // be polite: ≤ 4 concurrent requests per plugin
+        try
+        {
+            if (p.SaveTo is not null)
+            {
+                var rel = p.SaveTo.Replace('\\', '/');
+                if (rel.Length == 0 || Path.IsPathRooted(rel) || rel.Split('/').Any(s => s is "" or "." or "..") || rel.Contains(':', StringComparison.Ordinal))
+                {
+                    Deny(Methods.HostNetFetch, "saveTo must be a plain relative path in the plugin's data folder", RpcErrorCodes.InvalidParams, ErrorCodes.InvalidHandle);
+                }
+
+                var target = Path.GetFullPath(Path.Combine(_dataDir, rel));
+                var (bytes, sha) = await _http.DownloadAsync(p.Url, _netScope, target, Math.Clamp(p.MaxBytes, 1, MaxSaveBytes), null, cancellationToken).ConfigureAwait(false);
+                _audit.Record(_pluginId, Methods.HostNetFetch, "allowed", $"{uri!.Host} → {rel} ({bytes:N0} bytes)");
+                return JsonSerializer.SerializeToNode(new NetFetchResult(200, null, bytes, sha), JsonRpcConnection.JsonOptions);
+            }
+
+            var (status, text) = await _http.GetTextAsync(p.Url, _netScope, (int)Math.Clamp(p.MaxBytes, 1, MaxTextBytes), cancellationToken).ConfigureAwait(false);
+            _audit.Record(_pluginId, Methods.HostNetFetch, "allowed", $"{uri!.Host} ({status})");
+            return JsonSerializer.SerializeToNode(new NetFetchResult(status, text, null, null), JsonRpcConnection.JsonOptions);
+        }
+        catch (NetworkDeniedException ex)
+        {
+            return Deny(Methods.HostNetFetch, ex.Message, RpcErrorCodes.ApplicationError, ErrorCodes.PermissionDenied);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new RpcErrorException(RpcErrorCodes.ApplicationError, "Network error: " + ex.Message, "MIT-NET-ERROR");
+        }
+        finally
+        {
+            _netGate.Release();
+        }
+    }
+
+    private readonly SemaphoreSlim _netGate = new(4, 4);
+
+    private static string Truncate(string s) => s.Length <= 120 ? s : s[..120] + "…";
 
     private void RateLimit(string method)
     {

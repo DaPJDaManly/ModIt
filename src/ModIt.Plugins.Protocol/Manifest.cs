@@ -78,9 +78,11 @@ public static class Permissions
     public const string Storage = "storage";
     public const string GameRead = "fs.game.read";
     public const string GameDeploy = "fs.game.deploy";
+    public const string NetHttp = "net.http";
 
     public static readonly IReadOnlyDictionary<string, string> Known = new Dictionary<string, string>
     {
+        [NetHttp] = "Connect to specific websites (listed below) through ModIt",
         [ArchiveRead] = "Read the files of mod archives it is asked to install",
         [Storage] = "Keep its own small settings and cache",
         [GameRead] = "Read files in installations of its own games",
@@ -129,6 +131,21 @@ public static partial class ManifestValidator
             {
                 problems.Add($"unknown permission '{p.Name}'.");
             }
+
+            if (p.Name == Permissions.NetHttp)
+            {
+                if (p.Scope is not { Count: > 0 })
+                {
+                    problems.Add("net.http needs a scope listing the host names it may connect to.");
+                }
+                else
+                {
+                    foreach (var host in p.Scope.Where(h => !HostPattern().IsMatch(h)))
+                    {
+                        problems.Add($"net.http scope entry '{host}' must be a host name like 'example.com' or '*.example.com'.");
+                    }
+                }
+            }
         }
 
         return problems;
@@ -152,4 +169,28 @@ public static partial class ManifestValidator
 
     [GeneratedRegex(@"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")]
     private static partial Regex SemVerPattern();
+
+    [GeneratedRegex(@"^(\*\.)?([a-z0-9-]+\.)+[a-z]{2,}$")]
+    private static partial Regex HostPattern();
+
+    /// <summary>Whether an https URL's host is covered by a net.http scope ("example.com" or "*.example.com").</summary>
+    public static bool HostInScope(Uri uri, IEnumerable<string> scope)
+    {
+        if (uri.Scheme != Uri.UriSchemeHttps)
+        {
+            return false;
+        }
+
+        var host = uri.IdnHost.ToLowerInvariant();
+        foreach (var entry in scope)
+        {
+            var e = entry.ToLowerInvariant();
+            if (e.StartsWith("*.", StringComparison.Ordinal) ? host.EndsWith(e[1..], StringComparison.Ordinal) || host == e[2..] : host == e)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

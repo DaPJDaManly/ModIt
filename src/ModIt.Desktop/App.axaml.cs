@@ -38,19 +38,27 @@ public partial class App : Application
             });
             plugins.InstallBundledAndDiscover();
             var integrations = new PluginGameIntegrations(plugins);
+            var sources = new PluginModSources(plugins);
 
-            var core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), new EnvironmentCrashInjector(), integrations);
+            var platformServices = OperatingSystem.IsWindows()
+                ? new ModItServices { Sources = sources, Stores = new WindowsGameStores(), Launcher = new WindowsUriLauncher() }
+                : new ModItServices { Sources = sources };
+            var core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), new EnvironmentCrashInjector(), integrations, platformServices);
             var window = new MainWindow();
             var dialogHost = new DialogHost();
             var services = new AppServices(core, new AvaloniaDialogService(window, dialogHost), new AvaloniaThemeService(this),
-                plugins: plugins, gameIntegrations: integrations);
+                plugins: plugins, gameIntegrations: integrations, modSources: sources);
             var vm = new MainWindowViewModel(services, dialogHost);
             window.DataContext = vm;
             desktop.MainWindow = window;
             window.Opened += async (_, _) =>
             {
                 await vm.CheckRecoveryAsync();
-                await Task.Run(() => integrations.RefreshAsync());
+                await Task.Run(services.RefreshGameTypesAsync);
+                if (vm.CurrentPage is not null)
+                {
+                    await vm.CurrentPage.LoadAsync();
+                }
             };
             desktop.ShutdownRequested += (_, _) => plugins.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(10));
         }

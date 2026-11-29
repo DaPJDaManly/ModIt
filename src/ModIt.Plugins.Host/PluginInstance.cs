@@ -39,13 +39,13 @@ internal sealed class PluginInstance : IAsyncDisposable
     private JsonRpcConnection? _connection;
     private bool _stopping;
 
-    public PluginInstance(PluginPackage package, PluginHostOptions options, Func<IReadOnlySet<string>> granted, HandleRegistry handles, PluginAuditLog audit)
+    public PluginInstance(PluginPackage package, PluginHostOptions options, Func<IReadOnlySet<string>> granted, HandleRegistry handles, PluginAuditLog audit, ScopedHttp http)
     {
         _package = package;
         _options = options;
         _granted = granted;
         _audit = audit;
-        _broker = new HostBroker(package.Id, granted, handles, DataDir, audit);
+        _broker = new HostBroker(package.Id, granted, handles, DataDir, audit, package.Manifest, http);
     }
 
     public PluginRunState State { get; private set; } = PluginRunState.Stopped;
@@ -131,7 +131,14 @@ internal sealed class PluginInstance : IAsyncDisposable
             ReadOnlyPaths = [_package.Directory],
             ReadWritePaths = [DataDir],
             MemoryLimitBytes = _options.MemoryLimitBytes,
-            Environment = new Dictionary<string, string> { ["TEMP"] = DataDir, ["TMP"] = DataDir, ["MODIT_PLUGIN_ID"] = _package.Id },
+            // Windows rewrites TEMP/TMP for AppContainer processes, so the data folder is passed explicitly too.
+            Environment = new Dictionary<string, string>
+            {
+                ["TEMP"] = DataDir,
+                ["TMP"] = DataDir,
+                ["MODIT_PLUGIN_ID"] = _package.Id,
+                ["MODIT_PLUGIN_DATA"] = DataDir,
+            },
         };
 
         var launcher = _options.Sandbox is { IsAvailable: true } sandbox

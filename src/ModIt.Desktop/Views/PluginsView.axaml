@@ -80,6 +80,7 @@
                           <CheckBox IsChecked="{Binding Granted}" AutomationProperties.Name="{Binding Description}" VerticalAlignment="Top" />
                           <StackPanel Grid.Column="1" Margin="4,0,0,0">
                             <TextBlock Text="{Binding Description}" TextWrapping="Wrap" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasScope}" Text="{Binding ScopeText}" />
                             <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasReason}" Text="{Binding Reason, StringFormat='Why: {0}'}" />
                           </StackPanel>
                         </Grid>

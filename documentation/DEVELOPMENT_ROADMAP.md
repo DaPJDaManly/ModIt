@@ -117,6 +117,57 @@ See the detailed proposal at the end of this document.
 
 **Exit:** a user can go from nothing to a modded R.E.P.O. session with a few clicks, switch profiles instantly, and remove everything cleanly.
 
+### M4 status (2026-11-28): core flow implemented and validated on a real install
+
+**Real-install validation (with the owner's approval, 2026-11-28):**
+- **Setup:** used a scratch ModIt data folder; the game was never launched.
+- **Detection and index:** Steam found R.E.P.O. at `steamapps\common\REPO`. The live Thunderstore index loaded through the sandboxed plugin (3 chunks, each hash-verified).
+- **Download:** BepInExPack 5.4.2305 (669,238 bytes) was downloaded by the host.
+- **Deploy:** a 22-file hard-link deployment (3 folders created). It took 0.12 s of operations, and verify reported it healthy. r2modman's pre-existing `winhttp.dll`, `doorstop_config.ini` and `.doorstop_version` were backed up first, even though they were byte-identical to BepInExPack's.
+- **Purge:** run in a separate process. All 22 files and 3 folders were removed and the 3 originals restored.
+- **Result:** a before/after fingerprint of all 895 files (2.1 GB) matched exactly, including path, size, SHA-256 and modified time, plus every folder.
+- **Found and fixed during this pass:** test suites left AppContainer profiles in `%LOCALAPPDATA%\Packages`; tests now delete them.
+
+- **Done and tested:**
+  - **`modit.source.thunderstore`:**
+    - Uses Thunderstore's `package-listing-index`: a gzipped list of content-addressed chunks. Each chunk is verified against the SHA-256 in its URL and cached by hash, and the index is refreshed at most every 30 minutes.
+    - Search, resolve and download tickets. NSFW packages are hidden in Browse, and community categories (Client-side / Server-side) are shown as-is.
+  - **`modit.game.repo`:**
+    - Steam app 3241660 and `REPO.exe` check.
+    - BepInExPack goes to the game root. Mods go to `BepInEx/plugins/<Owner-Name>/`, patchers to `BepInEx/patchers/<Owner-Name>/`, and config to `BepInEx/config/`, matching r2modman's layout.
+    - Identifies local archives named `Owner-Name-x.y.z.zip`.
+    - Launches with `steam://rungameid/3241660`.
+  - **Host:**
+    - `host/net.fetch`: HTTPS only, hosts limited to the manifest's `net.http` scope, redirects followed manually with every hop re-checked, size caps, at most 4 concurrent requests per plugin, audited.
+    - Source adapter: the plugin returns a download ticket, the host downloads and checks the size, and the plugin never writes mod files.
+  - **Core:**
+    - Steam library detection (`libraryfolders.vdf` / `appmanifest`).
+    - Install-from-source with dependency closure (dependencies first; one already installed at the pinned version or newer is reused) and provenance recorded.
+    - Launch through an allow-listed URI launcher.
+  - **Desktop:** Add Game finds R.E.P.O. through Steam. The workspace has a Browse section (search, Install with dependencies, auto-created "Default" profile), and Play offers to deploy first. The Plugins page shows each network permission's allowed hosts.
+  - **Tests:** end to end through the real sandboxed plugins against a fake Thunderstore with the real response shapes:
+    - dependency order and the BepInEx layout
+    - backup and restore of a pre-existing `winhttp.dll`
+    - no re-download of installed dependencies
+    - chunk caching across restarts
+    - corrupt-chunk rejection
+    - a redirect to an unlisted host is blocked before any request is made
+    - local-archive identification
+    - Steam parsing
+  - **Desktop:** Browse, Install and Play tests.
+- **Differences from the design** (GAME_INTEGRATION_SPEC.md §3):
+  - **Deployment:** R.E.P.O. mods are hard-linked into the game folder rather than launch-redirected per profile. The engine backs up existing loader files (for example from r2modman) and restores them on purge. Launch-redirect remains a possible later strategy.
+  - **Thunderstore:** the listing index doesn't provide file hashes, so ModIt computes SHA-256 on download.
+- **Not done yet:**
+  - **Mod-load test:** check in-game that a mod deployed by ModIt actually loads. This needs a manual run of the game; the validation above didn't launch it.
+  - **Uninstall cleanup:** removing a plugin's AppContainer profile when the plugin is uninstalled (there's no uninstall flow yet).
+  - **r2modman import:** importing r2modman / Thunderstore Mod Manager profiles (format studied: `mods.yml`).
+  - **Config forms:** BepInEx `.cfg` config forms, which need plugin UI contributions.
+  - **Workspace extras:** an Updates view and the Multiplayer compare panel (with modlists in M5).
+  - **Diagnostics:** for example duplicate plugin GUIDs from `LogOutput.log`.
+  - **Browse polish:** icons and package pages in Browse.
+  - **Thunderstore contact:** the courtesy contact before a public release (MOD_SOURCE_INTEGRATION_SPEC.md §5.1).
+
 ## M5 — Modlists and sharing (≈ 2–3 weeks)
 
 - `.mwlist` 0.1 reader/writer, schema, exporter (config patching + secret stripping + preview), importer (resolution summary, manual checklist, flexible/exact), diff, revision history.

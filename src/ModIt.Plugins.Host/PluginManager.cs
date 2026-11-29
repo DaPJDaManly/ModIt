@@ -33,9 +33,18 @@ public sealed record PluginHostOptions
 
     /// <summary>Publisher ids whose bundled plugins are enabled with their declared permissions on first run.</summary>
     public IReadOnlySet<string> FirstPartyPublishers { get; init; } = new HashSet<string> { "modit" };
+
+    /// <summary>Test hook: replaces the network (all plugin traffic goes through here).</summary>
+    public HttpMessageHandler? HttpHandler { get; init; }
+
+    /// <summary>Identifies ModIt to mod sites (no user data).</summary>
+    public string UserAgent { get; init; } = "ModIt/0.4.0-dev (open-source mod manager; development build)";
+
+    /// <summary>Largest mod archive the host will download.</summary>
+    public long MaxDownloadBytes { get; init; } = 2L * 1024 * 1024 * 1024;
 }
 
-public sealed record PermissionInfo(string Name, string Description, string? Reason, bool Granted);
+public sealed record PermissionInfo(string Name, string Description, string? Reason, bool Granted, IReadOnlyList<string> Scope);
 
 public sealed record PluginInfo(
     string Id,
@@ -71,9 +80,28 @@ public sealed class PluginManager : IAsyncDisposable
         Directory.CreateDirectory(options.PluginsRoot);
         _state = new PluginStateStore(Path.Combine(options.PluginsRoot, "state.json"));
         Audit = new PluginAuditLog(options.LogsRoot);
+        Http = new ScopedHttp(options.HttpHandler, options.UserAgent);
     }
 
     public HandleRegistry Handles { get; } = new();
+
+    public ScopedHttp Http { get; }
+
+    public PluginHostOptions Options => _options;
+
+    /// <summary>The hosts a plugin may reach (from its manifest), if it currently holds the net.http grant.</summary>
+    public IReadOnlyList<string> NetScope(string pluginId)
+    {
+        lock (_gate)
+        {
+            if (!_packages.TryGetValue(pluginId, out var p) || p.Package is null || !GrantedFor(p.Package).Contains(Permissions.NetHttp))
+            {
+                return [];
+            }
+
+            return p.Package.Manifest.Permissions.Where(x => x.Name == Permissions.NetHttp).SelectMany(x => x.Scope ?? []).ToList();
+        }
+    }
 
     public PluginAuditLog Audit { get; }
 
@@ -202,7 +230,7 @@ public sealed class PluginManager : IAsyncDisposable
             instance?.State ?? PluginRunState.Stopped,
             instance?.Isolation,
             instance?.LastError,
-            m?.Permissions.Select(p => new PermissionInfo(p.Name, Permissions.Known.GetValueOrDefault(p.Name, p.Name), p.Reason, user.Granted.Contains(p.Name))).ToList() ?? [],
+            m?.Permissions.Select(p => new PermissionInfo(p.Name, Permissions.Known.GetValueOrDefault(p.Name, p.Name), p.Reason, user.Granted.Contains(p.Name), p.Scope ?? [])).ToList() ?? [],
             problems);
     }
 
@@ -233,7 +261,7 @@ public sealed class PluginManager : IAsyncDisposable
             if (!_instances.TryGetValue(pluginId, out instance!))
             {
                 var package = p.Package;
-                instance = new PluginInstance(package, _options, () => GrantedFor(package), Handles, Audit);
+                instance = new PluginInstance(package, _options, () => GrantedFor(package), Handles, Audit, Http);
                 _instances[pluginId] = instance;
             }
         }

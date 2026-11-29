@@ -2,12 +2,13 @@
 
 A universal, extensible, user-controlled mod manager for PC games. Licensed under the [Mozilla Public License 2.0](LICENSE).
 
-**Status: Milestones 1–3 (M3 partially).** Implemented so far:
+**Status: Milestones 1–4 (M3 and M4 partially).** Implemented so far:
 - **Core engine:** content store, safe archive extraction, transactional deployment with crash recovery, and profiles.
 - **Desktop app.**
-- **Plugin platform:** plugins run as separate processes in a Windows AppContainer sandbox, talk to ModIt over JSON-RPC, and only get what you allow.
+- **Sandboxed plugin platform.**
+- **First real game:** **R.E.P.O.** (found through Steam, BepInEx layout, launch through Steam) with **Thunderstore** browsing and installation, dependencies included.
 
-The only game plugin so far is the generic "custom folder" one. Plugins for specific games and mod sites come in later milestones. See [documentation/DEVELOPMENT_ROADMAP.md](documentation/DEVELOPMENT_ROADMAP.md).
+See [documentation/DEVELOPMENT_ROADMAP.md](documentation/DEVELOPMENT_ROADMAP.md).
 
 ## Start the app
 
@@ -71,6 +72,8 @@ Run `modit help` for all commands. Don't point the test game at a real game inst
 | `src/ModIt.Plugins.Sdk` | Plugin-author SDK (`GamePlugin`, `PluginRuntime`, `FakeHost` test kit) |
 | `src/ModIt.Plugins.Host` | Plugin discovery/install, sandboxed processes, brokers, permissions, audit, core adapter |
 | `plugins/games/ModIt.Game.Generic` | First-party "custom folder" game plugin |
+| `plugins/games/ModIt.Game.Repo` | R.E.P.O. game plugin (BepInEx layout, Steam detection and launch) |
+| `plugins/sources/ModIt.Source.Thunderstore` | Thunderstore source plugin (index, search, dependencies, downloads) |
 | `tests/` | Unit, integration, crash-injection, randomized, process-kill, architecture and performance tests |
 | `documentation/` | Architecture and specifications (start with [PROJECT_OVERVIEW](documentation/PROJECT_OVERVIEW.md)) |
 

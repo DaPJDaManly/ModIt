@@ -135,13 +135,22 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
             type = types[0];
         }
 
-        var folder = await Services.Dialogs.PickFolderAsync("Choose the game's folder");
+        // Store detection first (the core scans store libraries; plugins never scan disks).
+        string? folder = null;
+        if (type?.SteamAppId is { } appId && Services.Core.Stores.FindSteamApp(appId) is { } found &&
+            await Services.Dialogs.ConfirmAsync($"Found {type.DisplayName}", $"{type.DisplayName} is installed through Steam at:\n{found}\n\nManage this installation?", "Use this folder"))
+        {
+            folder = found;
+        }
+
+        folder ??= await Services.Dialogs.PickFolderAsync(type is null ? "Choose the game's folder" : $"Choose the {type.DisplayName} folder");
         if (folder is null)
         {
             return;
         }
 
-        var name = await Services.Dialogs.PromptAsync("Name this game", "Display name", Path.GetFileName(folder.TrimEnd('\\', '/')));
+        var defaultName = type is { AddMode: "detect" } ? type.DisplayName : Path.GetFileName(folder.TrimEnd('\\', '/'));
+        var name = await Services.Dialogs.PromptAsync("Name this game", "Display name", defaultName);
         if (name is null)
         {
             return;

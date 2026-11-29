@@ -8,11 +8,24 @@ namespace ModIt.Core;
 
 public sealed class ModItException(string message) : Exception(message);
 
+/// <summary>Optional outside services the core can use (all have safe "not available" defaults).</summary>
+public sealed record ModItServices
+{
+    public IModSources? Sources { get; init; }
+
+    public IGameStoreLocator? Stores { get; init; }
+
+    public IUriLauncher? Launcher { get; init; }
+}
+
 public sealed class RecoveryRequiredException(IReadOnlyList<TxnRow> interrupted)
     : Exception($"{interrupted.Count} interrupted operation(s) must be recovered first (run 'modit recover').")
 {
     public IReadOnlyList<TxnRow> Interrupted { get; } = interrupted;
 }
+
+/// <summary>Where an archive came from (recorded as provenance).</summary>
+public sealed record ArchiveOrigin(string Source, string SourceRef, string Method);
 
 public sealed record InstallResult(ModRow Mod, ModVersionRow Version, StagingRow Staging, bool ReusedExistingStaging, IReadOnlyList<string> UnmappedFiles, IReadOnlyList<string> Notes);
 
@@ -42,11 +55,14 @@ public sealed class ModItApp
     private readonly RecoveryService _recovery;
     private readonly StoreRow _store;
 
-    private ModItApp(ModItPaths paths, IPlatform platform, ICrashInjector crash, IGameIntegrations integrations)
+    private ModItApp(ModItPaths paths, IPlatform platform, ICrashInjector crash, IGameIntegrations integrations, ModItServices services)
     {
         Paths = paths;
         Platform = platform;
         Integrations = integrations;
+        Sources = services.Sources ?? NoModSources.Instance;
+        Stores = services.Stores ?? NoGameStores.Instance;
+        _launcher = services.Launcher;
         paths.EnsureCreated();
 
         var libraryDb = new SqliteDatabase(paths.LibraryDb, DatabaseKind.Library);
@@ -75,21 +91,53 @@ public sealed class ModItApp
 
     public IGameIntegrations Integrations { get; }
 
-    public static ModItApp Open(string home, IPlatform platform, ICrashInjector? crash = null, IGameIntegrations? integrations = null) =>
-        new(new ModItPaths(home), platform, crash ?? NoCrashInjector.Instance, integrations ?? NoGameIntegrations.Instance);
+    public IModSources Sources { get; }
+
+    public IGameStoreLocator Stores { get; }
+
+    private readonly IUriLauncher? _launcher;
+
+    public static ModItApp Open(string home, IPlatform platform, ICrashInjector? crash = null, IGameIntegrations? integrations = null, ModItServices? services = null) =>
+        new(new ModItPaths(home), platform, crash ?? NoCrashInjector.Instance, integrations ?? NoGameIntegrations.Instance, services ?? new ModItServices());
 
     /// <summary>Adds a game through an integration's game type and registers its installation folder.</summary>
     public GameRow AddGame(GameTypeDescriptor type, string displayName, string installationRoot, string gameId)
     {
+        var missing = type.RequiredFiles.Where(f => !File.Exists(Path.Combine(installationRoot, f))).ToList();
+        if (missing.Count > 0)
+        {
+            throw new ModItException($"'{installationRoot}' doesn't look like {type.DisplayName}: {string.Join(", ", missing)} not found.");
+        }
+
         var definition = new GameDefinition
         {
             Roots = new Dictionary<string, string>(type.Roots),
             DefaultInstallPlan = InstallPlan.Everything(type.Roots.Keys.First()),
             GameType = type.GameType,
+            LaunchUri = type.LaunchUri,
         };
         var game = RegisterGame(gameId, displayName, type.PluginId, definition);
-        AddInstallation(gameId, installationRoot);
+        AddInstallation(gameId, installationRoot, type.SteamAppId is null ? null : "steam", type.SteamAppId);
         return game;
+    }
+
+    /// <summary>"pluginId:gameType" of a game, or null for games not added through an integration.</summary>
+    public string? GameKey(string gameId)
+    {
+        var game = ResolveGame(gameId);
+        var type = GameDefinition.FromJson(game.DefinitionJson).GameType;
+        return type is null ? null : $"{game.PluginId}:{type}";
+    }
+
+    public string? LaunchUriFor(string gameId) => GameDefinition.FromJson(ResolveGame(gameId).DefinitionJson).LaunchUri;
+
+    /// <summary>Starts the game through its store client. Refuses while an interrupted operation is pending.</summary>
+    public void Launch(string gameId)
+    {
+        var installation = ResolveInstallation(gameId);
+        EnsureNoInterrupted(installation);
+        var uri = LaunchUriFor(gameId) ?? throw new ModItException("This game has no launch method.");
+        (_launcher ?? throw new ModItException("Launching games isn't available on this platform.")).Open(new Uri(uri));
     }
 
     // ================================================================ games
@@ -138,14 +186,15 @@ public sealed class ModItApp
 
     // ================================================================ mods
 
-    public InstallResult InstallMod(string gameId, string archivePath, string? modName = null, string? version = null, InstallPlan? plan = null, CancellationToken cancellationToken = default)
+    public InstallResult InstallMod(string gameId, string archivePath, string? modName = null, string? version = null, InstallPlan? plan = null,
+        CancellationToken cancellationToken = default, string? packageHint = null, ArchiveOrigin? origin = null)
     {
         var game = ResolveGame(gameId);
         var definition = GameDefinition.FromJson(game.DefinitionJson);
         var fileName = Path.GetFileName(archivePath);
         var imported = Content.ImportArchive(archivePath, cancellationToken);
-        var archive = Library.InsertArchive(imported.Sha256, imported.Size, fileName, _store.Id, "local",
-            JsonSerializer.Serialize(new { file = fileName }), "import");
+        origin ??= new ArchiveOrigin("local", JsonSerializer.Serialize(new { file = fileName }), "import");
+        var archive = Library.InsertArchive(imported.Sha256, imported.Size, fileName, _store.Id, origin.Source, origin.SourceRef, origin.Method);
 
         // Who decides where files go: an explicit plan, else the game's integration, else the stored fallback.
         var useIntegration = plan is null && definition.GameType is not null && Integrations.IsAvailable(game.PluginId);
@@ -159,7 +208,7 @@ public sealed class ModItApp
             }
             else if (useIntegration)
             {
-                proposal = Integrations.PlanInstall(game.PluginId, definition.GameType!, root, files, fileName, cancellationToken);
+                proposal = Integrations.PlanInstall(game.PluginId, definition.GameType!, root, files, fileName, packageHint, cancellationToken);
                 chosen = proposal.Plan;
             }
             else
@@ -184,6 +233,112 @@ public sealed class ModItApp
 
         var staging = Library.InsertStaging(staged.StagingUid, modVersion.Id, archive.Id, _store.Id, planHash, usedPlan.ToCanonicalJson(), staged.Files);
         return new InstallResult(mod, modVersion, staging, false, staged.Unmapped, proposal?.Notes ?? []);
+    }
+
+    /// <summary>
+    /// Installs a package from a mod source together with every dependency it needs (dependencies first).
+    /// A dependency already installed at the pinned version or newer is reused, not downloaded again.
+    /// Every archive is downloaded only by the source's permitted method, then installed like a local archive.
+    /// </summary>
+    public SourceInstallResult InstallFromSource(string gameId, string sourcePluginId, string packageId, string? version = null,
+        string? addToProfile = null, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var game = ResolveGame(gameId);
+        var gameKey = GameKey(gameId) ?? throw new ModItException("This game wasn't added through a game plugin, so it has no mod sources.");
+
+        // 1. Resolve the dependency closure (depth-first, dependencies before dependents).
+        var order = new List<(PackageRelease Release, string? InstalledVersion, bool Dependency)>();
+        var visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Visit(string id, string? wantedVersion, bool isDependency)
+        {
+            if (done.Contains(id))
+            {
+                return;
+            }
+
+            if (!visiting.Add(id))
+            {
+                throw new ModItException($"Dependency cycle detected at '{id}'.");
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var installed = InstalledVersions(game.Id, id);
+            var satisfied = isDependency && wantedVersion is not null
+                ? installed.FirstOrDefault(v => LooseVersion.Compare(v, wantedVersion) >= 0)
+                : installed.FirstOrDefault(v => wantedVersion is not null && LooseVersion.Compare(v, wantedVersion) == 0);
+
+            if (satisfied is not null)
+            {
+                order.Add((new PackageRelease(id, satisfied, [], null), satisfied, isDependency));
+            }
+            else
+            {
+                progress?.Report(new JobProgress("resolve", order.Count, 0, id));
+                var release = Sources.Resolve(sourcePluginId, gameKey, id, wantedVersion, cancellationToken);
+                foreach (var dep in release.Dependencies)
+                {
+                    Visit(dep.PackageId, dep.Version, isDependency: true);
+                }
+
+                var alreadyHave = installed.FirstOrDefault(v => LooseVersion.Compare(v, release.Version) == 0);
+                order.Add((release, alreadyHave, isDependency));
+            }
+
+            visiting.Remove(id);
+            done.Add(id);
+        }
+
+        Visit(packageId, version, isDependency: false);
+
+        // 2. Download and install what's missing, then add everything to the profile.
+        var downloadDir = Path.Combine(Paths.TempDir, "downloads", Ids.New());
+        Directory.CreateDirectory(downloadDir);
+        var steps = new List<SourceInstallStep>();
+        try
+        {
+            var i = 0;
+            foreach (var (release, installedVersion, isDependency) in order)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new JobProgress("install", ++i, order.Count, release.PackageId));
+                if (installedVersion is null)
+                {
+                    var file = Sources.Download(sourcePluginId, gameKey, release, downloadDir, null, cancellationToken);
+                    var origin = new ArchiveOrigin(sourcePluginId,
+                        JsonSerializer.Serialize(new { package = release.PackageId, version = release.Version }), "direct");
+                    InstallMod(gameId, file, release.PackageId, release.Version, null, cancellationToken, $"{release.PackageId}-{release.Version}", origin);
+                    File.Delete(file);
+                }
+
+                if (addToProfile is not null)
+                {
+                    AddModToProfile(gameId, addToProfile, release.PackageId, release.Version);
+                }
+
+                steps.Add(new SourceInstallStep(release.PackageId, release.Version, installedVersion is not null, isDependency));
+            }
+        }
+        finally
+        {
+            ContentStore.DeleteDirectoryPublic(downloadDir);
+        }
+
+        return new SourceInstallResult(steps);
+    }
+
+    private List<string> InstalledVersions(long gameDbId, string modName)
+    {
+        var mod = Library.FindMod(gameDbId, modName);
+        if (mod is null)
+        {
+            return [];
+        }
+
+        var withStaging = Library.ListStagingsForMod(mod.Id).Select(s => s.ModVersionId).ToHashSet();
+        return Library.ListModVersions(mod.Id).Where(v => withStaging.Contains(v.Id)).Select(v => v.Version)
+            .OrderByDescending(v => v, Comparer<string>.Create(LooseVersion.Compare)).ToList();
     }
 
     public ModRow ResolveMod(string gameId, string modNameOrUid)

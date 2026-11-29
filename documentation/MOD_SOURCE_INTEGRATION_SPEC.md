@@ -98,6 +98,16 @@ For modlist imports with many manual files, the UI presents a **checklist** ("12
 
 ### 5.1 Thunderstore — first source to ship
 
+> **Implemented in M4** (`plugins/sources/ModIt.Source.Thunderstore`). Verified 2026-11-28:
+> - **Index:** `GET /c/{community}/api/v1/package-listing-index/` returns a gzipped JSON array of chunk URLs on `*.thunderstore.io`. Each chunk is a gzipped JSON array in the v1 package format (`full_name`, `owner`, `categories`, `is_deprecated`, `has_nsfw_content`, and `versions[]` with `version_number`, `dependencies`, `download_url`, `downloads` and `file_size`).
+> - **Chunk integrity:** chunk URLs contain the SHA-256 of the gzipped bytes (`…/sha256/<hex>….blob`). ModIt verifies it and caches chunks by hash.
+> - **Size:** the R.E.P.O. community had about 7,000 packages in 3 chunks (about 1 MB each, gzipped).
+> - **Downloads:** `https://thunderstore.io/package/download/{owner}/{name}/{version}/` redirects to the CDN.
+> - **No hashes:** neither the index nor the experimental package endpoint provides file hashes.
+> - **User-Agent:** ModIt sends `ModIt/<version> (open-source mod manager; …)`, without user data.
+
+
+
 | Topic | Finding |
 |---|---|
 | Access | Public HTTP API, no auth needed for reads/downloads. Community-scoped v1 endpoints (`/c/{community}/api/v1/package/`) and `/api/experimental/` endpoints. ⚠ There's no single official API doc page. Treat the OpenAPI schema served by Thunderstore as the reference, and contact Thunderstore before shipping, as a courtesy and for guidance on load. |
