@@ -686,6 +686,13 @@ public sealed class ModItApp
         var definition = GameDefinition.FromJson(game.DefinitionJson);
         var fileName = Path.GetFileName(archivePath);
         var imported = Content.ImportArchive(archivePath, cancellationToken);
+        // A file reused from the library (e.g. by a modlist import) is stored under its hash, with no extension: it keeps
+        // the name it came with, which is where it goes and how the game plugin recognises it ("connector-…-full.jar").
+        if (IsInLibraryStore(archivePath) && Library.FindArchive(imported.Sha256) is { } stored && stored.FileName.Length > 0)
+        {
+            fileName = stored.FileName;
+        }
+
         // With no origin given (e.g. a modlist reusing a file already in the library), a file ModIt already knows keeps
         // where it came from, so it can still be updated from, and shared as coming from, its mod site.
         if (origin is null && Library.FindArchive(imported.Sha256) is { } known && Library.GetLatestProvenance(known.Id) is { } before)
@@ -756,6 +763,12 @@ public sealed class ModItApp
 
         var staging = Library.InsertStaging(staged.StagingUid, modVersion.Id, archive.Id, _store.Id, planHash, usedPlan.ToCanonicalJson(), staged.Files);
         return new InstallResult(mod, modVersion, staging, false, staged.Unmapped, proposal?.Notes ?? []);
+    }
+
+    private bool IsInLibraryStore(string path)
+    {
+        var store = Path.GetFullPath(Paths.ArchivesDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return Path.GetFullPath(path).StartsWith(store, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

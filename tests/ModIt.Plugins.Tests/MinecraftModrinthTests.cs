@@ -393,6 +393,40 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         Assert.Equal(list.Mods.Count, ModlistFile.Read(file).Mods.Count);
     }
 
+    /// <summary>
+    /// Importing a modlist on the PC that shared it reuses the library's files: they keep their real file names (a
+    /// bootstrapper like Sinytra Connector is only recognised by its name), every mod is installed, and the Fabric mods
+    /// Connector runs aren't reported as needing their NeoForge versions.
+    /// </summary>
+    [Fact]
+    public void ImportReusingLibraryFiles_KeepsFileNames_AndConnectorStillRunsFabricMods()
+    {
+        var (core, type, _) = Start("neoforge");
+        var bundledOnly = FakeThunderstore.Zip(("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n"), ("META-INF/jarjar/metadata.json", "{}"));
+        _web.Projects.Add(new("CONNECT1", "connector", "Sinytra Connector", "Su5eD"));
+        _web.Versions.Add(new("CONNV001", "CONNECT1", "2.0.0-beta.17+1.21.1", ["neoforge"], ["1.21.1"], "connector-2.0.0-beta.17+1.21.1-full.jar", bundledOnly, []));
+        _web.Projects.Add(new("FABONLY1", "fabriconly", "Fabric Only", "someone"));
+        _web.Versions.Add(new("FABONLV1", "FABONLY1", "1.0.0", ["fabric"], ["1.21.1"], "fabriconly-1.0.0.jar", FakeModrinth.Jar("fabric", "fabriconly", "1.0.0"), []));
+        core.InstallFromSource("mc", "modit.source.modrinth", "connector", null, "Main");
+        core.InstallFromSource("mc", "modit.source.modrinth", "fabriconly", "1.0.0", "Main");
+        var file = Path.Combine(_root, "connector.mwlist");
+        core.Modlists.Export("mc", "Main", file, "Connector");
+
+        var other = Path.Combine(_root, "instances", "Imported");
+        Directory.CreateDirectory(other);
+        core.AddGame(type, "Imported", other, "imported", new Dictionary<string, string> { ["loader"] = "neoforge", ["gameVersion"] = "1.21.1" });
+        var preview = core.Modlists.Preview(ModlistFile.Read(file));
+        Assert.All(preview.Items, i => Assert.Equal(ImportAvailability.InLibrary, i.Availability));
+        var result = core.Modlists.Import(preview with { TargetGameId = "imported", GameProblem = null }, "Main");
+        Assert.All(result.Items, i => Assert.Equal(ImportOutcome.Installed, i.Outcome));
+        Assert.Empty(core.FitModVersions("imported", "Main"));
+
+        core.Deploy("imported", "Main");
+        Assert.Equal(["connector-2.0.0-beta.17+1.21.1-full.jar", "fabriconly-1.0.0.jar"],
+            Directory.GetFiles(Path.Combine(other, "mods")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(core.PreviewDeploy("imported", "Main").Generated?.Diagnostics ?? [], d => d.Severity == "error");
+    }
+
     [Fact]
     public void LocalFiles_ModsResourcePacksAndDataPacks()
     {
