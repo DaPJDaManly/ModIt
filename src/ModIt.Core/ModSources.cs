@@ -69,7 +69,7 @@ public interface IModSources
     /// Small named files read from inside an archive on the source's site (<paramref name="url"/>, e.g. from
     /// <see cref="Versions"/>) without downloading all of it; null when it can't be read.
     /// </summary>
-    IReadOnlyDictionary<string, string>? PeekArchive(string sourcePluginId, string url, IReadOnlyCollection<string> entries, CancellationToken cancellationToken) => null;
+    IReadOnlyDictionary<string, string>? PeekArchive(string sourcePluginId, string url, IReadOnlyCollection<string> entries, CancellationToken cancellationToken, string? nestedHint = null) => null;
 
     /// <summary>Downloads a release into <paramref name="targetDirectory"/> and returns the file path.</summary>
     string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null);

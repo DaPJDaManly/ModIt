@@ -248,6 +248,96 @@ public sealed class MinecraftCompatibilityTests
     public void VersionOrder(string a, string b, int expected) =>
         Assert.Equal(expected, Math.Sign(MinecraftGame.CompareVersions(a, b)));
 
+    /// <summary>
+    /// From a real crash: "Mod sodium is incompatible with veil below 4.3.3. Currently, veil is 4.3.2", where Veil is
+    /// bundled inside Sable. Bundled mods count, with their own versions; the fix updates the mod that includes them.
+    /// </summary>
+    [Fact]
+    public void BundledMods_AreChecked_AndFixedThroughTheModThatIncludesThem()
+    {
+        var sodium = MinecraftGame.ReadJar("sodium-neoforge-0.8.14.jar", new Dictionary<string, string>
+        {
+            ["META-INF/neoforge.mods.toml"] = """
+                modLoader = "javafml"
+                [[mods]]
+                modId = "sodium"
+                version = "0.8.14"
+                displayName = "Sodium"
+                [[dependencies.sodium]]
+                modId = "veil"
+                type = "incompatible"
+                reason = "This version of Veil is incompatible with this version of Sodium. Please update Veil and/or the mod that includes it, such as Sable or Create Aeronautics."
+                versionRange = "(,4.3.3)"
+                """,
+        }, ["META-INF/jarjar/net.caffeinemc.sodium-neoforge-0.8.14-mod.jar"], new Dictionary<string, IReadOnlyDictionary<string, string>>
+        {
+            // Sodium wraps its real mod in a bundled jar with the same description: checked once, not twice.
+            ["META-INF/jarjar/net.caffeinemc.sodium-neoforge-0.8.14-mod.jar"] = new Dictionary<string, string>
+            {
+                ["META-INF/neoforge.mods.toml"] = "modLoader = \"javafml\"\n[[mods]]\nmodId = \"sodium\"\nversion = \"0.8.14\"\n[[dependencies.sodium]]\nmodId = \"veil\"\ntype = \"incompatible\"\nversionRange = \"(,4.3.3)\"\n",
+            },
+        });
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> SableBundles(string veil) => new Dictionary<string, IReadOnlyDictionary<string, string>>
+        {
+            ["META-INF/jarjar/veil-neoforge-1.21.1-" + veil + ".jar"] = new Dictionary<string, string>
+            {
+                ["META-INF/neoforge.mods.toml"] = $"modLoader = \"javafml\"\n[[mods]]\nmodId = \"veil\"\nversion = \"{veil}\"\ndisplayName = \"Veil\"\n",
+                ["fabric.mod.json"] = """{ "schemaVersion": 1, "id": "veil", "version": "0", "depends": { "fabric-thing": "*" } }""", // ignored on NeoForge
+            },
+        };
+        var sable = MinecraftGame.ReadJar("sable-neoforge-1.21.1-2.0.6.jar",
+            new Dictionary<string, string> { ["META-INF/neoforge.mods.toml"] = "modLoader = \"javafml\"\n[[mods]]\nmodId = \"sable\"\nversion = \"2.0.6\"\ndisplayName = \"Sable\"\n" },
+            ["META-INF/jarjar/veil-neoforge-1.21.1-4.3.2.jar"], SableBundles("4.3.2"));
+        var mods = new Dictionary<string, string> { ["sodium-neoforge-0.8.14.jar"] = "sodium", ["sable-neoforge-1.21.1-2.0.6.jar"] = "sable" };
+
+        var problem = Assert.Single(MinecraftGame.Check([sodium, sable], "neoforge", "1.21.1", mods));
+        Assert.Equal("incompatible", problem.Code);
+        Assert.Contains("Veil (inside sable-neoforge-1.21.1-2.0.6.jar) 4.3.2", problem.Message, StringComparison.Ordinal);
+        Assert.Contains("Please update Veil", problem.Message, StringComparison.Ordinal); // the mod's own reason
+        var fix = problem.Actions[0];
+        Assert.Equal(("change-version", "Change Sable version", "sable", "veil", "not (,4.3.3)"), (fix.Kind, fix.Label, fix.Mods[0], fix.ModId, fix.Range));
+        Assert.Contains(problem.Actions, a => a is { Kind: "remove", Label: "Remove Sable" });
+        var other = Assert.Single(problem.Actions, a => a.Label == "Change Sodium version");
+        Assert.Equal(("sodium", "sodium", "works with veil 4.3.2"), (other.Mods[0], other.ModId, other.Range));
+
+        // "works with veil 4.3.2": a Sodium whose own description doesn't declare that Veil incompatible.
+        string SodiumToml(string range) => $"modLoader = \"javafml\"\n[[mods]]\nmodId = \"sodium\"\nversion = \"0.8\"\n[[dependencies.sodium]]\nmodId = \"veil\"\ntype = \"incompatible\"\nversionRange = \"{range}\"\n";
+        Assert.False(MinecraftGame.WorksWith(new Dictionary<string, string> { ["META-INF/neoforge.mods.toml"] = SodiumToml("(,4.3.3)") }, "sodium", "veil", "4.3.2", "neoforge"));
+        Assert.True(MinecraftGame.WorksWith(new Dictionary<string, string> { ["META-INF/neoforge.mods.toml"] = SodiumToml("(,4.3.0)") }, "sodium", "veil", "4.3.2", "neoforge"));
+        Assert.True(MinecraftGame.WorksWith(new Dictionary<string, string> { ["META-INF/neoforge.mods.toml"] = "modLoader = \"javafml\"\n[[mods]]\nmodId = \"sodium\"\nversion = \"0.6\"\n" }, "sodium", "veil", "4.3.2", "neoforge"));
+
+        // A Sable that bundles Veil 4.3.3 is fine.
+        var newer = MinecraftGame.ReadJar("sable-2.0.7.jar", new Dictionary<string, string> { ["META-INF/neoforge.mods.toml"] = "modLoader = \"javafml\"\n[[mods]]\nmodId = \"sable\"\nversion = \"2.0.7\"\n" },
+            [], SableBundles("4.3.3"));
+        Assert.Empty(MinecraftGame.Check([sodium, newer], "neoforge", "1.21.1"));
+
+        // Recommending a Sable: the version of the Veil bundled in each candidate decides ("!/" entries from the site).
+        var candidate = new Dictionary<string, string>
+        {
+            ["META-INF/neoforge.mods.toml"] = "modLoader = \"javafml\"\n[[mods]]\nmodId = \"sable\"\nversion = \"2.0.7\"\n",
+            ["META-INF/jarjar/veil-neoforge-1.21.1-4.3.3.jar!/META-INF/neoforge.mods.toml"] = "modLoader = \"javafml\"\n[[mods]]\nmodId = \"veil\"\nversion = \"4.3.3\"\n",
+        };
+        Assert.Equal("4.3.3", MinecraftGame.JarVersion(candidate, "veil", "neoforge"));
+        Assert.Equal("2.0.7", MinecraftGame.JarVersion(candidate, "sable", "neoforge"));
+    }
+
+    /// <summary>A mod bundled two levels deep (Night Config inside Greenhouse Config TOML inside Brewin' and Chewin') is present.</summary>
+    [Fact]
+    public void DeeperBundledJars_CountAsPresent()
+    {
+        var brewin = MinecraftGame.ReadJar("BrewinAndChewin.jar",
+            new Dictionary<string, string> { ["META-INF/neoforge.mods.toml"] = "modLoader = \"javafml\"\n[[mods]]\nmodId = \"brewinandchewin\"\nversion = \"4.5.0\"\n" },
+            ["META-INF/jarjar/greenhouseconfig_toml-1.1.0.jar", "META-INF/jarjar/greenhouseconfig_night_config-1.1.0.jar"],
+            new Dictionary<string, IReadOnlyDictionary<string, string>>
+            {
+                ["META-INF/jarjar/greenhouseconfig_toml-1.1.0.jar"] = new Dictionary<string, string>
+                {
+                    ["META-INF/neoforge.mods.toml"] = "modLoader = \"javafml\"\n[[mods]]\nmodId = \"greenhouseconfig_toml\"\nversion = \"1.1.0\"\n[[dependencies.greenhouseconfig_toml]]\nmodId = \"greenhouseconfig_night_config\"\ntype = \"required\"\n",
+                },
+            });
+        Assert.Empty(MinecraftGame.Check([brewin], "neoforge", "1.21.1"));
+    }
+
     [Theory]
     [InlineData("mc1.21.1-0.6.0-neoforge", "0.6.0")]
     [InlineData("0.6.0+mc1.21.1", "0.6.0")]
@@ -399,7 +489,32 @@ public sealed class MinecraftCompatibilityTests
             }
 
             var bundled = zip.Entries.Select(x => x.FullName).Where(n => n.StartsWith("META-INF/jars/", StringComparison.Ordinal) || n.StartsWith("META-INF/jarjar/", StringComparison.Ordinal)).ToList();
-            jars.Add(MinecraftGame.ReadJar(Path.GetFileName(file), found, bundled));
+            var nested = new Dictionary<string, IReadOnlyDictionary<string, string>>();
+            foreach (var inner in zip.Entries.Where(x => bundled.Contains(x.FullName) && x.FullName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)))
+            {
+                using var copy = new MemoryStream();
+                using (var s = inner.Open())
+                {
+                    s.CopyTo(copy);
+                }
+
+                copy.Position = 0;
+                using var innerZip = new ZipArchive(copy, ZipArchiveMode.Read);
+                var innerFound = new Dictionary<string, string>();
+                foreach (var e in entries)
+                {
+                    if (innerZip.GetEntry(e) is { Length: < 256 * 1024 } entry)
+                    {
+                        using var reader = new StreamReader(entry.Open());
+                        innerFound[e] = reader.ReadToEnd();
+                    }
+                }
+
+                nested[inner.FullName] = innerFound;
+                bundled.AddRange(innerZip.Entries.Select(x => x.FullName).Where(n => n.StartsWith("META-INF/jars/", StringComparison.Ordinal) || n.StartsWith("META-INF/jarjar/", StringComparison.Ordinal))); // one level deeper, as the host lists
+            }
+
+            jars.Add(MinecraftGame.ReadJar(Path.GetFileName(file), found, bundled, nested));
         }
 
         var problems = MinecraftGame.Check(jars, Environment.GetEnvironmentVariable("MODIT_MC_LOADER") ?? "neoforge", Environment.GetEnvironmentVariable("MODIT_MC_VERSION") ?? "1.21.1");

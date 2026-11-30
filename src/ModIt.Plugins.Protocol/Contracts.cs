@@ -321,10 +321,20 @@ public sealed record DiagnosticActionDto(string Kind, string Label)
 public sealed record FsReadArchiveTextParams(string Handle, IReadOnlyList<string> Archives, IReadOnlyList<string> Entries, int MaxBytes)
 {
     public IReadOnlyList<string> ListPrefixes { get; init; } = [];
+
+    /// <summary>Also read Entries inside the .jar/.zip files under these prefixes (one level deep; at most 64 per archive, 32 MiB each).</summary>
+    public IReadOnlyList<string> NestedPrefixes { get; init; } = [];
 }
 
 /// <summary>Per archive (same order; null when it isn't there or isn't a readable zip): the entries found, and listed names.</summary>
-public sealed record ArchiveTextDto(IReadOnlyDictionary<string, string> Entries, IReadOnlyList<string> Listed);
+public sealed record ArchiveTextDto(IReadOnlyDictionary<string, string> Entries, IReadOnlyList<string> Listed)
+{
+    /// <summary>For each bundled archive read (by its path), the Entries found inside it.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Nested { get; init; } = new Dictionary<string, IReadOnlyDictionary<string, string>>();
+
+    /// <summary>For each bundled archive read, the names under NestedPrefixes inside it (archives bundled one level deeper).</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> NestedListed { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
+}
 
 public sealed record FsReadArchiveTextResult(IReadOnlyList<ArchiveTextDto?> Results);
 

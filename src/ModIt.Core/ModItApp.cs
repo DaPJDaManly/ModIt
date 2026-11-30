@@ -915,7 +915,7 @@ public sealed class ModItApp
         {
             cancellationToken.ThrowIfCancellationRequested();
             var metadata = type.ModInfoFiles.Count > 0 && candidate.FileUrl is { } url
-                ? Sources.PeekArchive(origin.Source, url, type.ModInfoFiles, cancellationToken)
+                ? Sources.PeekArchive(origin.Source, url, type.ModInfoFiles, cancellationToken, action.ModId) // and the bundled jar of that mod, if it is bundled
                 : null;
             var pick = Integrations.PickVersion(game.PluginId, type.GameType, action.Range, action.ModId, [candidate.Version], [metadata], definition.Settings, cancellationToken);
             if (pick is not null && pick.Version == candidate.Version)

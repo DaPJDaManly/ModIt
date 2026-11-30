@@ -874,9 +874,18 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 ? options.Exact
                     ? "The recommended version is the newest one that meets what's needed (checked against the version inside the mod's own file)."
                     : "The recommended version is the newest one that meets what's needed, judging by its name on the mod site (its file couldn't be read to confirm)."
-                : range is not null ? $"None of the site's versions for this instance meets what's needed ({range}); another version may not fix it. Removing a mod may work instead." : "";
+                : range is not null ? "None of the site's versions for this instance has what's needed (yet), so changing this mod's version won't fix it. Another fix on the Overview may, such as changing the other mod's version or removing one of them." : "";
+            // Plain words for what's needed: "not (,4.3.3)" is about the mod in ModId; "works with veil 4.3.2" is a pair.
+            var needed = range switch
+            {
+                null => null,
+                _ when range.StartsWith("works with ", StringComparison.Ordinal) => $"a version that can run with {range[11..]}",
+                _ when range.StartsWith("not ", StringComparison.Ordinal) => $"a version whose {fix.Action.ModId ?? mod} is outside {range[4..]}",
+                _ when fix.Action.ModId is { } id && !string.Equals(id, mod, StringComparison.OrdinalIgnoreCase) => $"a version whose {id} is {range}",
+                _ => range,
+            };
             var pick = await Services.Dialogs.ChooseAsync($"Change version of {mod}",
-                (range is not null ? $"Needed: {range}.\n" : "") + (current is null ? "" : $"In the profile now: {current}.\n") + advice,
+                (needed is not null ? $"Needed: {needed}.\n" : "") + (current is null ? "" : $"In the profile now: {current}.\n") + advice,
                 labels);
             if (pick is null)
             {

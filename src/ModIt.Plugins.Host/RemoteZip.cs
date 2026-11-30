@@ -21,8 +21,13 @@ public static class RemoteZip
     /// The named entries found (text), or null when the file can't be read this way (not a zip, too big without range
     /// support, zip64). Entries larger than <paramref name="maxEntryBytes"/> are skipped.
     /// </summary>
+    /// <remarks>
+    /// With <paramref name="nestedHint"/>, archives bundled under META-INF/jarjar/ or META-INF/jars/ whose file name
+    /// contains it (e.g. "veil") are fetched too (at most 3, 16 MiB each) and their entries returned as
+    /// "bundled/path.jar!/entry".
+    /// </remarks>
     public static async Task<Dictionary<string, string>?> ReadEntriesAsync(ScopedHttp http, Uri url, IReadOnlyList<string> scope, IReadOnlyCollection<string> names,
-        int maxEntryBytes, CancellationToken cancellationToken)
+        int maxEntryBytes, CancellationToken cancellationToken, string? nestedHint = null)
     {
         // One byte first: its Content-Range says how big the file is. (Some CDNs refuse
         // "the last N bytes" ranges but accept explicit ones.)
@@ -76,30 +81,58 @@ public static class RemoteZip
 
         var wanted = new HashSet<string>(names, StringComparer.Ordinal);
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var e in ReadDirectory(directory).Where(e => wanted.Contains(e.Name) && e.Size <= maxEntryBytes && e.Method is 0 or 8 && e.CompressedSize <= maxEntryBytes * 4L))
+        var entries = ReadDirectory(directory).ToList();
+        foreach (var e in entries.Where(e => wanted.Contains(e.Name) && e.Size <= maxEntryBytes && e.Method is 0 or 8 && e.CompressedSize <= maxEntryBytes * 4L))
         {
-            // The local header repeats the name and may have its own extra field; fetch it with the data and some slack.
-            var span = 30 + e.NameLength + 1024 + e.CompressedSize;
-            var (s, local, _) = await RangeAsync(http, url, scope, $"bytes={e.Offset}-{e.Offset + span - 1}", (int)span + 1024, cancellationToken).ConfigureAwait(false);
-            if (s != HttpStatusCode.PartialContent || local is null || local.Length < 30 || BinaryPrimitives.ReadUInt32LittleEndian(local) != 0x04034b50)
-            {
-                continue;
-            }
-
-            var dataStart = 30 + BinaryPrimitives.ReadUInt16LittleEndian(local.AsSpan(26)) + BinaryPrimitives.ReadUInt16LittleEndian(local.AsSpan(28));
-            if (dataStart + e.CompressedSize > local.Length)
-            {
-                continue;
-            }
-
-            var data = local.AsSpan(dataStart, (int)e.CompressedSize).ToArray();
-            if (Inflate(data, e.Method, maxEntryBytes) is { } bytes)
+            if (await EntryAsync(http, url, scope, e, maxEntryBytes, cancellationToken).ConfigureAwait(false) is { } bytes)
             {
                 result[e.Name] = Encoding.UTF8.GetString(bytes);
             }
         }
 
+        if (nestedHint is { Length: >= 2 })
+        {
+            var hints = new[] { nestedHint, nestedHint.Replace('_', '-'), nestedHint.Replace('-', '_') }.Distinct().ToList();
+            var bundled = entries.Where(e => (e.Name.StartsWith("META-INF/jarjar/", StringComparison.Ordinal) || e.Name.StartsWith("META-INF/jars/", StringComparison.Ordinal))
+                                             && e.Name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) && e.Method is 0 or 8
+                                             && hints.Any(h => Path.GetFileName(e.Name).Contains(h, StringComparison.OrdinalIgnoreCase)))
+                .Take(3);
+            foreach (var e in bundled)
+            {
+                const int MaxBundled = 16 * 1024 * 1024;
+                if (e.Size > MaxBundled || await EntryAsync(http, url, scope, e, MaxBundled, cancellationToken).ConfigureAwait(false) is not { } jar
+                    || FromWholeFile(jar, names, maxEntryBytes) is not { } inner)
+                {
+                    continue;
+                }
+
+                foreach (var (name, text) in inner)
+                {
+                    result[e.Name + "!/" + name] = text;
+                }
+            }
+        }
+
         return result;
+    }
+
+    /// <summary>One entry's bytes, fetched with its local header (which repeats the name and may have its own extra field).</summary>
+    private static async Task<byte[]?> EntryAsync(ScopedHttp http, Uri url, IReadOnlyList<string> scope, DirectoryEntry e, int maxBytes, CancellationToken cancellationToken)
+    {
+        var span = 30 + e.NameLength + 1024 + e.CompressedSize;
+        var (s, local, _) = await RangeAsync(http, url, scope, $"bytes={e.Offset}-{e.Offset + span - 1}", (int)span + 1024, cancellationToken).ConfigureAwait(false);
+        if (s != HttpStatusCode.PartialContent || local is null || local.Length < 30 || BinaryPrimitives.ReadUInt32LittleEndian(local) != 0x04034b50)
+        {
+            return null;
+        }
+
+        var dataStart = 30 + BinaryPrimitives.ReadUInt16LittleEndian(local.AsSpan(26)) + BinaryPrimitives.ReadUInt16LittleEndian(local.AsSpan(28));
+        if (dataStart + e.CompressedSize > local.Length)
+        {
+            return null;
+        }
+
+        return Inflate(local.AsSpan(dataStart, (int)e.CompressedSize).ToArray(), e.Method, maxBytes);
     }
 
     private sealed record DirectoryEntry(string Name, int Method, long CompressedSize, long Size, long Offset, int NameLength);

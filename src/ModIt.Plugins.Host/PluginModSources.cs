@@ -144,7 +144,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
     /// Reads small named files from inside an archive on the source's own site, by range requests, within the source's
     /// allowed hosts (each redirect too). Entries over 256 KiB are skipped.
     /// </summary>
-    public IReadOnlyDictionary<string, string>? PeekArchive(string sourcePluginId, string url, IReadOnlyCollection<string> entries, CancellationToken cancellationToken)
+    public IReadOnlyDictionary<string, string>? PeekArchive(string sourcePluginId, string url, IReadOnlyCollection<string> entries, CancellationToken cancellationToken, string? nestedHint = null)
     {
         var scope = manager.NetScope(sourcePluginId);
         if (scope.Count == 0 || HttpsUrl(url) is null || entries.Count is 0 or > 8)
@@ -154,7 +154,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
 
         try
         {
-            var found = RemoteZip.ReadEntriesAsync(manager.Http, new Uri(url), scope, entries, 256 * 1024, cancellationToken).GetAwaiter().GetResult();
+            var found = RemoteZip.ReadEntriesAsync(manager.Http, new Uri(url), scope, entries, 256 * 1024, cancellationToken, nestedHint).GetAwaiter().GetResult();
             manager.Audit.Record(sourcePluginId, "peek", found is null ? "unreadable" : "allowed", new Uri(url).Host);
             return found;
         }

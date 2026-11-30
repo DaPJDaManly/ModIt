@@ -435,7 +435,7 @@ internal sealed class HostBroker
     private JsonNode? ReadArchiveText(FsReadArchiveTextParams p)
     {
         RequireFor(p.Handle, Methods.HostFsReadArchiveText);
-        if (p.Archives.Count > 500 || p.Entries.Count > 8 || p.ListPrefixes.Count > 4)
+        if (p.Archives.Count > 500 || p.Entries.Count > 8 || p.ListPrefixes.Count > 4 || p.NestedPrefixes.Count > 4)
         {
             Deny(Methods.HostFsReadArchiveText, "too many archives, entries or prefixes in one call", RpcErrorCodes.InvalidParams, ErrorCodes.LimitExceeded);
         }
@@ -469,7 +469,62 @@ internal sealed class HostBroker
                     ? []
                     : zip.Entries.Select(e => e.FullName).Where(n => p.ListPrefixes.Any(prefix => n.StartsWith(prefix, StringComparison.Ordinal))).Take(200).ToList();
                 budget -= listed.Sum(n => (long)n.Length);
-                results.Add(new ArchiveTextDto(entries, listed));
+                var nested = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
+                var nestedListed = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+                if (p.NestedPrefixes.Count > 0)
+                {
+                    foreach (var inner in zip.Entries.Where(e => p.NestedPrefixes.Any(prefix => e.FullName.StartsWith(prefix, StringComparison.Ordinal))
+                                 && (e.FullName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) || e.FullName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))).Take(64))
+                    {
+                        if (budget <= 0 || inner.Length > 32L * 1024 * 1024)
+                        {
+                            continue;
+                        }
+
+                        // A bundled archive is read into memory (zip needs to seek) and only the named entries are taken.
+                        using var copy = new MemoryStream();
+                        using (var s = inner.Open())
+                        {
+                            s.CopyTo(copy);
+                        }
+
+                        try
+                        {
+                            copy.Position = 0;
+                            using var innerZip = new System.IO.Compression.ZipArchive(copy, System.IO.Compression.ZipArchiveMode.Read);
+                            var found = new Dictionary<string, string>(StringComparer.Ordinal);
+                            foreach (var name in p.Entries)
+                            {
+                                if (innerZip.GetEntry(name) is { } entry && entry.Length <= max && entry.Length <= budget)
+                                {
+                                    using var es = entry.Open();
+                                    var buffer = new byte[entry.Length];
+                                    es.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+                                    budget -= buffer.Length;
+                                    found[name] = Encoding.UTF8.GetString(buffer);
+                                }
+                            }
+
+                            if (found.Count > 0)
+                            {
+                                nested[inner.FullName] = found;
+                            }
+
+                            var deeper = innerZip.Entries.Select(e => e.FullName).Where(n => p.NestedPrefixes.Any(prefix => n.StartsWith(prefix, StringComparison.Ordinal))).Take(200).ToList();
+                            if (deeper.Count > 0)
+                            {
+                                nestedListed[inner.FullName] = deeper;
+                                budget -= deeper.Sum(n => (long)n.Length);
+                            }
+                        }
+                        catch (InvalidDataException)
+                        {
+                            // not a readable zip inside
+                        }
+                    }
+                }
+
+                results.Add(new ArchiveTextDto(entries, listed) { Nested = nested, NestedListed = nestedListed });
             }
             catch (RpcErrorException ex) when (ex.ModItCode == ErrorCodes.InvalidHandle && !ex.Message.StartsWith("Denied", StringComparison.Ordinal))
             {

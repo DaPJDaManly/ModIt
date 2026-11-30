@@ -113,8 +113,19 @@ public sealed class LiveModrinthCheck : IAsyncDisposable
         watch.Stop();
         Assert.True(options.Exact);
         Assert.Matches(@"0\.6\.\d", options.Recommended);
+
+        // The real Sodium vs the Veil bundled in Sable: found before deploying, with fixes judged from real jars.
+        core.InstallFromSource("live", "modit.source.modrinth", "sodium", "mc1.21.1-0.8.14-beta.3-neoforge", "Main"); // the build from the real crash
+        core.InstallFromSource("live", "modit.source.modrinth", "sable", null, "Main");
+        var clash = core.PreviewDeploy("live", "Main").Generated!.Diagnostics.FirstOrDefault(d => d.Code == "incompatible" && d.Message.Contains("Veil", StringComparison.Ordinal));
+        var veilLog = clash is null ? "no Sodium/Veil clash (the newest Sodium and Sable may already agree)" : clash.Message;
+        foreach (var fix in clash?.Actions.Where(a => a.Kind == "change-version") ?? [])
+        {
+            var pick = core.VersionChoices("live", "Main", fix);
+            veilLog += $"\n  {fix.Label} [{fix.Range}]: {pick.Recommended ?? "none fits"} (exact {pick.Exact}, of {pick.Choices.Count})";
+        }
         await File.WriteAllTextAsync(Path.Combine(Path.GetTempPath(), "modit-live-recommend.log"),
-            $"\nrecommended for [0.6,0.7-alpha): {options.Recommended} (exact {options.Exact}) of {options.Choices.Count} in {watch.ElapsedMilliseconds} ms");
+            $"recommended for [0.6,0.7-alpha): {options.Recommended} (exact {options.Exact}) of {options.Choices.Count} in {watch.ElapsedMilliseconds} ms\n{veilLog}");
         ModIt.Storage.SqliteDatabase.ClearAllPools();
     }
 

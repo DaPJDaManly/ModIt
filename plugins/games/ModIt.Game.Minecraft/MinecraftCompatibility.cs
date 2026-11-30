@@ -13,7 +13,11 @@ namespace ModIt.Game.Minecraft;
 public sealed partial class MinecraftGame
 {
     /// <summary>One mod's declared requirement or incompatibility: Kind is required, optional, breaks, conflicts.</summary>
-    public sealed record ModDependency(string Id, string? Range, string Kind);
+    public sealed record ModDependency(string Id, string? Range, string Kind)
+    {
+        /// <summary>The mod author's own explanation, when the description gives one (mods.toml "reason").</summary>
+        public string? Reason { get; init; }
+    }
 
     /// <summary>A mod declared inside a jar, for one loader.</summary>
     public sealed record DeclaredMod(string Loader, string Id, string? Name, string? Version, IReadOnlyList<string> Provides, IReadOnlyList<ModDependency> Dependencies);
@@ -23,6 +27,9 @@ public sealed partial class MinecraftGame
     {
         /// <summary>Loaders that will refuse the jar outright (e.g. its neoforge.mods.toml has no modLoader line).</summary>
         public IReadOnlySet<string> InvalidFor { get; init; } = new HashSet<string>();
+
+        /// <summary>Mods in jars bundled inside this one (by the bundled jar's path); the loader loads them too.</summary>
+        public IReadOnlyList<(string Path, DeclaredMod Mod)> NestedMods { get; init; } = [];
     }
 
     private static readonly string[] JarMetadata = ["fabric.mod.json", "quilt.mod.json", "META-INF/neoforge.mods.toml", "META-INF/mods.toml", "META-INF/MANIFEST.MF"];
@@ -58,12 +65,13 @@ public sealed partial class MinecraftGame
             var results = await Host.ReadArchiveTextAsync(new FsReadArchiveTextParams(root.Handle, chunk, JarMetadata, 256 * 1024)
             {
                 ListPrefixes = ["META-INF/jars/", "META-INF/jarjar/"],
+                NestedPrefixes = ["META-INF/jars/", "META-INF/jarjar/"], // bundled mods count, with their own descriptions
             }, cancellationToken);
             for (var i = 0; i < chunk.Length && i < results.Count; i++)
             {
                 if (results[i] is { } r)
                 {
-                    infos.Add(ReadJar(Path.GetFileName(chunk[i]), r.Entries, r.Listed));
+                    infos.Add(ReadJar(Path.GetFileName(chunk[i]), r.Entries, r.Listed.Concat(r.NestedListed.Values.SelectMany(x => x)).ToList(), r.Nested));
                 }
             }
         }
@@ -77,8 +85,37 @@ public sealed partial class MinecraftGame
         return new GenerateFilesResult { Diagnostics = Check(infos, loader, gameVersion, modOfFile) };
     }
 
-    /// <summary>Everything a jar declares, from the metadata entries read out of it.</summary>
-    public static JarInfo ReadJar(string file, IReadOnlyDictionary<string, string> entries, IReadOnlyList<string> listed)
+    /// <summary>
+    /// Everything a jar declares, from the metadata entries read out of it, and (one level deep) the jars bundled in it.
+    /// Entries named "bundled.jar!/fabric.mod.json" count as <paramref name="nested"/> too.
+    /// </summary>
+    public static JarInfo ReadJar(string file, IReadOnlyDictionary<string, string> entries, IReadOnlyList<string> listed,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? nested = null)
+    {
+        var (mods, invalid) = ReadMods(entries);
+        var inside = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        foreach (var (path, found) in nested ?? new Dictionary<string, IReadOnlyDictionary<string, string>>())
+        {
+            inside[path] = new Dictionary<string, string>(found, StringComparer.Ordinal);
+        }
+
+        foreach (var (key, text) in entries.Where(e => e.Key.Contains("!/", StringComparison.Ordinal)))
+        {
+            var cut = key.IndexOf("!/", StringComparison.Ordinal);
+            if (!inside.TryGetValue(key[..cut], out var found))
+            {
+                inside[key[..cut]] = found = new Dictionary<string, string>(StringComparer.Ordinal);
+            }
+
+            found[key[(cut + 2)..]] = text;
+        }
+
+        var nestedMods = inside.SelectMany(n => ReadMods(n.Value).Mods.Select(m => (n.Key, m))).ToList();
+        var bundled = listed.Where(n => n.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)).Select(n => Path.GetFileName(n)).ToList();
+        return new JarInfo(file, mods, bundled) { InvalidFor = invalid, NestedMods = nestedMods };
+    }
+
+    private static (List<DeclaredMod> Mods, HashSet<string> Invalid) ReadMods(IReadOnlyDictionary<string, string> entries)
     {
         var mods = new List<DeclaredMod>();
         var invalid = new HashSet<string>(StringComparer.Ordinal);
@@ -115,8 +152,7 @@ public sealed partial class MinecraftGame
             // unreadable metadata: the jar is treated as unknown
         }
 
-        var bundled = listed.Where(n => n.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)).Select(n => Path.GetFileName(n)).ToList();
-        return new JarInfo(file, mods, bundled) { InvalidFor = invalid };
+        return (mods, invalid);
     }
 
     /// <summary>The loader settings at the top of a mods.toml, before any table, include modLoader (FML refuses the file otherwise).</summary>
@@ -151,8 +187,8 @@ public sealed partial class MinecraftGame
 
         DiagnosticActionDto? Remove(JarInfo jar, DeclaredMod? mod) =>
             ModOf(jar) is { } m ? new DiagnosticActionDto("remove", $"Remove {Short(jar, mod)}") { Mods = [m] } : null;
-        DiagnosticActionDto? ChangeVersion(JarInfo jar, DeclaredMod? mod, string label, string? range = null) =>
-            ModOf(jar) is { } m ? new DiagnosticActionDto("change-version", Clip(label, 60)) { Mods = [m], Range = range, ModId = mod?.Id } : null; // ModId: whose version Range is about
+        DiagnosticActionDto? ChangeVersion(JarInfo jar, DeclaredMod? mod, string label, string? range = null, string? modId = null) =>
+            ModOf(jar) is { } m ? new DiagnosticActionDto("change-version", Clip(label, 60)) { Mods = [m], Range = range, ModId = modId ?? mod?.Id } : null; // ModId: whose version Range is about
         static IReadOnlyList<DiagnosticActionDto> Actions(params DiagnosticActionDto?[] actions) => actions.OfType<DiagnosticActionDto>().ToList();
 
         // Jars bundled inside others, and jars with no mod description of their own (language providers and
@@ -210,17 +246,53 @@ public sealed partial class MinecraftGame
             }
         }
 
-        // What's present: each mod's id, the ids it also provides, and (as a hint) jars bundled inside other jars.
-        var present = new Dictionary<string, (string? Version, string Name, JarInfo Jar, DeclaredMod Mod)>(StringComparer.OrdinalIgnoreCase);
-        var versions = active.GroupBy(a => a.Mod.Id, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.Select(a => a.Mod.Version).OfType<string>().ToList(), StringComparer.OrdinalIgnoreCase);
-        foreach (var (jar, mod) in active)
+        // Mods bundled inside the jars that load (NeoForge's jar-in-jar, Fabric's nested jars): the loader loads them too.
+        // Fixes for them act on the jar that includes them ("Change Sable version" for the Veil inside Sable).
+        var outerMain = active.GroupBy(a => a.Jar).ToDictionary(g => g.Key, g => g.First().Mod);
+        var nested = new List<(JarInfo Jar, DeclaredMod Mod, string Name)>();
+        foreach (var (jar, main) in outerMain)
         {
-            present.TryAdd(mod.Id, (mod.Version, DisplayName(jar, mod), jar, mod));
-            foreach (var p in mod.Provides)
+            var ownIds = active.Where(a => a.Jar == jar).Select(a => a.Mod.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var group in jar.NestedMods.GroupBy(n => n.Path))
             {
-                present.TryAdd(p, (mod.Version, DisplayName(jar, mod), jar, mod));
+                // Like a top-level jar: the loader reads its own description, and Fabric's only via Sinytra Connector
+                // when there's none for it.
+                var loaders = group.Select(n => n.Mod.Loader).Distinct(StringComparer.Ordinal).ToList();
+                var use = loader.Length == 0 ? loaders.FirstOrDefault()
+                    : loaders.FirstOrDefault(x => string.Equals(x, loader, StringComparison.Ordinal))
+                      ?? loaders.FirstOrDefault(x => Compatible(loader, x))
+                      ?? (loader == "neoforge" && hasConnector && loaders.Contains("fabric") ? "fabric" : null);
+                foreach (var (_, mod) in group.Where(n => n.Mod.Loader == use))
+                {
+                    // A jar that wraps its own mod (the real one bundled inside) is checked once, as the jar.
+                    if (!ownIds.Contains(mod.Id))
+                    {
+                        nested.Add((jar, mod, $"{(mod.Name is { Length: > 0 } n ? n : mod.Id)} (inside {jar.File})"));
+                    }
+                }
             }
+        }
+
+        // What's present: each mod's id and the ids it also provides. When a mod is there more than once (e.g. bundled in
+        // two mods), the loader uses the newest, so that's the version checked.
+        var present = new Dictionary<string, (string? Version, string Name, JarInfo Jar, DeclaredMod Mod)>(StringComparer.OrdinalIgnoreCase);
+        var all = active.Select(a => (a.Jar, a.Mod, Name: DisplayName(a.Jar, a.Mod), Owner: a.Mod))
+            .Concat(nested.Select(n => (n.Jar, n.Mod, n.Name, Owner: outerMain[n.Jar])));
+        foreach (var (jar, mod, name, owner) in all)
+        {
+            foreach (var id in mod.Provides.Prepend(mod.Id))
+            {
+                if (!present.TryGetValue(id, out var current) || (mod.Version is { } v && current.Version is { } cv && CompareVersions(v, cv) > 0))
+                {
+                    present[id] = (mod.Version, name, jar, owner);
+                }
+            }
+        }
+
+        var versions = present.ToDictionary(p => p.Key, p => p.Value.Version is { } v ? new List<string> { v } : [], StringComparer.OrdinalIgnoreCase);
+        foreach (var dup in active.GroupBy(a => a.Mod.Id, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+        {
+            versions[dup.Key] = dup.Select(a => a.Mod.Version).OfType<string>().ToList(); // copies in the profile: any may be kept
         }
 
         bool Have(string id) => BuiltIn.Contains(id) || present.ContainsKey(id) || bundled.Contains(id) || bundled.Contains(id.Replace('_', '-'))
@@ -244,16 +316,18 @@ public sealed partial class MinecraftGame
         }
 
         var missing = new Dictionary<string, List<(string Name, JarInfo Jar, DeclaredMod Mod)>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (jar, mod) in active)
+        foreach (var (jar, declared, name, owner) in active.Select(a => (a.Jar, a.Mod, DisplayName(a.Jar, a.Mod), a.Mod))
+                     .Concat(nested.Select(n => (n.Jar, n.Mod, n.Name, outerMain[n.Jar]))))
         {
-            var name = DisplayName(jar, mod);
-            foreach (var dep in mod.Dependencies)
+            // Fixes act on the profile's mod: for a bundled mod, the one that includes it.
+            var mod = owner;
+            foreach (var dep in declared.Dependencies)
             {
                 if (dep.Id.Equals("minecraft", StringComparison.OrdinalIgnoreCase))
                 {
                     // (Neo)Forge accepts a Minecraft version at an exclusive upper end ("[1.21,1.21.1)" loads on 1.21.1).
-                    var mcRange = mod.Loader is "forge" or "neoforge" ? dep.Range?.Replace(')', ']') : dep.Range;
-                    if (dep.Kind == "required" && gameVersion.Length > 0 && Satisfies(gameVersion, mcRange, mod.Loader) == false)
+                    var mcRange = declared.Loader is "forge" or "neoforge" ? dep.Range?.Replace(')', ']') : dep.Range;
+                    if (dep.Kind == "required" && gameVersion.Length > 0 && Satisfies(gameVersion, mcRange, declared.Loader) == false)
                     {
                         problems.Add(new DiagnosticDto("error", "wrong-minecraft",
                             $"{name} is made for Minecraft {Describe(dep.Range)}, but this instance is {gameVersion}, so it won't load.")
@@ -283,30 +357,37 @@ public sealed partial class MinecraftGame
                     // A version limit applies whenever the other mod is there, even if it's optional ((Neo)Forge and
                     // Fabric refuse to start); a Fabric "recommends" limit is only advice.
                     case "required" or "optional" when present.TryGetValue(dep.Id, out var have) && have.Version is { } v
-                                                      && versions.GetValueOrDefault(dep.Id, [v]).All(x => Satisfies(x, dep.Range, mod.Loader) == false):
-                        var advice = dep.Kind == "optional" && mod.Loader is "fabric" or "quilt";
+                                                      && versions.GetValueOrDefault(dep.Id, [v]).All(x => Satisfies(x, dep.Range, declared.Loader) == false):
+                        var advice = dep.Kind == "optional" && declared.Loader is "fabric" or "quilt";
                         problems.Add(new DiagnosticDto(advice ? "warning" : "error", "wrong-version",
                             dep.Kind == "required"
                                 ? $"{name} needs {have.Name} {Describe(dep.Range)}, but the profile has {v}."
                                 : $"{name} only works with {have.Name} {Describe(dep.Range)}, but the profile has {v}. Use a matching version of one of them, or remove one.")
                         {
                             Actions = Actions(
-                                ChangeVersion(have.Jar, have.Mod, $"Change {Short(have.Jar, have.Mod)} version", dep.Range),
+                                ChangeVersion(have.Jar, have.Mod, $"Change {Short(have.Jar, have.Mod)} version", dep.Range, dep.Id),
                                 ChangeVersion(jar, mod, $"Change {Short(jar, mod)} version"),
                                 dep.Kind == "optional" ? Remove(have.Jar, have.Mod) : null,
                                 Remove(jar, mod)),
                         });
                         break;
                     case "breaks" or "conflicts" when present.TryGetValue(dep.Id, out var other) && other.Version is var ov
-                                                     && (dep.Range is null || ov is null || Satisfies(ov, dep.Range, mod.Loader) != false):
+                                                     && (dep.Range is null || ov is null || Satisfies(ov, dep.Range, declared.Loader) != false):
                         var hard = dep.Kind == "breaks";
+                        var which = dep.Range is null ? "" : $" (versions {dep.Range.Trim()})";
+                        var said = dep.Reason is { Length: > 0 } reason ? $" The mod says: “{Clip(reason.Trim(), 240)}”" : "";
                         problems.Add(new DiagnosticDto(hard ? "error" : "warning", hard ? "incompatible" : "conflict",
                             hard
-                                ? $"{name} can't run together with {other.Name}{(ov is null ? "" : " " + ov)}. Remove one of them."
-                                : $"{name} has known problems with {other.Name}{(ov is null ? "" : " " + ov)}; it may still work.")
+                                ? $"{name} can't run together with {other.Name}{(ov is null ? "" : " " + ov)}{which}.{said}"
+                                : $"{name} has known problems with {other.Name}{(ov is null ? "" : " " + ov)}{which}; it may still work.{said}")
                         {
-                            Actions = Actions(Remove(jar, mod), Remove(other.Jar, other.Mod),
-                                dep.Range is null ? null : ChangeVersion(other.Jar, other.Mod, $"Change {Short(other.Jar, other.Mod)} version", "not " + dep.Range)),
+                            // Only some versions clash: getting another version is the suggested fix; removing either also works.
+                            Actions = Actions(
+                                dep.Range is null ? null : ChangeVersion(other.Jar, other.Mod, $"Change {Short(other.Jar, other.Mod)} version", "not " + dep.Range, dep.Id),
+                                // Or a version of this mod that doesn't declare the other one (at its version) incompatible.
+                                ov is null ? null : ChangeVersion(jar, mod, $"Change {Short(jar, mod)} version", $"works with {dep.Id} {ov}", declared.Id),
+                                Remove(other.Jar, other.Mod),
+                                Remove(jar, mod)),
                         });
                         break;
                 }
@@ -341,6 +422,21 @@ public sealed partial class MinecraftGame
 
         // Newest first: the version inside each candidate's own files when ModIt could read them (what the game checks),
         // otherwise the version in its name on the site.
+        // "works with <id> <version>": a candidate whose own description doesn't declare that mod version incompatible.
+        // Only its files can tell, so candidates that couldn't be read are skipped.
+        if (request.Range.StartsWith("works with ", StringComparison.Ordinal) && request.Range[11..].Split(' ', 2) is [var otherId, var otherVersion])
+        {
+            for (var i = 0; i < request.Candidates.Count; i++)
+            {
+                if (i < request.Metadata.Count && request.Metadata[i] is { } files && WorksWith(files, request.ModId, otherId, otherVersion, loader) is true)
+                {
+                    return Task.FromResult(new GamePickVersionResult(request.Candidates[i]) { Exact = true });
+                }
+            }
+
+            return Task.FromResult(new GamePickVersionResult(null));
+        }
+
         for (var i = 0; i < request.Candidates.Count; i++)
         {
             var candidate = request.Candidates[i];
@@ -367,11 +463,34 @@ public sealed partial class MinecraftGame
     /// <summary>The version of <paramref name="modId"/> (or the jar's main mod) as the jar describes it for this loader.</summary>
     public static string? JarVersion(IReadOnlyDictionary<string, string> metadata, string? modId, string loader)
     {
+        // The candidate's own mods, then the ones bundled inside it (e.g. the Veil inside a Sable build).
         var jar = ReadJar("candidate.jar", metadata, []);
-        var usable = jar.Mods.Where(m => loader.Length == 0 || Compatible(loader, m.Loader)).ToList();
-        var pool = usable.Count > 0 ? usable : jar.Mods.ToList();
+        var mods = jar.Mods.Concat(jar.NestedMods.Select(n => n.Mod)).ToList();
+        var usable = mods.Where(m => loader.Length == 0 || Compatible(loader, m.Loader)).ToList();
+        var pool = usable.Count > 0 ? usable : mods;
         var mod = modId is null ? pool.FirstOrDefault() : pool.FirstOrDefault(m => string.Equals(m.Id, modId, StringComparison.OrdinalIgnoreCase) || m.Provides.Contains(modId, StringComparer.OrdinalIgnoreCase));
         return mod?.Version is { Length: > 0 } v && !v.Contains("${", StringComparison.Ordinal) ? v : null;
+    }
+
+    /// <summary>
+    /// Whether a candidate of <paramref name="modId"/> (from its files) can run with <paramref name="otherId"/> at
+    /// <paramref name="otherVersion"/>: none of its "breaks"/"incompatible" rules covers that version. Null if the
+    /// files don't describe the mod.
+    /// </summary>
+    public static bool? WorksWith(IReadOnlyDictionary<string, string> metadata, string? modId, string otherId, string otherVersion, string loader)
+    {
+        var jar = ReadJar("candidate.jar", metadata, []);
+        var mods = jar.Mods.Concat(jar.NestedMods.Select(n => n.Mod))
+            .Where(m => (loader.Length == 0 || Compatible(loader, m.Loader)) && (modId is null || string.Equals(m.Id, modId, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        if (mods.Count == 0)
+        {
+            return null;
+        }
+
+        return !mods.SelectMany(m => m.Dependencies.Select(d => (m.Loader, d)))
+            .Any(x => x.d.Kind == "breaks" && string.Equals(x.d.Id, otherId, StringComparison.OrdinalIgnoreCase)
+                      && (x.d.Range is null || Satisfies(otherVersion, x.d.Range, x.Loader) != false));
     }
 
     /// <summary>The range test, with "not …" meaning outside it.</summary>
@@ -643,7 +762,7 @@ public sealed partial class MinecraftGame
                     null => f.GetValueOrDefault("mandatory") is "false" ? "optional" : "required",
                     _ => "optional",
                 };
-                list.Add(new ModDependency(depId, f.GetValueOrDefault("versionRange"), kind));
+                list.Add(new ModDependency(depId, f.GetValueOrDefault("versionRange"), kind) { Reason = f.GetValueOrDefault("reason") });
             }
 
             yield return new DeclaredMod(loader, id, name, v, [], list);
