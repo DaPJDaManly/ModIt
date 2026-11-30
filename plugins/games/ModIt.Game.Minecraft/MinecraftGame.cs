@@ -48,9 +48,9 @@ public sealed partial class MinecraftGame : GamePlugin
                 ],
                 Settings =
                 [
-                    new GameSettingDto("loader", "Mod loader", Loaders, "fabric", "The loader this instance runs. Mod sources only offer mods for it."),
-                    new GameSettingDto("gameVersion", "Minecraft version", [], "1.21.1", "For example 1.21.1. Mod sources only offer mods for this version."),
-                    new GameSettingDto("memory", "Memory (GB)", MemoryChoices, "4", "How much of your PC's memory (RAM) the game may use. Most mod packs want 6 to 8 GB; leave at least 4 GB for Windows. Used the next time you press Play."),
+                    new GameSettingDto("loader", "Mod loader", Loaders, "fabric", "The loader this modlist runs. Mod sources only offer mods for it. Chosen when the modlist is made.") { Locked = true },
+                    new GameSettingDto("gameVersion", "Minecraft version", [], "1.21.1", "For example 1.21.1. Mod sources only offer mods for this version. Chosen when the modlist is made.") { Locked = true },
+                    new GameSettingDto("memory", "Memory (GB)", MemoryChoices, "4", "How much of your PC's memory (RAM) the game may use. Most mod packs want 6 to 8 GB; leave at least 4 GB for Windows. Used the next time you press Play.") { Kind = "memory" },
                 ],
             },
         ]));

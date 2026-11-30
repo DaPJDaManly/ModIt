@@ -21,5 +21,25 @@
     <DataTemplate DataType="vm:UploadViewModel"><views:UploadView /></DataTemplate>
     <DataTemplate DataType="vm:CommunityViewModel"><views:CommunityView /></DataTemplate>
     <DataTemplate DataType="vm:GameGroupViewModel"><views:GameGroupView /></DataTemplate>
+
+    <!-- One game setting in a form (the settings dialog and a game's Settings tab). -->
+    <DataTemplate DataType="vm:SettingFieldViewModel">
+      <Grid ColumnDefinitions="200,*" Margin="0,6">
+        <StackPanel Spacing="2" VerticalAlignment="Top" Margin="0,6,16,0">
+          <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Spacing="4">
+          <ComboBox ItemsSource="{Binding Choices}" SelectedIndex="{Binding SelectedIndex}" IsVisible="{Binding IsChoice}"
+                    MinWidth="220" AutomationProperties.Name="{Binding Label}" />
+          <TextBox Text="{Binding Text}" IsVisible="{Binding IsText}" MinWidth="220" HorizontalAlignment="Left" AutomationProperties.Name="{Binding Label}" />
+          <Border Classes="well" Padding="10,7" IsVisible="{Binding IsLocked}" HorizontalAlignment="Left" MinWidth="220">
+            <TextBlock Text="{Binding ValueText}" AutomationProperties.Name="{Binding Label}" />
+          </Border>
+          <TextBlock Classes="caption" Text="{Binding Description}" TextWrapping="Wrap"
+                     IsVisible="{Binding Description, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <TextBlock Classes="caption" Text="{Binding Note}" TextWrapping="Wrap" IsVisible="{Binding HasNote}" />
+        </StackPanel>
+      </Grid>
+    </DataTemplate>
   </Application.DataTemplates>
 </Application>

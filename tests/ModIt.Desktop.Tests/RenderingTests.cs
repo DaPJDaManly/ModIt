@@ -280,16 +280,21 @@ public sealed class RenderingTests : IDisposable
         ModIt.Core.GameDiagnosticAction Remove(string label, params string[] mods) => new("remove", label, mods, null, null);
         types.Problems =
         [
-            new("error", "duplicate-mod", "Helper (helper-old.jar) is in the profile more than once (helper-old.jar, helper.jar). Keep only one.")
+            new("error", "duplicate-mod", "Helper is in the profile 2 times; keep only one.")
             {
+                Details = "The game can only load one copy of Helper. These files are all in the profile: 1.1 (helper.jar); 1.0 (helper-old.jar). Keeping the newest is usually right.",
                 Actions = [Remove("Keep 1.0", "helper"), Remove("Keep 1.1", "helper-old")],
             },
-            new("error", "wrong-version", "Nostalgic Tweaks (tweaks.jar) only works with Sodium (sodium.jar) [0.6,0.7-alpha), but the profile has 0.8.13. Use a matching version of one of them, or remove one.")
+            new("error", "incompatible", "Sodium doesn't work with Veil older than 4.3.3, and Sable includes Veil 4.3.2.")
             {
-                Actions = [new("change-version", "Change Sodium version", ["sodium"], null, "[0.6,0.7-alpha)"), Remove("Remove Nostalgic Tweaks", "tweaks"), Remove("Remove Sodium", "sodium")],
+                Details = "Sodium (sodium-neoforge-0.8.14-beta.3+mc1.21.1.jar) declares Veil older than 4.3.3 incompatible ((,4.3.3)). The profile has Veil 4.3.2 (bundled inside Sable, sable-neoforge-1.21.1-2.0.6.jar). " +
+                          "Sodium says: “This version of Veil is incompatible with this version of Sodium. Please update Veil and/or the mod that includes it, such as Sable or Create Aeronautics.” " +
+                          "Fixes: a Sable version that includes a newer Veil, a Sodium version without this rule, or removing one of them.",
+                Actions = [new("change-version", "Change Sodium version", ["sodium"], "sodium", "works with veil 4.3.2"), Remove("Remove Nostalgic Tweaks", "tweaks"), Remove("Remove Sodium", "sodium")],
             },
-            new("error", "missing-mod", "reeses_sodium_options is needed by Sodium Options API (sodiumoptionsapi.jar), but isn't in this profile.", "reeses_sodium_options")
+            new("error", "missing-mod", "reeses_sodium_options is missing; Sodium Options API needs it.", "reeses_sodium_options")
             {
+                Details = "The mod with the id \"reeses_sodium_options\" isn't in this profile, and these mods require it: Sodium Options API (sodiumoptionsapi.jar). Download it from the mod site, or remove the mods that need it.",
                 Actions = [new("install", "Download reeses_sodium_options", [], "reeses_sodium_options", null)],
             },
         ];
@@ -309,6 +314,31 @@ public sealed class RenderingTests : IDisposable
         Assert.False(ws.Diagnostics[2].HasActions);
         Capture(window, "workspace-overview-fixes");
         AssertInteractiveControlsLabelled(window, "overview with fixes");
+
+        // Details: the longer explanation with file names and the mod's own words, opened on request.
+        Assert.All(ws.Diagnostics, d => Assert.True(d.HasDetails));
+        Assert.False(ws.Diagnostics[1].ShowDetails);
+        ws.Diagnostics[1].ToggleDetailsCommand.Execute(null);
+        Assert.Equal("Hide details", ws.Diagnostics[1].DetailsButtonText);
+        window.Width = 1360;
+        window.Height = 860;
+        Capture(window, "workspace-overview-details");
+        AssertInteractiveControlsLabelled(window, "overview with details");
+
+        // The Settings tab: every setting at once; the loader and version shown but locked; memory as a list.
+        ws.SelectedSection = ws.Sections.Single(s => s.Kind == "game-settings");
+        Assert.True(ws.SettingsFields.Single(f => f.Key == "loader").IsLocked);
+        Assert.True(ws.SettingsFields.Single(f => f.Key == "memory").IsChoice);
+        Capture(window, "workspace-settings");
+        AssertInteractiveControlsLabelled(window, "settings tab");
+
+        // The Mods tab: cards like Get mods (mods added from a file show their initial and say so), with Version buttons.
+        ws.SelectedSection = ws.Sections.Single(s => s.Title == "Mods");
+        WaitUntil(() => ws.VisibleMods.Count == 4);
+        Assert.All(ws.VisibleMods, m => Assert.Equal("Added from a file.", m.Summary));
+        Capture(window, "workspace-mods-cards");
+        AssertInteractiveControlsLabelled(window, "mods cards");
+        ws.SelectedSection = ws.Sections[0];
 
         // "Keep 1.1": the other copy leaves the profile, and the overview is checked again.
         types.Problems = types.Problems.Skip(1).ToList();
@@ -338,7 +368,7 @@ public sealed class RenderingTests : IDisposable
         shell.OpenGame("fab");
         var ws = (GameWorkspaceViewModel)shell.CurrentPage!;
         Ui.Wait(ws.LoadAsync());
-        Assert.Equal(["Overview", "Mods", "Get mods", "Get resource packs", "Get shader packs"], ws.Sections.Select(s => s.Title));
+        Assert.Equal(["Overview", "Mods", "Get mods", "Get resource packs", "Get shader packs", "Settings"], ws.Sections.Select(s => s.Title));
         ws.SelectedSection = ws.Sections.Single(s => s.Id == "get-shaderpacks");
         WaitUntil(() => ws.BrowseResults.Count == 3 && ws.BrowseResults.All(r => r.HasIcon));
         Assert.Equal("shader", source.LastContentType);
@@ -529,8 +559,9 @@ public sealed class RenderingTests : IDisposable
                 ],
                 Settings =
                 [
-                    new ModIt.Core.GameSetting("loader", "Mod loader", ["fabric", "neoforge"], "fabric", null),
-                    new ModIt.Core.GameSetting("gameVersion", "Version", [], "1.21.1", null),
+                    new ModIt.Core.GameSetting("loader", "Mod loader", ["fabric", "neoforge"], "fabric", "The loader this modlist runs. Chosen when the modlist is made.") { Locked = true },
+                    new ModIt.Core.GameSetting("gameVersion", "Version", [], "1.21.1", "Chosen when the modlist is made.") { Locked = true },
+                    new ModIt.Core.GameSetting("memory", "Memory (GB)", ["2", "3", "4", "6", "8"], "4", "How much memory the game may use. Most mod packs want 6 to 8 GB.") { Kind = "memory" },
                 ],
             },
         ];

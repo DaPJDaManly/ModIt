@@ -99,11 +99,19 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         var result = core.InstallFromSource("mc", Source, "lithium", addToProfile: "Main");
         Assert.Equal("mc1.21.1-0.14.0", Assert.Single(result.Steps).Version);
 
-        core.UpdateGameSettings("mc", new Dictionary<string, string> { ["loader"] = "neoforge", ["gameVersion"] = "1.21.1" });
+        // The loader and game version are chosen when the modlist is made; changing them later is ignored.
+        core.UpdateGameSettings("mc", new Dictionary<string, string> { ["loader"] = "neoforge", ["gameVersion"] = "1.20.1" });
+        Assert.Equal(("quilt", "1.21.1"), (core.SettingsOf("mc")["loader"], core.SettingsOf("mc")["gameVersion"]));
+    }
+
+    [Fact]
+    public void A_Mod_WithNoBuildForTheInstance_IsExplained()
+    {
+        var (core, _, _) = Start("neoforge", "1.21.1");
         var ex = Assert.Throws<ModItException>(() => core.InstallFromSource("mc", Source, "lithium"));
         Assert.Contains("neoforge 1.21.1", ex.Message, StringComparison.Ordinal);
 
-        Assert.Throws<ModItException>(() => core.UpdateGameSettings("mc", new Dictionary<string, string> { ["loader"] = "rift" }));
+        Assert.Throws<ModItException>(() => core.UpdateGameSettings("mc", new Dictionary<string, string> { ["memory"] = "3000" })); // not one of the choices
         Assert.Throws<ModItException>(() => core.UpdateGameSettings("mc", new Dictionary<string, string> { ["javaPath"] = "x" }));
     }
 

@@ -44,6 +44,9 @@ public sealed record ConflictRow(string Path, string Winner, string Losers);
 /// <summary>A package from a mod source, as shown in Browse.</summary>
 public sealed partial class BrowseItemViewModel(ModIt.Core.SourcePackage package, bool installed) : ObservableObject
 {
+    /// <summary>The mod source this came from, when it isn't the one selected for browsing (installed mods).</summary>
+    public string? SourcePluginId { get; init; }
+
     public string PackageId => package.PackageId;
 
     public string Name => package.Name.Replace('_', ' ');
@@ -91,19 +94,33 @@ public sealed partial class BrowseItemViewModel(ModIt.Core.SourcePackage package
     public partial bool Installed { get; set; } = installed;
 }
 
-/// <summary>One mod in the selected profile, in priority order (later rows win file conflicts).</summary>
-/// <summary>A problem the game plugin found, with the fixes ModIt can carry out for it.</summary>
-public sealed class DiagnosticItemViewModel(NotificationLevel level, string message, IReadOnlyList<DiagnosticActionViewModel> actions)
+/// <summary>A problem the game plugin found: one short sentence, the longer explanation on request, and its fixes.</summary>
+public sealed partial class DiagnosticItemViewModel(NotificationLevel level, string message, string? details, IReadOnlyList<DiagnosticActionViewModel> actions) : ObservableObject
 {
     public string Message { get; } = message;
+
+    public string? Details { get; } = details;
+
+    public bool HasDetails => Details is { Length: > 0 };
 
     public bool IsError => level == NotificationLevel.Error;
 
     public bool IsWarning => level == NotificationLevel.Warning;
 
+    public string Heading => level switch { NotificationLevel.Error => "Problem", NotificationLevel.Warning => "Warning", _ => "Note" };
+
     public IReadOnlyList<DiagnosticActionViewModel> Actions { get; } = actions;
 
     public bool HasActions => Actions.Count > 0;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DetailsButtonText))]
+    public partial bool ShowDetails { get; set; }
+
+    public string DetailsButtonText => ShowDetails ? "Hide details" : "Details";
+
+    [RelayCommand]
+    private void ToggleDetails() => ShowDetails = !ShowDetails;
 }
 
 /// <summary>One fix button. The first fix of a problem is the suggested one.</summary>
@@ -146,6 +163,43 @@ public sealed partial class ModRowViewModel : ObservableObject
     public int Position { get; }
 
     public long StagingId { get; }
+
+    /// <summary>What its mod site says about it (title, summary, icon, pictures), once loaded; null for mods added from a file.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Title), nameof(Summary), nameof(Owner), nameof(HasOwner), nameof(HasIcon), nameof(IconPath), nameof(HasImages), nameof(PicturesText))]
+    public partial BrowseItemViewModel? Info { get; set; }
+
+    public string Title => Info?.Name ?? Name;
+
+    public string? Summary => Info?.Summary ?? (FromSite ? null : "Added from a file.");
+
+    public string? Owner => Info?.Owner is { Length: > 0 } o ? o : null;
+
+    public bool HasOwner => Owner is not null;
+
+    public string Initial => Title.Length > 0 ? Title[..1].ToUpperInvariant() : "?";
+
+    public string? IconPath => Info?.IconPath;
+
+    public bool HasIcon => Info?.IconPath is not null;
+
+    public bool HasImages => Info?.HasImages == true;
+
+    public string PicturesText => Info?.PicturesText ?? "";
+
+    /// <summary>It came from a mod site that's available, so other versions can be picked from there.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Summary), nameof(VersionTip))]
+    public partial bool FromSite { get; set; }
+
+    public string VersionTip => FromSite ? "Pick another version from its mod site" : "Added from a file: install another version from a file to change it";
+
+    /// <summary>The icon arrived after Info was set.</summary>
+    public void IconLoaded()
+    {
+        OnPropertyChanged(nameof(IconPath));
+        OnPropertyChanged(nameof(HasIcon));
+    }
 
     [ObservableProperty]
     public partial bool Enabled { get; set; }
@@ -198,7 +252,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     ];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsMods), nameof(IsFiles), nameof(IsBrowse), nameof(IsLoadOrder), nameof(SectionDescription), nameof(ModsHeading))]
+    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsMods), nameof(IsFiles), nameof(IsBrowse), nameof(IsLoadOrder), nameof(IsGameSettings), nameof(SectionDescription), nameof(ModsHeading))]
     public partial WorkspaceSection SelectedSection { get; set; }
 
     public bool IsOverview => SelectedSection.Kind is "overview" or "settings";
@@ -210,6 +264,8 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public bool IsBrowse => SelectedSection.Kind == "browse";
 
     public bool IsLoadOrder => SelectedSection.Kind == "order";
+
+    public bool IsGameSettings => SelectedSection.Kind == "game-settings";
 
     public string? SectionDescription => SelectedSection.Description;
 
@@ -232,6 +288,11 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             : DefaultSections(type);
         // A browse tab only when some mod source can browse what it shows (mods, shader packs, …).
         var wanted = views.Where(s => s.Kind != "browse" || sources.Any(src => src.ContentTypes.Contains(s.Content))).ToList();
+        if (type is { Settings.Count: > 0 })
+        {
+            wanted.Add(new WorkspaceSection("game-settings", "Settings", "IconSettings") { Kind = "game-settings" }); // last, for every game with settings
+        }
+
         if (wanted.Select(s => s.Id).SequenceEqual(Sections.Select(s => s.Id)))
         {
             return;
@@ -440,17 +501,37 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         return Services.Core.Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == gameType);
     }
 
+    /// <summary>The Settings tab's form: every setting at once; ones chosen when the game was added are shown, not editable.</summary>
+    public ObservableCollection<SettingFieldViewModel> SettingsFields { get; } = [];
+
     private void RefreshSettings()
     {
         var type = GameType();
         var values = Services.Core.SettingsOf(_gameId);
         SettingsSummary = type is { Settings.Count: > 0 }
-            ? string.Join(" · ", type.Settings.Select(s => $"{s.Label}: {values.GetValueOrDefault(s.Key, "not set")}"))
+            ? string.Join(" · ", type.Settings.Select(s => $"{s.Label}: {(s.Kind == "memory" && values.GetValueOrDefault(s.Key, s.Default ?? "") is { Length: > 0 } gb ? gb + " GB" : values.GetValueOrDefault(s.Key, "not set"))}"))
             : null;
+        SettingsFields.Clear();
+        var memory = SettingFieldViewModel.MachineMemoryBytes();
+        foreach (var s in type?.Settings ?? [])
+        {
+            SettingsFields.Add(new SettingFieldViewModel(s, values.GetValueOrDefault(s.Key), lockedNow: s.Locked, memory));
+        }
     }
 
+    /// <summary>Opens the Settings tab.</summary>
     [RelayCommand]
-    private async Task ChangeSettings()
+    private void ChangeSettings()
+    {
+        if (Sections.FirstOrDefault(s => s.Kind == "game-settings") is { } tab)
+        {
+            SelectedSection = tab;
+        }
+    }
+
+    /// <summary>Saves the Settings tab's form.</summary>
+    [RelayCommand]
+    private async Task SaveSettings()
     {
         if (GameType() is not { } type)
         {
@@ -458,11 +539,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
 
         var before = Services.Core.SettingsOf(_gameId);
-        var settings = await GamesViewModel.AskSettingsAsync(Services, type, before);
-        if (settings is null)
-        {
-            return;
-        }
+        IReadOnlyDictionary<string, string> settings = SettingsFields.ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal);
 
         var outcome = await Services.Jobs.Run("Change game settings", (core, _, _) =>
         {
@@ -698,7 +775,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     private async Task LoadPictureAsync()
     {
-        if (PictureItem is not { } item || _source is not { } source || item.Images.Count == 0)
+        if (PictureItem is not { } item || (_source ?? _allSources.FirstOrDefault()) is not { } source || item.Images.Count == 0)
         {
             return;
         }
@@ -706,7 +783,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         var index = PictureIndex;
         PicturePath = null;
         PictureStatus = "Loading picture…";
-        var path = await Task.Run(() => Services.Core.Sources.Image(source.PluginId, item.Images[index], CancellationToken.None));
+        var path = await Task.Run(() => Services.Core.Sources.Image(item.SourcePluginId ?? source.PluginId, item.Images[index], CancellationToken.None));
         if (PictureItem == item && PictureIndex == index)
         {
             PicturePath = path;
@@ -789,7 +866,163 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     }
 
     [RelayCommand]
-    private async Task InstallPackage(BrowseItemViewModel item)
+    private Task InstallPackage(BrowseItemViewModel item) => InstallPackageVersionAsync(item, null);
+
+    /// <summary>Lets the user pick which version of a mod from the site to install (recommended: the newest that suits this game).</summary>
+    [RelayCommand]
+    private async Task ChooseBrowseVersion(BrowseItemViewModel item)
+    {
+        if (_source is not { } source)
+        {
+            return;
+        }
+
+        var contentType = BrowseContent;
+        var listed = await Services.Jobs.Run($"Find versions of {item.Name}", (core, _, ct) => core.PackageVersions(_gameId, source.PluginId, item.PackageId, contentType, ct));
+        if (!listed.Succeeded || listed.Value is not { } options)
+        {
+            return;
+        }
+
+        var current = Mods.FirstOrDefault(m => string.Equals(m.Name, item.PackageId, StringComparison.OrdinalIgnoreCase))?.Version;
+        if (await PickVersionAsync(item.Name, options, current, "Versions for this game's settings, newest first.") is { } version)
+        {
+            await InstallPackageVersionAsync(item, version);
+        }
+    }
+
+    /// <summary>Switches a mod in the profile to another version from its mod site.</summary>
+    [RelayCommand]
+    private async Task ChangeModVersion(ModRowViewModel mod)
+    {
+        if (SelectedProfile is not { } selected)
+        {
+            return;
+        }
+
+        if (!mod.FromSite)
+        {
+            Services.Notifications.Show(NotificationLevel.Info, "Added from a file",
+                $"{mod.Title} was installed from a file, so ModIt can't list its other versions. Install the version you want with Install from file.");
+            return;
+        }
+
+        var profile = selected.Name;
+        var listed = await Services.Jobs.Run($"Find versions of {mod.Title}", (core, _, ct) => core.ModVersions(_gameId, profile, mod.Name, ct));
+        if (!listed.Succeeded || listed.Value is not { } options)
+        {
+            return;
+        }
+
+        if (await PickVersionAsync(mod.Title, options, mod.Version, "Versions for this game's settings, newest first.") is not { } version || version == mod.Version)
+        {
+            return;
+        }
+
+        var outcome = await Services.Jobs.Run($"Change {mod.Title} version", (core, progress, ct) => core.ChangeModVersion(_gameId, profile, mod.Name, version, progress, ct));
+        if (outcome.Succeeded && outcome.Value is { } done)
+        {
+            Services.Notifications.Show(NotificationLevel.Success, $"{mod.Title} changed", done + " Deploy to apply.");
+            await RefreshProfileAsync();
+        }
+    }
+
+    /// <summary>The installed mod's pictures, from its mod site.</summary>
+    [RelayCommand]
+    private Task ShowModPictures(ModRowViewModel mod) => mod.Info is { } info ? ShowPictures(info) : Task.CompletedTask;
+
+    /// <summary>
+    /// Asks which version to use: "Recommended version" first (preselected), then the site's versions; the current one is
+    /// marked. Null when cancelled or there are none.
+    /// </summary>
+    private async Task<string?> PickVersionAsync(string name, VersionOptions options, string? current, string intro)
+    {
+        if (options.Choices.Count == 0)
+        {
+            Services.Notifications.Show(NotificationLevel.Warning, "No versions found", $"The mod site lists no version of {name} for this game's settings.");
+            return null;
+        }
+
+        var shown = new List<string>();
+        var labels = new List<string>();
+        if (options.Recommended is { } recommended)
+        {
+            shown.Add(recommended);
+            labels.Add($"Recommended version: {recommended}{(recommended == current ? " (current)" : "")}");
+        }
+
+        foreach (var v in options.Choices.Take(25))
+        {
+            shown.Add(v);
+            labels.Add(v == current ? $"{v} (current)" : v);
+        }
+
+        var pick = await Services.Dialogs.ChooseAsync($"Version of {name}",
+            (current is null ? "" : $"In the profile now: {current}.\n") + intro + " The recommended one is the newest that suits this game.", labels);
+        return pick is null ? null : shown[pick.Value];
+    }
+
+    private readonly Dictionary<string, InstalledPackage> _modInfo = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Fills the Mods tab's cards from the mod sites (title, summary, icon, pictures), once per mod; then their icons.</summary>
+    private async Task LoadModInfoAsync(string profile, IReadOnlyList<ModRowViewModel> rows)
+    {
+        try
+        {
+            var missing = rows.Any(r => !_modInfo.ContainsKey(r.Name));
+            var (info, fromSite) = await Task.Run(() =>
+            {
+                var core = Services.Core;
+                var found = missing ? core.InstalledPackages(_gameId, profile) : new Dictionary<string, InstalledPackage>();
+                var canChange = rows.Where(r => core.CanChangeVersion(_gameId, profile, r.Name)).Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return (found, canChange);
+            });
+            foreach (var (name, package) in info)
+            {
+                _modInfo[name] = package;
+            }
+
+            var icons = new List<(ModRowViewModel Row, BrowseItemViewModel Item, string Source)>();
+            foreach (var row in rows)
+            {
+                row.FromSite = fromSite.Contains(row.Name);
+                if (_modInfo.TryGetValue(row.Name, out var p))
+                {
+                    var item = new BrowseItemViewModel(p.Package, true) { SourcePluginId = p.Source };
+                    row.Info = item;
+                    if (item.IconUrl is not null)
+                    {
+                        icons.Add((row, item, p.Source));
+                    }
+                }
+            }
+
+            using var gate = new SemaphoreSlim(6);
+            await Task.WhenAll(icons.Select(async x =>
+            {
+                await gate.WaitAsync();
+                try
+                {
+                    x.Item.IconPath = await Task.Run(() => Services.Core.Sources.Image(x.Source, x.Item.IconUrl!, CancellationToken.None));
+                    x.Row.IconLoaded();
+                }
+                catch (Exception ex) when (ex is IOException or ModItException)
+                {
+                    // the initial shows instead
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            }));
+        }
+        catch (Exception ex) when (ex is ModItException or IOException)
+        {
+            // Details are a nicety: the list works without them.
+        }
+    }
+
+    private async Task InstallPackageVersionAsync(BrowseItemViewModel item, string? version)
     {
         if (_source is not { } source)
         {
@@ -810,7 +1043,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         var profile = SelectedProfile!.Name;
         var contentType = BrowseContent;
         var outcome = await Services.Jobs.Run($"Install {item.Name}", (core, progress, ct) =>
-            core.InstallFromSource(_gameId, source.PluginId, item.PackageId, null, profile, progress, ct, contentType), source: source.DisplayName);
+            core.InstallFromSource(_gameId, source.PluginId, item.PackageId, version, profile, progress, ct, contentType), source: source.DisplayName);
         if (outcome.Succeeded && outcome.Value is { } result)
         {
             var deps = result.Steps.Count(s => s.Dependency);
@@ -986,7 +1219,8 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
         if (options[choice.Value] == "Copy the list")
         {
-            await Services.Dialogs.CopyTextAsync($"{DisplayName} — {profile}\n" + string.Join("\n", all));
+            var withDetails = all.Concat(issues.Where(p => p.Details is { Length: > 0 }).Select(p => $"\n{p.Message}\n  {p.Details}"));
+            await Services.Dialogs.CopyTextAsync($"{DisplayName} — {profile}\n" + string.Join("\n", withDetails));
             Services.Notifications.Show(NotificationLevel.Success, "Copied", "The list of problems is on the clipboard.");
             return;
         }
@@ -1178,6 +1412,10 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
 
         ApplyModFilter();
+        if (profile is not null)
+        {
+            _ = LoadModInfoAsync(profile.Name, Mods.ToList());
+        }
 
         AvailableMods.Clear();
         foreach (var m in data.available)
@@ -1225,7 +1463,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         {
             var level = d.Severity switch { "error" => NotificationLevel.Error, "warning" => NotificationLevel.Warning, _ => NotificationLevel.Info };
             var actions = d.Actions.Where(data.doable.Contains).Select((a, i) => new DiagnosticActionViewModel(a, i == 0)).ToList();
-            Diagnostics.Add(new DiagnosticItemViewModel(level, d.Message, actions));
+            Diagnostics.Add(new DiagnosticItemViewModel(level, d.Message, d.Details, actions));
         }
 
         OnPropertyChanged(nameof(HasDiagnostics));

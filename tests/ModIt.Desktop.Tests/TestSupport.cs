@@ -108,6 +108,24 @@ public sealed class FakeDialogs : IDialogService
 
     public Queue<int?> Choices { get; } = new();
 
+    /// <summary>What the user does in each settings form (fill in fields); null cancels. With none queued, the form is saved as shown.</summary>
+    public Queue<Action<IReadOnlyList<ModIt.Desktop.ViewModels.SettingFieldViewModel>>?> SettingsForms { get; } = new();
+
+    public List<IReadOnlyList<ModIt.Desktop.ViewModels.SettingFieldViewModel>> ShownForms { get; } = [];
+
+    public Task<bool> EditSettingsAsync(string title, string? message, IReadOnlyList<ModIt.Desktop.ViewModels.SettingFieldViewModel> fields)
+    {
+        ShownForms.Add(fields);
+        if (SettingsForms.Count == 0)
+        {
+            return Task.FromResult(true);
+        }
+
+        var fill = SettingsForms.Dequeue();
+        fill?.Invoke(fields);
+        return Task.FromResult(fill is not null);
+    }
+
     public Queue<string?> Files { get; } = new();
 
     public Queue<string?> SaveTargets { get; } = new();

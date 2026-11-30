@@ -116,7 +116,7 @@
 
     <!-- ============================================================ Dialogs -->
     <Panel IsVisible="{Binding DialogHost.Current, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource ScrimBrush}">
-      <Border Width="500" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="28,26" CornerRadius="16"
+      <Border Width="{Binding Width, FallbackValue=500}" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="28,26" CornerRadius="16"
               Background="{DynamicResource SurfaceOverlayBrush}" BoxShadow="0 24 64 0 #80000000" DataContext="{Binding DialogHost.Current}">
         <StackPanel Spacing="16" x:DataType="svc:DialogViewModel">
           <TextBlock Classes="heading" Text="{Binding Title}" TextWrapping="Wrap" />
@@ -130,6 +130,8 @@
             <ListBox Classes="rows" ItemsSource="{Binding Options}" SelectedIndex="{Binding SelectedOption}" MaxHeight="300"
                      AutomationProperties.Name="Options" />
           </Border>
+          <ItemsControl ItemsSource="{Binding Fields}" IsVisible="{Binding HasFields}" />
+
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" Margin="0,4,0,0">
             <Button Content="Cancel" Command="{Binding CancelCommand}" IsCancel="True" />
             <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" IsDefault="True" />

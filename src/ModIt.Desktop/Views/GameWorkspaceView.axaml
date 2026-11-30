@@ -148,7 +148,20 @@
               <DataTemplate x:DataType="vm:DiagnosticItemViewModel">
                 <Border Classes="callout" Classes.danger="{Binding IsError}" Classes.warning="{Binding IsWarning}" Margin="0,0,0,8">
                   <StackPanel Spacing="10">
-                    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                    <Grid ColumnDefinitions="Auto,*">
+                      <PathIcon Data="{StaticResource IconWarning}" Width="18" Height="18" Margin="0,1,12,0" VerticalAlignment="Top"
+                                Foreground="{DynamicResource DangerBrush}" IsVisible="{Binding IsError}" />
+                      <PathIcon Data="{StaticResource IconWarning}" Width="18" Height="18" Margin="0,1,12,0" VerticalAlignment="Top"
+                                Foreground="{DynamicResource WarningBrush}" IsVisible="{Binding IsWarning}" />
+                      <StackPanel Grid.Column="1" Spacing="2">
+                        <TextBlock Classes="caption" Text="{Binding Heading}" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="15" LineHeight="22" />
+                      </StackPanel>
+                    </Grid>
+                    <Border Classes="well" Padding="12,10" IsVisible="{Binding ShowDetails}">
+                      <SelectableTextBlock Text="{Binding Details}" TextWrapping="Wrap" LineHeight="21" />
+                    </Border>
+                    <WrapPanel>
                     <ItemsControl ItemsSource="{Binding Actions}" IsVisible="{Binding HasActions}">
                       <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -164,6 +177,9 @@
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <Button Classes="subtle" Content="{Binding DetailsButtonText}" Command="{Binding ToggleDetailsCommand}" IsVisible="{Binding HasDetails}"
+                            Margin="0,0,8,4" ToolTip.Tip="The file names, versions and the mod's own explanation" AutomationProperties.Name="{Binding DetailsButtonText}" />
+                    </WrapPanel>
                   </StackPanel>
                 </Border>
               </DataTemplate>
@@ -203,7 +219,7 @@
                 <TextBlock Classes="subheading" Text="Game settings" />
                 <TextBlock Classes="muted" Text="{Binding SettingsSummary}" TextWrapping="Wrap" />
               </StackPanel>
-              <Button Grid.Column="1" VerticalAlignment="Center" Content="Change…" Command="{Binding ChangeSettingsCommand}" />
+              <Button Grid.Column="1" VerticalAlignment="Center" Content="Open settings" Command="{Binding ChangeSettingsCommand}" />
             </Grid>
           </Border>
 
@@ -260,15 +276,38 @@
               </ListBox.KeyBindings>
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:ModRowViewModel">
-                  <Grid ColumnDefinitions="34,Auto,*,Auto,Auto">
+                  <Grid ColumnDefinitions="30,Auto,Auto,*,Auto,Auto" Margin="0,4">
                     <TextBlock Classes="caption tertiary" Text="{Binding Position}" VerticalAlignment="Center" />
                     <ToggleSwitch Grid.Column="1" IsChecked="{Binding Enabled}" OnContent="" OffContent="" MinWidth="0" Margin="0,0,10,0"
-                                  VerticalAlignment="Center" AutomationProperties.Name="{Binding Name, StringFormat='Enable {0}'}" />
-                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="1">
-                      <TextBlock Text="{Binding Name}" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Classes="caption" Text="{Binding Version, StringFormat='Version {0}'}" />
+                                  VerticalAlignment="Center" AutomationProperties.Name="{Binding Title, StringFormat='Enable {0}'}" />
+                    <!-- Its icon from the mod site (initial until it loads, or for mods added from a file). -->
+                    <Border Grid.Column="2" Width="48" Height="48" CornerRadius="10" ClipToBounds="True" Margin="0,0,14,0" VerticalAlignment="Center"
+                            Background="{Binding Title, Converter={x:Static v:NameToBrushConverter.Instance}}">
+                      <Panel>
+                        <TextBlock Text="{Binding Initial}" FontSize="19" FontWeight="SemiBold" Foreground="#E6FFFFFF"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasIcon}" />
+                        <Image Stretch="UniformToFill" IsVisible="{Binding HasIcon}"
+                               Source="{Binding IconPath, Converter={x:Static v:PathToBitmapConverter.Instance}, ConverterParameter=96}" />
+                      </Panel>
+                    </Border>
+                    <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="3">
+                      <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Classes="caption" Text="{Binding Owner, StringFormat='by {0}'}" VerticalAlignment="Center" IsVisible="{Binding HasOwner}" />
+                      </StackPanel>
+                      <TextBlock Classes="muted small" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" MaxLines="2" TextWrapping="Wrap"
+                                 IsVisible="{Binding Summary, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Classes="caption tertiary" Text="{Binding Version, StringFormat='Version {0}'}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="260" />
+                        <Button Padding="10,3" Content="Version…" ToolTip.Tip="{Binding VersionTip}" IsVisible="{Binding FromSite}"
+                                Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ChangeModVersionCommand}" CommandParameter="{Binding}"
+                                AutomationProperties.Name="{Binding Title, StringFormat='Change version of {0}'}" />
+                        <Button Padding="10,3" IsVisible="{Binding HasImages}" Content="{Binding PicturesText}" ToolTip.Tip="See its pictures"
+                                Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ShowModPicturesCommand}" CommandParameter="{Binding}"
+                                AutomationProperties.Name="{Binding Title, StringFormat='Pictures of {0}'}" />
+                      </StackPanel>
                     </StackPanel>
-                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="0">
+                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="0" VerticalAlignment="Center">
                       <Button Classes="icon" ToolTip.Tip="Lower priority"
                               Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).MoveUpCommand}" CommandParameter="{Binding}"
                               AutomationProperties.Name="{Binding Name, StringFormat='Move {0} up'}">
@@ -280,7 +319,7 @@
                         <PathIcon Data="{StaticResource IconDown}" />
                       </Button>
                     </StackPanel>
-                    <Button Grid.Column="4" Classes="icon" ToolTip.Tip="Remove from this profile (stays installed)"
+                    <Button Grid.Column="5" Classes="icon" VerticalAlignment="Center" ToolTip.Tip="Remove from this profile (stays installed)"
                             Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).RemoveFromProfileCommand}" CommandParameter="{Binding}"
                             AutomationProperties.Name="{Binding Name, StringFormat='Remove {0} from profile'}">
                       <PathIcon Data="{StaticResource IconTrash}" />
@@ -410,6 +449,9 @@
                       <TextBlock Text="{Binding PicturesText}" />
                     </StackPanel>
                   </Button>
+                  <Button Content="Versions" ToolTip.Tip="Pick which version to install (the newest that suits this game is recommended)"
+                          Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ChooseBrowseVersionCommand}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Name, StringFormat='Versions of {0}'}" />
                   <Panel VerticalAlignment="Center">
                     <Border Classes="chip success" IsVisible="{Binding Installed}">
                       <StackPanel Orientation="Horizontal" Spacing="6">
@@ -428,6 +470,21 @@
           </ListBox>
         </Border>
       </DockPanel>
+
+      <!-- ============================================================ Settings (all at once; locked ones shown) -->
+      <ScrollViewer IsVisible="{Binding IsGameSettings}">
+        <StackPanel Spacing="16" MaxWidth="760" HorizontalAlignment="Left">
+          <StackPanel Spacing="3">
+            <TextBlock Classes="heading" Text="Settings" />
+            <TextBlock Classes="caption" TextWrapping="Wrap"
+                       Text="Change any of these, then Save. Settings chosen when this was made (like the mod loader and game version) are shown but can't be changed." />
+          </StackPanel>
+          <Border Classes="surface" Padding="20,14">
+            <ItemsControl ItemsSource="{Binding SettingsFields}" />
+          </Border>
+          <Button Classes="primary" Content="Save settings" Command="{Binding SaveSettingsCommand}" HorizontalAlignment="Left" />
+        </StackPanel>
+      </ScrollViewer>
 
       <!-- ============================================================ Files & conflicts -->
       <Grid IsVisible="{Binding IsFiles}" ColumnDefinitions="*,*">

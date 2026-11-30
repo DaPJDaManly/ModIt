@@ -59,6 +59,9 @@ public interface IModSources
 
     IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null);
 
+    /// <summary>Details of packages by id (name, summary, icon), e.g. for mods already installed; empty when the source can't look them up.</summary>
+    IReadOnlyList<SourcePackage> Packages(string sourcePluginId, string gameKey, IReadOnlyList<string> packageIds, CancellationToken cancellationToken) => [];
+
     /// <summary>Resolves a package to a release (the given version, or the latest when null).</summary>
     PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null);
 
@@ -192,3 +195,6 @@ public sealed record VersionOptions(IReadOnlyList<string> Choices, string? Recom
 {
     public static VersionOptions None { get; } = new([], null, false);
 }
+
+/// <summary>What a mod source says about an installed mod, and which source that is.</summary>
+public sealed record InstalledPackage(string Source, SourcePackage Package);

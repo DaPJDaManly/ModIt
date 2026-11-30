@@ -58,7 +58,14 @@ public sealed record GameView(string Id, string Label, string Kind, string? Path
 }
 
 /// <summary>A per-game setting: free text when <see cref="Options"/> is empty, otherwise one of them.</summary>
-public sealed record GameSetting(string Key, string Label, IReadOnlyList<string> Options, string? Default, string? Description);
+public sealed record GameSetting(string Key, string Label, IReadOnlyList<string> Options, string? Default, string? Description)
+{
+    /// <summary>Chosen only when the game is added; shown but not changeable afterwards.</summary>
+    public bool Locked { get; init; }
+
+    /// <summary>"memory": the options are gigabytes of RAM.</summary>
+    public string? Kind { get; init; }
+}
 
 /// <summary>A file the profile deploys: where it goes, where its staged copy is, and which mod provides it.</summary>
 public sealed record GenerationFile(string RootId, string RelPath, string StagedPath, string ModName);
@@ -78,6 +85,9 @@ public sealed record GenerationContext(
 /// <summary>A problem a game integration found. ModId: for Code "missing-mod", the id of the needed mod.</summary>
 public sealed record GameDiagnostic(string Severity, string Code, string Message, string? ModId = null)
 {
+    /// <summary>A longer explanation shown on request (file names, versions, the author's reason).</summary>
+    public string? Details { get; init; }
+
     /// <summary>One-click fixes the game integration suggests (see <see cref="GameDiagnosticAction"/>).</summary>
     public IReadOnlyList<GameDiagnosticAction> Actions { get; init; } = [];
 }

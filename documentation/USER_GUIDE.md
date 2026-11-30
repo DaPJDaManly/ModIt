@@ -36,7 +36,11 @@ Like the CurseForge app, ModIt keeps a **Minecraft** folder in its data folder (
 
 While the launcher or the game is running, **Play** shows **Running…** and is greyed out. The launcher sometimes keeps running in the background after you close its window; when it has had no window and sat idle for about 20 seconds, ModIt ends it so you can press Play again. It leaves programs alone while they're busy, such as a game that's still loading.
 
-**Memory (GB)** in an instance's settings sets how much RAM the game may use (4 GB unless you change it). Most mod packs want 6 to 8 GB; leave at least 4 GB for Windows. A change is used the next time you press Play, with no new setup. Instances made before this setting existed need **Repair** once.
+**Settings.** When you make a modlist, one form asks for everything at once: the mod loader, the Minecraft version and the memory. The loader and Minecraft version can only be chosen then. Afterwards the modlist's **Settings** tab shows all its settings; those two are shown but locked, and the rest can be changed together and saved with **Save settings**.
+
+**Memory (RAM)** is a list of amounts in GB, only up to what your PC has (minus some for Windows); the tab says how much your PC has. It's 4 GB unless you change it. Most mod packs want 6 to 8 GB. A change is used the next time you press Play, with no new setup. Instances made before this setting existed need **Repair** once.
+
+**Versions.** Every mod on **Get mods** has a **Versions** button: pick which version to install. **Recommended version** is listed first and already selected: the newest one for this modlist's loader and Minecraft version. Only versions made for this modlist are listed, so a version you pick won't be the wrong loader or game version. On the **Mods** tab, mods show the same way as on Get mods (icon, name, author, description, pictures), and mods from a mod site have a **Version…** button to switch to another version the same way.
 
 To **delete** a modlist, right-click its tile and choose **Delete…**, or use **⋯ → Delete this modlist…** on its page. You can delete its folder too (worlds and configs included, which can't be undone), or remove it from ModIt and keep the folder, with ModIt's files taken out. Its entry in the launcher is removed as well.
 
@@ -81,7 +85,7 @@ it or finish it. Nothing is left half-done.
 
 **Add them** turns on missing mods that are off and downloads the rest from the mod site, along with anything they need in turn. **Copy the list** puts the whole report on the clipboard.
 
-The same problems show on the **Overview** before you deploy, each with buttons for the fixes ModIt can do; the highlighted one is the suggested fix:
+The same problems show on the **Overview** before you deploy. Each says what's wrong in one short sentence (for example "Sodium doesn't work with Veil older than 4.3.3, and Sable includes Veil 4.3.2."); **Details** opens the longer explanation with the file names, exact versions and the mod author's own words. Each also has buttons for the fixes ModIt can do; the highlighted one is the suggested fix:
 - **Download …** finds a missing mod on the mod site and adds it, with anything it needs.
 - **Change … version** shows the versions the mod site has for this instance (newest first, with what's needed) and switches to the one you pick. **Recommended version** is at the top and already selected, so pressing **Continue** takes it. It's the newest version that meets what the other mod needs, judged by the version written inside each candidate's own file (what the game itself checks), read from the mod site a few kilobytes at a time without downloading the files, and compared with the same rules the game's mod loader uses. If a file can't be read that way, ModIt judges by the version's name on the site instead and says so. If no version fits, it says so (removing one of the mods may work instead). Only for mods that came from a mod site.
 - **Get a version for 1.21.1** / **Get the NeoForge version** does the same for a mod made for another Minecraft version or loader.

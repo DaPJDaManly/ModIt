@@ -150,4 +150,7 @@ internal sealed class AvaloniaDialogService(Window owner, DialogHost host) : IDi
         var result = await host.ShowAsync(new DialogViewModel { Title = title, Message = message, ConfirmText = "Continue", Options = options });
         return int.TryParse(result, out var index) ? index : null;
     }
+
+    public async Task<bool> EditSettingsAsync(string title, string? message, IReadOnlyList<ViewModels.SettingFieldViewModel> fields) =>
+        await host.ShowAsync(new DialogViewModel { Title = title, Message = message, ConfirmText = "Save", Fields = fields }) is not null;
 }

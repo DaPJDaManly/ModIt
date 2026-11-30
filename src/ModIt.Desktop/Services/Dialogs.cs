@@ -23,6 +23,9 @@ public interface IDialogService
 
     /// <summary>Puts text on the clipboard.</summary>
     Task CopyTextAsync(string text) => Task.CompletedTask;
+
+    /// <summary>Shows a form with several settings at once; true when the user saves (the fields then hold the new values).</summary>
+    Task<bool> EditSettingsAsync(string title, string? message, IReadOnlyList<ViewModels.SettingFieldViewModel> fields) => Task.FromResult(true);
 }
 
 /// <summary>A modal dialog shown as an overlay inside the main window.</summary>
@@ -44,6 +47,14 @@ public sealed partial class DialogViewModel : ObservableObject
 
     [ObservableProperty]
     public partial string Input { get; set; } = "";
+
+    /// <summary>A form of settings, edited in place.</summary>
+    public IReadOnlyList<ViewModels.SettingFieldViewModel> Fields { get; init; } = [];
+
+    public bool HasFields => Fields.Count > 0;
+
+    /// <summary>A wider dialog for forms.</summary>
+    public double Width => HasFields ? 640 : 500;
 
     public IReadOnlyList<string> Options { get; init; } = [];
 

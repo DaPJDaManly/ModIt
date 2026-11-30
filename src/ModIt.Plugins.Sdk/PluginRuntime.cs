@@ -117,6 +117,10 @@ public abstract class SourcePlugin : PluginBase
     public virtual Task<SourceVersionsResult> VersionsAsync(SourceVersionsParams request, CancellationToken cancellationToken) =>
         Task.FromResult(new SourceVersionsResult([]));
 
+    /// <summary>Details of packages by id (optional; none by default).</summary>
+    public virtual Task<SourcePackagesResult> PackagesAsync(SourcePackagesParams request, CancellationToken cancellationToken) =>
+        Task.FromResult(new SourcePackagesResult([]));
+
     /// <summary>Returns where the host may download the release from (the host downloads; plugins never write mod files).</summary>
     public abstract Task<DownloadTicket> DownloadAsync(SourceDownloadParams request, CancellationToken cancellationToken);
 
@@ -194,6 +198,8 @@ public static class PluginRuntime
                 return Serialize(await source.SearchAsync(Deserialize<SourceSearchParams>(parameters), ct).ConfigureAwait(false));
             case Methods.SourceResolve when plugin is SourcePlugin source:
                 return Serialize(await source.ResolveAsync(Deserialize<SourceResolveParams>(parameters), ct).ConfigureAwait(false));
+            case Methods.SourcePackages when plugin is SourcePlugin source:
+                return Serialize(await source.PackagesAsync(Deserialize<SourcePackagesParams>(parameters), ct).ConfigureAwait(false));
             case Methods.SourceVersions when plugin is SourcePlugin source:
                 return Serialize(await source.VersionsAsync(Deserialize<SourceVersionsParams>(parameters), ct).ConfigureAwait(false));
             case Methods.SourceDownload when plugin is SourcePlugin source:

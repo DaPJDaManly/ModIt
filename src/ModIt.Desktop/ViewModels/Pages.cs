@@ -540,34 +540,22 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
     /// <summary>Asks for each setting the game's plugin declares (a choice, or text). Null when the user cancels.</summary>
     internal static async Task<IReadOnlyDictionary<string, string>?> AskSettingsAsync(AppServices services, GameTypeDescriptor type, IReadOnlyDictionary<string, string>? current)
     {
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var s in type.Settings)
+        // All settings in one form. Settings that can't change later (e.g. the mod loader) are chosen here, once.
+        var memory = SettingFieldViewModel.MachineMemoryBytes();
+        var fields = type.Settings.Select(s => new SettingFieldViewModel(s, current?.GetValueOrDefault(s.Key), lockedNow: false, memory)).ToList();
+        var locked = type.Settings.Where(s => s.Locked).Select(s => s.Label.ToLowerInvariant()).ToList();
+        var message = locked.Count > 0 ? $"The {string.Join(" and ", locked)} can't be changed later." : null;
+        if (fields.Count == 0)
         {
-            var now = current?.GetValueOrDefault(s.Key) ?? s.Default;
-            if (s.Options.Count > 0)
-            {
-                var labels = s.Options.Select(o => o == now ? $"{o} (current)" : o).ToList();
-                var choice = await services.Dialogs.ChooseAsync(type.DisplayName, s.Description is null ? s.Label : $"{s.Label}: {s.Description}", labels);
-                if (choice is null)
-                {
-                    return null;
-                }
-
-                result[s.Key] = s.Options[choice.Value];
-            }
-            else
-            {
-                var text = await services.Dialogs.PromptAsync(type.DisplayName, s.Description is null ? s.Label : $"{s.Label} ({s.Description})", now ?? "");
-                if (text is null)
-                {
-                    return null;
-                }
-
-                result[s.Key] = text.Trim();
-            }
+            return new Dictionary<string, string>(StringComparer.Ordinal);
         }
 
-        return result;
+        if (!await services.Dialogs.EditSettingsAsync(type.DisplayName, message, fields))
+        {
+            return null;
+        }
+
+        return fields.ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal);
     }
 
     internal static string UniqueGameId(ModItApp core, string name)

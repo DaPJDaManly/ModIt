@@ -353,6 +353,22 @@ public sealed class ModItApp
         var definition = GameDefinition.FromJson(game.DefinitionJson);
         var type = Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType)
                    ?? throw new ModItException("The game's plugin isn't available, so its settings can't be changed right now.");
+
+        // Settings chosen when the game was added (e.g. its mod loader) keep their value.
+        var merged = new Dictionary<string, string>(settings, StringComparer.Ordinal);
+        foreach (var locked in type.Settings.Where(s => s.Locked))
+        {
+            if (definition.Settings.TryGetValue(locked.Key, out var kept))
+            {
+                merged[locked.Key] = kept;
+            }
+            else
+            {
+                merged.Remove(locked.Key);
+            }
+        }
+
+        settings = merged;
         var updated = new GameDefinition
         {
             Roots = definition.Roots,
@@ -848,6 +864,63 @@ public sealed class ModItApp
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// The versions of a package on a mod source that suit this game (its loader and game version), newest first; the
+    /// newest is the recommended one. For choosing a version before installing.
+    /// </summary>
+    public VersionOptions PackageVersions(string gameId, string sourcePluginId, string packageId, string? contentType = null, CancellationToken cancellationToken = default)
+    {
+        var gameKey = GameKey(gameId) ?? throw new ModItException("This game has no mod sources.");
+        var choices = Sources.Versions(sourcePluginId, gameKey, packageId, cancellationToken, SourceContext(gameId, contentType)).Select(v => v.Version).ToList();
+        return choices.Count == 0 ? VersionOptions.None : new VersionOptions(choices, choices[0], Exact: true);
+    }
+
+    /// <summary>The mod came from a mod source that's available, so its version can be changed from there.</summary>
+    public bool CanChangeVersion(string gameId, string profileName, string modName) => SourceOf(gameId, profileName, modName) is not null;
+
+    /// <summary>The versions a mod in the profile can be switched to (from its source, suiting this game), newest first.</summary>
+    public VersionOptions ModVersions(string gameId, string profileName, string modName, CancellationToken cancellationToken = default) =>
+        VersionChoices(gameId, profileName, new GameDiagnosticAction("change-version", "", [modName], null, null), cancellationToken);
+
+    /// <summary>Switches a mod in the profile to another version from its source (with anything that version needs).</summary>
+    public string ChangeModVersion(string gameId, string profileName, string modName, string version, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default) =>
+        ApplyDiagnosticAction(gameId, profileName, new GameDiagnosticAction("change-version", "", [modName], null, null), version, progress, cancellationToken);
+
+    /// <summary>
+    /// What the mod sources say about the profile's mods (title, summary, icon, pictures), by ModIt mod name, for the
+    /// ones that came from a source. Asks each source once for all of its mods.
+    /// </summary>
+    public IReadOnlyDictionary<string, InstalledPackage> InstalledPackages(string gameId, string profileName, CancellationToken cancellationToken = default)
+    {
+        var result = new Dictionary<string, InstalledPackage>(StringComparer.OrdinalIgnoreCase);
+        if (GameKey(gameId) is not { } gameKey)
+        {
+            return result;
+        }
+
+        var profile = ResolveProfile(gameId, profileName);
+        var bySource = Library.ListProfileMods(profile.Id)
+            .Select(r => (r.ModName, Origin: SourceOf(gameId, profileName, r.ModName)))
+            .Where(x => x.Origin is not null)
+            .GroupBy(x => x.Origin!.Value.Source);
+        foreach (var group in bySource)
+        {
+            foreach (var chunk in group.Chunk(100))
+            {
+                var found = Sources.Packages(group.Key, gameKey, chunk.Select(x => x.Origin!.Value.Package).ToList(), cancellationToken);
+                foreach (var (modName, origin) in chunk)
+                {
+                    if (found.FirstOrDefault(p => string.Equals(p.PackageId, origin!.Value.Package, StringComparison.OrdinalIgnoreCase)) is { } package)
+                    {
+                        result[modName] = new InstalledPackage(group.Key, package);
+                    }
+                }
+            }
+        }
+
+        return result;
     }
 
     /// <summary>

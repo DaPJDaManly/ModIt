@@ -40,7 +40,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         LaunchUri = launch,
                         GeneratesFiles = g.GeneratesFiles,
                         Settings = g.Settings.Where(s => System.Text.RegularExpressions.Regex.IsMatch(s.Key, "^[A-Za-z][A-Za-z0-9_]{0,31}$")).Take(16)
-                            .Select(s => new GameSetting(s.Key, Clip(s.Label, 60), s.Options.Take(200).Select(o => Clip(o, 60)).ToList(), s.Default is null ? null : Clip(s.Default, 60), s.Description is null ? null : Clip(s.Description, 300)))
+                            .Select(s => new GameSetting(s.Key, Clip(s.Label, 60), s.Options.Take(200).Select(o => Clip(o, 60)).ToList(), s.Default is null ? null : Clip(s.Default, 60), s.Description is null ? null : Clip(s.Description, 300)) { Locked = s.Locked, Kind = s.Kind is "memory" ? s.Kind : null })
                             .ToList(),
                         Views = SafeViews(g.Views),
                         ManagedFolder = g.Managed?.Folder is { } folder && System.Text.RegularExpressions.Regex.IsMatch(folder, "^[A-Za-z0-9](?:[A-Za-z0-9 _-]{0,38}[A-Za-z0-9_-])?$") ? folder : null,
@@ -374,6 +374,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
     private static GameDiagnostic MapDiagnostic(DiagnosticDto d) =>
         new(d.Severity, d.Code, Clip(d.Message, 500), d.ModId is { Length: > 0 and <= 100 } id ? id : null)
         {
+            Details = d.Details is { Length: > 0 } details ? Clip(details, 4000) : null,
             Actions = d.Actions.Where(a => ActionKinds.Contains(a.Kind) && a.Label.Length is > 0 and <= 60)
                 .Where(a => a.Kind switch
                 {

@@ -2,7 +2,7 @@
   "id": "modit.source.modrinth",
   "kind": "source",
   "name": "Modrinth",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "publisher": { "id": "modit", "name": "ModIt" },
   "license": "MPL-2.0",
   "description": "Browse and install Minecraft mods, shader packs and resource packs from Modrinth (modrinth.com), with their pictures, using its public API, filtered to your instance's mod loader and Minecraft version. Files are downloaded from Modrinth's CDN and checked against the SHA-512 Modrinth publishes. Also imports Modrinth modpacks (.mrpack) and CurseForge modpack exports (.zip), finding the CurseForge pack's mods on Modrinth; CurseForge itself is never contacted.",

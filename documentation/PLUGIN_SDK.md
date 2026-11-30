@@ -22,7 +22,9 @@
 > **Added in Milestone 6:** the optional `game/generateFiles` (set `generatesFiles` in the game type), with merged **view handles** for each deploy root (`view:` handles need `fs.game.read`), and `host/fs.readBytes` (â¤ 1 MiB) and `host/fs.readBytesMany` (the same range from â¤ 500 files, â¤ 64 KiB each, missing files as `null`). All host calls count against a 200 requests/second limit, so batch reads. `plugins/games/ModIt.Game.SkyrimSE` is the reference.
 >
 > **Added in Milestone 7:**
-> - **Game settings:** `settings` in a game type (`{key, label, options, default, description}`). They are passed as `settings` in `game/planInstall` and as `context` in `source/search`, `source/resolve` and `source/download`.
+> - **Game settings:** `settings` in a game type (`{key, label, options, default, description, locked, kind}`). They are passed as `settings` in `game/planInstall` and as `context` in `source/search`, `source/resolve` and `source/download`. `locked: true` means the setting is chosen only when the game is added (e.g. a mod loader); ModIt shows it afterwards but keeps its value. `kind: "memory"` means the options are gigabytes of RAM (shown as "8 GB", limited to what the PC has).
+> - **Problem details:** a diagnostic's `message` is one short sentence; `details` (optional) holds the longer explanation (file names, versions, the mod author's reason), shown on request.
+> - **Package details:** optional `source/packages {gameKey, packageIds}` returns details (name, summary, icon, pictures) of up to 100 packages by id, used to show installed mods like search results.
 > - **Whole-archive installs:** `keepArchive {root, path}` in `game/planInstall` results deploys the archive file itself.
 > - **Download integrity:** `sha512` on download tickets is verified by the host.
 > - **Unpinned dependencies:** `""` as a dependency version means any compatible version.

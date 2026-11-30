@@ -96,9 +96,9 @@ public sealed class MinecraftCompatibilityTests
 
         var problems = MinecraftGame.Check([fabricOnly, oldMc, breaker, embeddium, embeddiumCopy, needsNewLib, oldLib], "neoforge", "1.21.1");
         Assert.Contains(problems, p => p is { Code: "wrong-loader", Severity: "error" } && p.Message.Contains("Sodium", StringComparison.Ordinal) && p.Message.Contains("Fabric", StringComparison.Ordinal));
-        Assert.Contains(problems, p => p is { Code: "wrong-minecraft", Severity: "error" } && p.Message.Contains("Old Mod", StringComparison.Ordinal) && p.Message.Contains("[1.20.1,1.20.2)", StringComparison.Ordinal));
+        Assert.Contains(problems, p => p is { Code: "wrong-minecraft", Severity: "error", Message: "Old Mod is made for a different Minecraft version." } && p.Details!.Contains("1.20.1 or newer but older than 1.20.2", StringComparison.Ordinal) && p.Details.Contains("oldmod-1.20.1.jar", StringComparison.Ordinal));
         Assert.Contains(problems, p => p is { Code: "incompatible", Severity: "error" } && p.Message.Contains("Shiny Render", StringComparison.Ordinal) && p.Message.Contains("Embeddium", StringComparison.Ordinal));
-        Assert.Contains(problems, p => p is { Code: "duplicate-mod", Severity: "error" } && p.Message.Contains("embeddium-1.0.jar", StringComparison.Ordinal) && p.Message.Contains("embeddium-1.1.jar", StringComparison.Ordinal));
+        Assert.Contains(problems, p => p is { Code: "duplicate-mod", Severity: "error", Message: "Embeddium is in the profile 2 times; keep only one." } && p.Details!.Contains("embeddium-1.0.jar", StringComparison.Ordinal) && p.Details.Contains("embeddium-1.1.jar", StringComparison.Ordinal));
         Assert.Contains(problems, p => p is { Code: "wrong-version", Severity: "error" } && p.Message.Contains("GeckoLib", StringComparison.Ordinal) && p.Message.Contains("4.2.0", StringComparison.Ordinal));
         Assert.DoesNotContain(problems, p => p.Code == "missing-mod");
     }
@@ -292,8 +292,9 @@ public sealed class MinecraftCompatibilityTests
 
         var problem = Assert.Single(MinecraftGame.Check([sodium, sable], "neoforge", "1.21.1", mods));
         Assert.Equal("incompatible", problem.Code);
-        Assert.Contains("Veil (inside sable-neoforge-1.21.1-2.0.6.jar) 4.3.2", problem.Message, StringComparison.Ordinal);
-        Assert.Contains("Please update Veil", problem.Message, StringComparison.Ordinal); // the mod's own reason
+        Assert.Equal("Sodium doesn't work with Veil older than 4.3.3, and Sable includes Veil 4.3.2.", problem.Message); // short and plain
+        Assert.Contains("Veil 4.3.2 (bundled inside Sable, sable-neoforge-1.21.1-2.0.6.jar)", problem.Details, StringComparison.Ordinal);
+        Assert.Contains("Please update Veil", problem.Details, StringComparison.Ordinal); // the mod's own reason, in the details
         var fix = problem.Actions[0];
         Assert.Equal(("change-version", "Change Sable version", "sable", "veil", "not (,4.3.3)"), (fix.Kind, fix.Label, fix.Mods[0], fix.ModId, fix.Range));
         Assert.Contains(problem.Actions, a => a is { Kind: "remove", Label: "Remove Sable" });
@@ -441,6 +442,19 @@ public sealed class MinecraftCompatibilityTests
         Assert.Equal("2.0", MinecraftGame.JarVersion(files, "sodium_extra", "neoforge"));
         Assert.Null(MinecraftGame.JarVersion(files, "other", "neoforge"));
     }
+
+    [Theory]
+    [InlineData("(,4.3.3)", "neoforge", "older than 4.3.3")]
+    [InlineData("[0.6,0.7-alpha)", "neoforge", "0.6 or newer but older than 0.7-alpha")]
+    [InlineData("[1.21.1]", "neoforge", "exactly 1.21.1")]
+    [InlineData("[21.1,)", "neoforge", "21.1 or newer")]
+    [InlineData("[0,)", "neoforge", "any version")]
+    [InlineData(">=1.21 <1.22", "fabric", "1.21 or newer and older than 1.22")]
+    [InlineData("~1.21", "fabric", "1.21.x")]
+    [InlineData("1.20.1 || 1.21.1", "fabric", "exactly 1.20.1, or exactly 1.21.1")]
+    [InlineData("*", "fabric", "any version")]
+    public void VersionRules_InPlainWords(string range, string loader, string words) =>
+        Assert.Equal(words, MinecraftGame.InWords(range, loader));
 
     [Fact]
     public void BundledJarNames_GiveTheirModIds()

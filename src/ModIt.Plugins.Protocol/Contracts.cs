@@ -29,6 +29,7 @@ public static class Methods
     // source contract (host â plugin)
     public const string SourceDescribe = "source/describe";
     public const string SourceSearch = "source/search";
+    public const string SourcePackages = "source/packages";
     public const string SourceResolve = "source/resolve";
     public const string SourceVersions = "source/versions";
     public const string SourceDownload = "source/download";
@@ -258,7 +259,14 @@ public sealed record LaunchDto
 public sealed record GameViewDto(string Id, string Label, string Kind, string? PathPrefix = null, string? Description = null, string? Content = null);
 
 /// <summary>A setting: free text when Options is empty, otherwise one of Options.</summary>
-public sealed record GameSettingDto(string Key, string Label, IReadOnlyList<string> Options, string? Default = null, string? Description = null);
+public sealed record GameSettingDto(string Key, string Label, IReadOnlyList<string> Options, string? Default = null, string? Description = null)
+{
+    /// <summary>Chosen only when the game is added (e.g. a mod loader); shown but not changeable afterwards.</summary>
+    public bool Locked { get; init; }
+
+    /// <summary>How to present it: "memory" means the options are gigabytes of RAM (shown as "8 GB", limited to what the PC has).</summary>
+    public string? Kind { get; init; }
+}
 
 /// <summary>Deploy the whole archive file (not extracted) at Path under Root, e.g. a .jar the game loads directly.</summary>
 public sealed record WholeArchiveDto(string Root, string Path);
@@ -296,6 +304,9 @@ public sealed record GeneratedFileDto(string RootId, string RelPath, string Cont
 /// </summary>
 public sealed record DiagnosticDto(string Severity, string Code, string Message, string? ModId = null)
 {
+    /// <summary>A longer explanation (file names, versions, the mod author's reason), shown on request. Message stays one short sentence.</summary>
+    public string? Details { get; init; }
+
     /// <summary>Fixes the user can pick with one click (ModIt checks and carries them out; at most 6).</summary>
     public IReadOnlyList<DiagnosticActionDto> Actions { get; init; } = [];
 }
@@ -602,3 +613,8 @@ public sealed record GamePickVersionResult(string? Recommended)
     /// <summary>True when the choice was made from the version inside the candidate's own files, not its name on the site.</summary>
     public bool Exact { get; init; }
 }
+
+/// <summary>Details of packages by id (name, summary, icon...), e.g. for mods already installed. At most 100 ids.</summary>
+public sealed record SourcePackagesParams(string GameKey, IReadOnlyList<string> PackageIds);
+
+public sealed record SourcePackagesResult(IReadOnlyList<SourcePackageDto> Packages);

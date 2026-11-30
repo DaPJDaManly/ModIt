@@ -138,6 +138,33 @@ public sealed class BrowseAndPlayTests : IDisposable
         Assert.True(_core.CheckDependencies("tg", "Default").AllPresent);
     }
 
+    /// <summary>
+    /// Versions: pick one before installing (Get mods), or change an installed mod's (Mods tab, shown like Get mods with
+    /// the site's title and summary). The recommended version is the newest that suits the game.
+    /// </summary>
+    [Fact]
+    public async Task Versions_CanBeChosen_InGetMods_AndChanged_InTheModsTab()
+    {
+        var ws = new GameWorkspaceViewModel(_services, "tg");
+        await ws.LoadAsync();
+        ws.SelectedSection = Assert.Single(ws.Sections, s => s.Id == "browse");
+        await WaitUntil(() => ws.BrowseResults.Count == 2);
+
+        // Get mods → Versions: the first choice is "Recommended version: 1.1.0" (the newest); pick 1.0.0 instead.
+        _dialogs.Choices.Enqueue(2); // [Recommended 1.1.0, 1.1.0, 1.0.0]
+        await ws.ChooseBrowseVersionCommand.ExecuteAsync(ws.BrowseResults[0]);
+        string MainVersion() => _core.Library.ListProfileMods(_core.ResolveProfile("tg", "Default").Id).Single(m => m.ModName == "Test-Main").Version;
+        Assert.Equal("1.0.0", MainVersion());
+
+        // The Mods tab shows the site's title and summary, and its Version button switches to the recommended one.
+        var main = ws.Mods.Single(m => m.Name == "Test-Main");
+        await WaitUntil(() => main.Info is not null && main.FromSite);
+        Assert.Equal(("Main", "Main mod", "Test"), (main.Title, main.Summary, main.Owner));
+        _dialogs.Choices.Enqueue(0); // Recommended version: 1.1.0
+        await ws.ChangeModVersionCommand.ExecuteAsync(main);
+        Assert.Equal("1.1.0", MainVersion());
+    }
+
     [Fact]
     public async Task Search_FiltersByQuery_AndHidesNsfw()
     {
@@ -199,7 +226,7 @@ public sealed class BrowseAndPlayTests : IDisposable
 
     private sealed class FakeSources : IModSources
     {
-        private static readonly SourcePackage[] Packages =
+        private static readonly SourcePackage[] All =
         [
             new("Test-Main", "Main", "Test", "Main mod", "1.0.0", 500, ["Client-side"], false, false, null),
             new("Test-Lib", "Lib", "Test", "A library", "2.0.0", 300, ["Libraries"], false, false, null),
@@ -209,12 +236,18 @@ public sealed class BrowseAndPlayTests : IDisposable
         public IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey) => gameKey == "test.game:tg" ? [new ModSourceInfo("test.source", "Fake Source", gameKey)] : [];
 
         public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
-            Packages.Where(p => query.Length == 0 || p.PackageId.Contains(query, StringComparison.OrdinalIgnoreCase)).OrderByDescending(p => p.Downloads).ToList();
+            All.Where(p => query.Length == 0 || p.PackageId.Contains(query, StringComparison.OrdinalIgnoreCase)).OrderByDescending(p => p.Downloads).ToList();
 
         public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
             packageId == "Test-Main"
-                ? new PackageRelease("Test-Main", "1.0.0", [new PackageDependency("Test-Lib", "2.0.0")], null)
+                ? new PackageRelease("Test-Main", version ?? "1.0.0", [new PackageDependency("Test-Lib", "2.0.0")], null)
                 : new PackageRelease("Test-Lib", "2.0.0", [], null);
+
+        public IReadOnlyList<SourceVersion> Versions(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
+            packageId == "Test-Main" ? [new("1.1.0", null), new("1.0.0", null)] : [new("2.0.0", null)];
+
+        public IReadOnlyList<SourcePackage> Packages(string sourcePluginId, string gameKey, IReadOnlyList<string> packageIds, CancellationToken cancellationToken) =>
+            All.Where(p => packageIds.Contains(p.PackageId)).ToList();
 
         public ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken) =>
             new("Imported", "test", [new ForeignMod("Test-Main", "1.0.0", true)]);
@@ -225,7 +258,7 @@ public sealed class BrowseAndPlayTests : IDisposable
             using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
             var name = release.PackageId == "Test-Main" ? "main" : "lib";
             using var s = zip.CreateEntry(name + ".txt").Open();
-            s.Write(Encoding.UTF8.GetBytes(name));
+            s.Write(Encoding.UTF8.GetBytes(name == "main" && release.Version != "1.0.0" ? "main " + release.Version : name));
             return path;
         }
     }

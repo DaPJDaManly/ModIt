@@ -98,6 +98,32 @@ public sealed partial class ModrinthSource : SourcePlugin
         return new SourceReleaseDto(slugs.GetValueOrDefault(version.ProjectId, request.PackageId), version.VersionNumber, deps, Primary(version)?.Size);
     }
 
+    /// <summary>Details of projects by id or slug (one request for up to 100), for mods already installed.</summary>
+    public override async Task<SourcePackagesResult> PackagesAsync(SourcePackagesParams request, CancellationToken cancellationToken)
+    {
+        Require(request.GameKey);
+        var ids = request.PackageIds.Where(i => i.Length is > 0 and <= 100).Distinct(StringComparer.OrdinalIgnoreCase).Take(100).ToList();
+        if (ids.Count == 0)
+        {
+            return new SourcePackagesResult([]);
+        }
+
+        var projects = await GetAsync<List<MrProject>>($"{Api}/projects?ids={Uri.EscapeDataString(JsonSerializer.Serialize(ids))}", cancellationToken);
+        return new SourcePackagesResult(projects.Select(p => new SourcePackageDto
+        {
+            PackageId = p.Slug ?? p.Id,
+            Name = p.Title ?? p.Slug ?? p.Id,
+            Owner = "",
+            Summary = p.Description,
+            LatestVersion = "",
+            Downloads = p.Downloads,
+            Categories = p.Categories ?? [],
+            WebsiteUrl = $"https://modrinth.com/{(p.ProjectType is { Length: > 0 } t ? t : "mod")}/{p.Slug ?? p.Id}",
+            IconUrl = string.IsNullOrEmpty(p.IconUrl) ? null : p.IconUrl,
+            Images = (p.Gallery ?? []).OrderByDescending(g => g.Featured).Select(g => g.Url).OfType<string>().Where(u => u.Length > 0).Distinct().ToList(),
+        }).ToList());
+    }
+
     /// <summary>The project's versions for the instance's loader and Minecraft version, newest first (stable builds first).</summary>
     public override async Task<SourceVersionsResult> VersionsAsync(SourceVersionsParams request, CancellationToken cancellationToken)
     {
@@ -578,6 +604,16 @@ internal sealed class MrProject
 
     public string? Title { get; set; }
 
+    public string? Description { get; set; }
+
+    public string? IconUrl { get; set; }
+
+    public long Downloads { get; set; }
+
+    public List<string>? Categories { get; set; }
+
+    public List<MrGalleryImage>? Gallery { get; set; }
+
     public string? ProjectType { get; set; }
 
     public List<string>? Loaders { get; set; }
@@ -644,4 +680,11 @@ internal sealed class MrPackFile
     public List<string>? Downloads { get; set; }
 
     public long FileSize { get; set; }
+}
+
+internal sealed class MrGalleryImage
+{
+    public string? Url { get; set; }
+
+    public bool Featured { get; set; }
 }

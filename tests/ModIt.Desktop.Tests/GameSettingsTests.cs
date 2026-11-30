@@ -6,7 +6,10 @@ using ModIt.Storage;
 
 namespace ModIt.Desktop.Tests;
 
-/// <summary>Game settings declared by a game plugin: asked when adding the game, shown and changeable on the Overview.</summary>
+/// <summary>
+/// Game settings declared by a game plugin: all asked at once when adding the game; afterwards a Settings tab shows them
+/// all, settings chosen at creation (locked) can't change, and memory is picked from a list in GB.
+/// </summary>
 public sealed class GameSettingsTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "modit-tests", "settings-" + Guid.NewGuid().ToString("N")[..10]);
@@ -18,8 +21,9 @@ public sealed class GameSettingsTests : IDisposable
     {
         Settings =
         [
-            new GameSetting("loader", "Mod loader", ["fabric", "quilt", "neoforge"], "fabric", null),
-            new GameSetting("gameVersion", "Game version", [], "1.21.1", null),
+            new GameSetting("loader", "Mod loader", ["fabric", "quilt", "neoforge"], "fabric", null) { Locked = true },
+            new GameSetting("gameVersion", "Game version", [], "1.21.1", null) { Locked = true },
+            new GameSetting("memory", "Memory (GB)", ["2", "4", "6", "8"], "4", null) { Kind = "memory" },
         ],
     };
 
@@ -30,30 +34,46 @@ public sealed class GameSettingsTests : IDisposable
     }
 
     [Fact]
-    public async Task AddGame_AsksForSettings_AndTheOverviewShowsAndChangesThem()
+    public async Task AddGame_AsksAllSettingsAtOnce_ThenTheSettingsTabChangesOnlyWhatMayChange()
     {
         var folder = Path.Combine(_root, "instance");
         Directory.CreateDirectory(folder);
         _dialogs.Folders.Enqueue(folder);
-        _dialogs.Prompts.Enqueue("My Pack");     // name
-        _dialogs.Choices.Enqueue(1);             // loader: quilt
-        _dialogs.Prompts.Enqueue(" 1.20.1 ");    // game version
+        _dialogs.Prompts.Enqueue("My Pack"); // name
+        _dialogs.SettingsForms.Enqueue(fields =>
+        {
+            Assert.Equal(["loader", "gameVersion", "memory"], fields.Select(f => f.Key));
+            Assert.All(fields, f => Assert.False(f.IsLocked)); // everything can be chosen when the game is added
+            fields[0].SelectedIndex = 1; // quilt
+            fields[1].Text = " 1.20.1 ";
+            Assert.Contains("4 GB", fields[2].Choices); // memory shown in GB
+        });
 
         var games = new GamesViewModel(_services);
         await games.AddGameCommand.ExecuteAsync(null);
+        Assert.Single(_dialogs.ShownForms); // one form, not one question per setting
         var id = Assert.Single(_core.Library.ListGames()).GameId;
-        Assert.Equal(new Dictionary<string, string> { ["loader"] = "quilt", ["gameVersion"] = "1.20.1" }, _core.SettingsOf(id));
+        Assert.Equal(new Dictionary<string, string> { ["loader"] = "quilt", ["gameVersion"] = "1.20.1", ["memory"] = "4" }, _core.SettingsOf(id));
 
         var ws = new GameWorkspaceViewModel(_services, id);
         await ws.LoadAsync();
-        Assert.True(ws.HasSettings);
-        Assert.Equal("Mod loader: quilt · Game version: 1.20.1", ws.SettingsSummary);
+        Assert.Equal("Mod loader: quilt · Game version: 1.20.1 · Memory (GB): 4 GB", ws.SettingsSummary);
 
-        _dialogs.Choices.Enqueue(2);
-        _dialogs.Prompts.Enqueue("1.21.1");
-        await ws.ChangeSettingsCommand.ExecuteAsync(null);
-        Assert.Equal("Mod loader: neoforge · Game version: 1.21.1", ws.SettingsSummary);
-        Assert.Equal("neoforge", _core.SettingsOf(id)["loader"]);
+        // The Settings tab: the loader and version are shown but locked; memory is a list.
+        ws.ChangeSettingsCommand.Execute(null);
+        Assert.True(ws.IsGameSettings);
+        var loader = ws.SettingsFields.Single(f => f.Key == "loader");
+        Assert.True(loader.IsLocked);
+        Assert.Equal("quilt", loader.ValueText);
+        var memory = ws.SettingsFields.Single(f => f.Key == "memory");
+        Assert.True(memory.IsChoice);
+        memory.SelectedIndex = memory.Choices.ToList().IndexOf("2 GB");
+        await ws.SaveSettingsCommand.ExecuteAsync(null);
+        Assert.Equal("2", _core.SettingsOf(id)["memory"]);
+
+        // Locked settings keep their value even if something tries to change them.
+        _core.UpdateGameSettings(id, new Dictionary<string, string> { ["loader"] = "neoforge", ["gameVersion"] = "1.21.1", ["memory"] = "6" });
+        Assert.Equal(("quilt", "1.20.1", "6"), (_core.SettingsOf(id)["loader"], _core.SettingsOf(id)["gameVersion"], _core.SettingsOf(id)["memory"]));
     }
 
     public void Dispose()
