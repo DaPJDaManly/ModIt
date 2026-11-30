@@ -344,18 +344,41 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         var prefix = SelectedSection.PathPrefix;
         var allowed = prefix is not null && _stagingsByPrefix.TryGetValue(prefix, out var set) ? set : null;
         var terms = ModSearch.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        VisibleMods.Clear();
-        foreach (var m in Mods)
+        var matching = Mods.Where(m => (prefix is null || (allowed?.Contains(m.StagingId) ?? false))
+                                       && terms.All(t => m.Name.Contains(t, StringComparison.OrdinalIgnoreCase) || m.Title.Contains(t, StringComparison.OrdinalIgnoreCase)));
+        var byTitle = StringComparer.OrdinalIgnoreCase;
+        var sorted = ModSort switch
         {
-            if ((prefix is null || (allowed?.Contains(m.StagingId) ?? false)) && terms.All(t => m.Name.Contains(t, StringComparison.OrdinalIgnoreCase)))
-            {
-                VisibleMods.Add(m);
-            }
+            "Name (A–Z)" => matching.OrderBy(m => m.Title, byTitle),
+            "Name (Z–A)" => matching.OrderByDescending(m => m.Title, byTitle),
+            "Turned on first" => matching.OrderBy(m => m.Enabled ? 0 : 1).ThenBy(m => m.Title, byTitle),
+            "Turned off first" => matching.OrderBy(m => m.Enabled ? 1 : 0).ThenBy(m => m.Title, byTitle),
+            "From a mod site first" => matching.OrderBy(m => m.FromSite ? 0 : 1).ThenBy(m => m.Title, byTitle),
+            "Added from a file first" => matching.OrderBy(m => m.FromSite ? 1 : 0).ThenBy(m => m.Title, byTitle),
+            _ => matching, // load order: lowest priority first
+        };
+        VisibleMods.Clear();
+        foreach (var m in sorted)
+        {
+            VisibleMods.Add(m);
         }
 
         OnPropertyChanged(nameof(NoVisibleMods));
         OnPropertyChanged(nameof(NoModsText));
     }
+
+    /// <summary>Ways to sort the Mods tab. Only load order shows (and lets you change) which mod wins file conflicts.</summary>
+    public IReadOnlyList<string> ModSortOptions { get; } =
+        ["Load order", "Name (A–Z)", "Name (Z–A)", "Turned on first", "Turned off first", "From a mod site first", "Added from a file first"];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsLoadOrderSort))]
+    public partial string ModSort { get; set; } = "Load order";
+
+    partial void OnModSortChanged(string value) => ApplyModFilter();
+
+    /// <summary>The list is in load order, so moving mods up and down makes sense.</summary>
+    public bool IsLoadOrderSort => ModSort == "Load order";
 
     // ------------------------------------------------------------------ header
 
@@ -943,22 +966,16 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             return null;
         }
 
-        var shown = new List<string>();
-        var labels = new List<string>();
-        if (options.Recommended is { } recommended)
+        // Just the site's versions for this game, newest first; the one in the profile is marked (and preselected).
+        var shown = options.Choices.Take(30).ToList();
+        if (current is not null && !shown.Contains(current) && options.Choices.Contains(current))
         {
-            shown.Add(recommended);
-            labels.Add($"Recommended version: {recommended}{(recommended == current ? " (current)" : "")}");
+            shown.Add(current);
         }
 
-        foreach (var v in options.Choices.Take(25))
-        {
-            shown.Add(v);
-            labels.Add(v == current ? $"{v} (current)" : v);
-        }
-
+        var labels = shown.Select(v => v == current ? $"{v} (current)" : v).ToList();
         var pick = await Services.Dialogs.ChooseAsync($"Version of {name}",
-            (current is null ? "" : $"In the profile now: {current}.\n") + intro + " The recommended one is the newest that suits this game.", labels);
+            (current is null ? "" : $"In the profile now: {current}.\n") + intro, labels, Math.Max(0, current is null ? 0 : shown.IndexOf(current)));
         return pick is null ? null : shown[pick.Value];
     }
 
@@ -995,6 +1012,11 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                         icons.Add((row, item, p.Source));
                     }
                 }
+            }
+
+            if (!IsLoadOrderSort)
+            {
+                ApplyModFilter(); // titles from the sites change the order of a sorted list
             }
 
             using var gate = new SemaphoreSlim(6);
@@ -1085,29 +1107,24 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             }
 
             var current = Mods.FirstOrDefault(m => string.Equals(m.Name, mod, StringComparison.OrdinalIgnoreCase))?.Version;
-            var recommended = options.Recommended;
-
-            // The recommended version comes first (and is preselected), then the site's versions, newest first.
-            var shown = new List<string>();
-            var labels = new List<string>();
-            if (recommended is not null)
-            {
-                shown.Add(recommended);
-                labels.Add($"Recommended version: {recommended}{(recommended == current ? " (current)" : "")}");
-            }
-
-            foreach (var v in choices.Take(10))
-            {
-                shown.Add(v);
-                labels.Add(v == current ? $"{v} (current)" : v);
-            }
-
             var range = fix.Action.Range;
-            var advice = recommended is not null
-                ? options.Exact
-                    ? "The recommended version is the newest one that meets what's needed (checked against the version inside the mod's own file)."
-                    : "The recommended version is the newest one that meets what's needed, judging by its name on the mod site (its file couldn't be read to confirm)."
-                : range is not null ? "None of the site's versions for this instance has what's needed (yet), so changing this mod's version won't fix it. Another fix on the Overview may, such as changing the other mod's version or removing one of them." : "";
+
+            // The site's versions, newest first. A version is marked only when ModIt confirmed from its own file that it
+            // meets what's needed; no guesses from version names.
+            var confirmed = range is not null && options.Exact ? options.Recommended : null;
+            var shown = choices.Take(30).ToList();
+            if (confirmed is not null && !shown.Contains(confirmed))
+            {
+                shown.Add(confirmed);
+            }
+
+            var labels = shown.Select(v => v + (v == confirmed ? " — meets what's needed" : "") + (v == current ? " (current)" : "")).ToList();
+            var preselect = confirmed is not null ? shown.IndexOf(confirmed) : current is not null && shown.Contains(current) ? shown.IndexOf(current) : 0;
+            var advice = confirmed is not null
+                ? "The marked version's own file meets what's needed."
+                : range is not null && options.Exact is false && options.Recommended is null
+                    ? "ModIt couldn't confirm that any of these meets what's needed. Another fix on the Overview may work better, such as changing the other mod's version or removing one of them."
+                    : "";
             // Plain words for what's needed: "not (,4.3.3)" is about the mod in ModId; "works with veil 4.3.2" is a pair.
             var needed = range switch
             {
@@ -1119,7 +1136,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             };
             var pick = await Services.Dialogs.ChooseAsync($"Change version of {mod}",
                 (needed is not null ? $"Needed: {needed}.\n" : "") + (current is null ? "" : $"In the profile now: {current}.\n") + advice,
-                labels);
+                labels, preselect);
             if (pick is null)
             {
                 return;
@@ -1573,7 +1590,22 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             return;
         }
 
-        await Services.Jobs.Run($"{(enabled ? "Enable" : "Disable")} {mod.Name}", (core, _, _) => core.SetModEnabled(_gameId, profile.Name, mod.Name, enabled));
+        if (enabled)
+        {
+            await Services.Jobs.Run($"Enable {mod.Title}", (core, _, _) => core.SetModEnabled(_gameId, profile.Name, mod.Name, true));
+        }
+        else
+        {
+            // Mods that need this one can't work without it, so they're turned off with it.
+            var outcome = await Services.Jobs.Run($"Disable {mod.Title}", (core, _, _) => core.DisableWithDependents(_gameId, profile.Name, mod.Name));
+            if (outcome.Succeeded && outcome.Value is { Count: > 0 } dependents)
+            {
+                string Title(string name) => Mods.FirstOrDefault(m => m.Name == name)?.Title ?? name;
+                Services.Notifications.Show(NotificationLevel.Info, $"Also turned off {dependents.Count} mod(s)",
+                    $"These need {mod.Title}, so they were turned off with it: {string.Join(", ", dependents.Take(8).Select(Title))}{(dependents.Count > 8 ? $" and {dependents.Count - 8} more" : "")}.");
+            }
+        }
+
         await RefreshProfileAsync();
     }
 

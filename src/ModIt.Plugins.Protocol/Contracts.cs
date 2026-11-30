@@ -357,6 +357,9 @@ public sealed record GenerateFilesResult
 
     /// <summary>Optional human-readable ordering the plugin decided (e.g. the plugin load order), for display.</summary>
     public IReadOnlyList<string> Order { get; init; } = [];
+
+    /// <summary>Which of the profile's mods require which (ModIt mod names, from the files list), e.g. to turn off mods that need one being turned off.</summary>
+    public IReadOnlyList<ModRequiresDto> Requires { get; init; } = [];
 }
 
 public sealed record FsReadBytesParams(string Handle, string Path, long Offset, int Length);
@@ -618,3 +621,6 @@ public sealed record GamePickVersionResult(string? Recommended)
 public sealed record SourcePackagesParams(string GameKey, IReadOnlyList<string> PackageIds);
 
 public sealed record SourcePackagesResult(IReadOnlyList<SourcePackageDto> Packages);
+
+/// <summary>One requirement between two of the profile's mods: Mod needs Requires (ModIt mod names).</summary>
+public sealed record ModRequiresDto(string Mod, string Requires);

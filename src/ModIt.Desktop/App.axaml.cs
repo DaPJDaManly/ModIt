@@ -145,9 +145,9 @@ internal sealed class AvaloniaDialogService(Window owner, DialogHost host) : IDi
         return file?.TryGetLocalPath();
     }
 
-    public async Task<int?> ChooseAsync(string title, string message, IReadOnlyList<string> options)
+    public async Task<int?> ChooseAsync(string title, string message, IReadOnlyList<string> options, int selected = 0)
     {
-        var result = await host.ShowAsync(new DialogViewModel { Title = title, Message = message, ConfirmText = "Continue", Options = options });
+        var result = await host.ShowAsync(new DialogViewModel { Title = title, Message = message, ConfirmText = "Continue", Options = options, SelectedOption = Math.Clamp(selected, 0, Math.Max(0, options.Count - 1)) });
         return int.TryParse(result, out var index) ? index : null;
     }
 

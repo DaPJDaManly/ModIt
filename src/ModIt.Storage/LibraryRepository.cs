@@ -229,6 +229,13 @@ public sealed class LibraryRepository(SqliteDatabase db)
         return row;
     }
 
+    /// <summary>Stores a mod version's metadata (a JSON object, e.g. what it requires).</summary>
+    public void SetModVersionMetadata(long modId, string version, string? metadataJson)
+    {
+        using var c = Database.Open();
+        c.Execute("UPDATE mod_versions SET metadata = $md WHERE mod_id = $m AND version = $v;", ("$md", (object?)metadataJson ?? DBNull.Value), ("$m", modId), ("$v", version));
+    }
+
     public List<ModVersionRow> ListModVersions(long modId)
     {
         using var c = Database.Open();

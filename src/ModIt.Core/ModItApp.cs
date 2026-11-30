@@ -877,6 +877,89 @@ public sealed class ModItApp
         return choices.Count == 0 ? VersionOptions.None : new VersionOptions(choices, choices[0], Exact: true);
     }
 
+    /// <summary>
+    /// Which of the profile's enabled mods require which: what the game integration read from the mods themselves
+    /// (e.g. each jar's own description) plus what mod sources said when the mods were installed.
+    /// </summary>
+    public IReadOnlyList<(string Mod, string Requires)> ModRequirements(string gameId, string profileName)
+    {
+        var profile = ResolveProfile(gameId, profileName);
+        var rows = Library.ListProfileMods(profile.Id);
+        var names = rows.Select(r => r.ModName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var edges = new HashSet<(string, string)>();
+        foreach (var (mod, requires) in PreviewDeploy(gameId, profileName).Generated?.Requires ?? [])
+        {
+            edges.Add((mod, requires));
+        }
+
+        foreach (var row in rows)
+        {
+            var metadata = Library.ListModVersions(row.ModId).FirstOrDefault(v => v.Version == row.Version)?.Metadata;
+            if (metadata is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                if (JsonDocument.Parse(metadata).RootElement is { ValueKind: JsonValueKind.Object } o && o.TryGetProperty("requires", out var list) && list.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var id in list.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!))
+                    {
+                        if (names.FirstOrDefault(n => string.Equals(n, id, StringComparison.OrdinalIgnoreCase)) is { } required && !string.Equals(required, row.ModName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            edges.Add((row.ModName, required));
+                        }
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // not ours
+            }
+        }
+
+        return edges.ToList();
+    }
+
+    /// <summary>The enabled mods that need <paramref name="modName"/>, directly or through other mods (nearest first).</summary>
+    public IReadOnlyList<string> DependentsOf(string gameId, string profileName, string modName)
+    {
+        var profile = ResolveProfile(gameId, profileName);
+        var enabled = Library.ListProfileMods(profile.Id).Where(r => r.Enabled).Select(r => r.ModName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var edges = ModRequirements(gameId, profileName);
+        var result = new List<string>();
+        var queue = new Queue<string>([modName]);
+        var seen = new HashSet<string>([modName], StringComparer.OrdinalIgnoreCase);
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            foreach (var (mod, _) in edges.Where(e => string.Equals(e.Requires, current, StringComparison.OrdinalIgnoreCase)))
+            {
+                if (enabled.Contains(mod) && seen.Add(mod))
+                {
+                    result.Add(mod);
+                    queue.Enqueue(mod);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Turns a mod off together with every enabled mod that needs it; returns those dependents.</summary>
+    public IReadOnlyList<string> DisableWithDependents(string gameId, string profileName, string modName)
+    {
+        var dependents = DependentsOf(gameId, profileName, modName);
+        SetModEnabled(gameId, profileName, modName, false);
+        foreach (var mod in dependents)
+        {
+            SetModEnabled(gameId, profileName, mod, false);
+        }
+
+        return dependents;
+    }
+
     /// <summary>The mod came from a mod source that's available, so its version can be changed from there.</summary>
     public bool CanChangeVersion(string gameId, string profileName, string modName) => SourceOf(gameId, profileName, modName) is not null;
 
@@ -1194,6 +1277,13 @@ public sealed class ModItApp
                         JsonSerializer.Serialize(new { package = release.PackageId, version = release.Version }), "direct");
                     InstallMod(gameId, file, release.PackageId, release.Version, null, cancellationToken, $"{release.PackageId}-{release.Version}", origin);
                     File.Delete(file);
+                }
+
+                // Remember what this version requires (by package id), e.g. to turn those mods' dependents off with them.
+                if (release.Dependencies.Count > 0 && Library.FindMod(game.Id, release.PackageId) is { } installedMod)
+                {
+                    Library.SetModVersionMetadata(installedMod.Id, release.Version,
+                        JsonSerializer.Serialize(new { requires = release.Dependencies.Select(d => d.PackageId).Distinct().ToList() }));
                 }
 
                 if (addToProfile is not null)

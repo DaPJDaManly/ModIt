@@ -100,7 +100,11 @@ public sealed record GameDiagnosticAction(string Kind, string Label, IReadOnlyLi
 
 public sealed record GeneratedFile(string RootId, string RelPath, string Content);
 
-public sealed record GeneratedFiles(IReadOnlyList<GeneratedFile> Files, IReadOnlyList<GameDiagnostic> Diagnostics, IReadOnlyList<string> Order);
+public sealed record GeneratedFiles(IReadOnlyList<GeneratedFile> Files, IReadOnlyList<GameDiagnostic> Diagnostics, IReadOnlyList<string> Order)
+{
+    /// <summary>Which of the profile's mods require which (by ModIt mod name), as the game integration worked out.</summary>
+    public IReadOnlyList<(string Mod, string Requires)> Requires { get; init; } = [];
+}
 
 /// <summary>A game integration's decision about how an archive is installed.</summary>
 public sealed record InstallPlanProposal(InstallPlan Plan, string? ModName, string? Version, IReadOnlyList<string> Notes)

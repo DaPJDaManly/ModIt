@@ -443,6 +443,34 @@ public sealed class MinecraftCompatibilityTests
         Assert.Null(MinecraftGame.JarVersion(files, "other", "neoforge"));
     }
 
+    /// <summary>Which profile mods need which, from the jars (a bundled mod counts as the mod that includes it).</summary>
+    [Fact]
+    public void Requirements_BetweenTheProfilesMods_AreReported()
+    {
+        var api = NeoMod("sodiumoptionsapi.jar", "sodiumoptionsapi", "Sodium Options API", "1.0", """
+            [[dependencies.sodiumoptionsapi]]
+                modId="reeses_sodium_options"
+                type="required"
+            [[dependencies.sodiumoptionsapi]]
+                modId="iris"
+                type="optional"
+            """);
+        var reeses = NeoMod("reeses.jar", "reeses_sodium_options", "Reese's Sodium Options", "1.8");
+        var lights = NeoMod("lights.jar", "sodiumdynamiclights", "Sodium Dynamic Lights", "1.0", """
+            [[dependencies.sodiumdynamiclights]]
+                modId="veil"
+                type="required"
+            """);
+        var sable = MinecraftGame.ReadJar("sable.jar", new Dictionary<string, string> { ["META-INF/neoforge.mods.toml"] = "modLoader=\"javafml\"\n[[mods]]\nmodId=\"sable\"\nversion=\"2\"\n" },
+            [], new Dictionary<string, IReadOnlyDictionary<string, string>> { ["META-INF/jarjar/veil.jar"] = new Dictionary<string, string> { ["META-INF/neoforge.mods.toml"] = "modLoader=\"javafml\"\n[[mods]]\nmodId=\"veil\"\nversion=\"4.3.3\"\n" } });
+        var iris = NeoMod("iris.jar", "iris", "Iris", "1.8");
+        var names = new Dictionary<string, string> { ["sodiumoptionsapi.jar"] = "sodium-options-api", ["reeses.jar"] = "reeses", ["lights.jar"] = "lights", ["sable.jar"] = "sable", ["iris.jar"] = "iris" };
+
+        var requires = new List<ModRequiresDto>();
+        MinecraftGame.Check([api, reeses, lights, sable, iris], "neoforge", "1.21.1", names, requires);
+        Assert.Equal([("lights", "sable"), ("sodium-options-api", "reeses")], requires.Select(r => (r.Mod, r.Requires)).Order()); // optional ones don't count
+    }
+
     [Theory]
     [InlineData("(,4.3.3)", "neoforge", "older than 4.3.3")]
     [InlineData("[0.6,0.7-alpha)", "neoforge", "0.6 or newer but older than 0.7-alpha")]

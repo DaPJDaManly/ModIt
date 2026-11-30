@@ -134,7 +134,13 @@ public sealed class FakeDialogs : IDialogService
 
     public Task<string?> SaveFileAsync(string title, string suggestedName, string extension) => Task.FromResult(SaveTargets.Dequeue());
 
-    public Task<int?> ChooseAsync(string title, string message, IReadOnlyList<string> options) => Task.FromResult(Choices.Dequeue());
+    public Task<int?> ChooseAsync(string title, string message, IReadOnlyList<string> options, int selected = 0)
+    {
+        ChooseCalls.Add((title, options, selected));
+        return Task.FromResult(Choices.Dequeue());
+    }
+
+    public List<(string Title, IReadOnlyList<string> Options, int Selected)> ChooseCalls { get; } = [];
 
     public string? CopiedText { get; private set; }
 

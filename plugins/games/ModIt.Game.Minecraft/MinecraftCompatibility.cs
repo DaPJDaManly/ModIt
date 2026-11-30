@@ -82,13 +82,14 @@ public sealed partial class MinecraftGame
         var modOfFile = request.Files.Where(x => x.RootId == "instance" && x.RelPath.Replace('\\', '/').StartsWith("mods/", StringComparison.OrdinalIgnoreCase))
             .GroupBy(x => Path.GetFileName(x.RelPath), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Last().ModName, StringComparer.OrdinalIgnoreCase);
-        var problems = Check(infos, loader, gameVersion, modOfFile);
+        var requires = new List<ModRequiresDto>();
+        var problems = Check(infos, loader, gameVersion, modOfFile, requires);
         if (await CheckCrashAsync(root.Handle, infos, modOfFile, cancellationToken) is { } crash)
         {
             problems.Insert(0, crash); // the game's own word on what broke comes first
         }
 
-        return new GenerateFilesResult { Diagnostics = problems };
+        return new GenerateFilesResult { Diagnostics = problems, Requires = requires.Distinct().ToList() };
     }
 
     /// <summary>
@@ -185,7 +186,8 @@ public sealed partial class MinecraftGame
     /// The problems in a set of jars for an instance with this loader and Minecraft version, each with one-click fixes.
     /// <paramref name="modOfFile"/> maps a jar's file name to the ModIt mod it belongs to (fixes name mods by that).
     /// </summary>
-    public static List<DiagnosticDto> Check(IReadOnlyList<JarInfo> jars, string loader, string gameVersion, IReadOnlyDictionary<string, string>? modOfFile = null)
+    public static List<DiagnosticDto> Check(IReadOnlyList<JarInfo> jars, string loader, string gameVersion, IReadOnlyDictionary<string, string>? modOfFile = null,
+        List<ModRequiresDto>? requires = null)
     {
         var problems = new List<DiagnosticDto>();
         string? ModOf(JarInfo jar) => modOfFile is null ? Path.GetFileNameWithoutExtension(jar.File) : modOfFile.GetValueOrDefault(jar.File);
@@ -357,6 +359,13 @@ public sealed partial class MinecraftGame
                 if (BuiltIn.Contains(dep.Id))
                 {
                     continue;
+                }
+
+                // "This mod needs that one", between the profile's own mods (a bundled one counts as the mod that includes it).
+                if (requires is not null && dep.Kind == "required" && present.TryGetValue(dep.Id, out var provider)
+                    && ModOf(jar) is { } needer && ModOf(provider.Jar) is { } needed && needer != needed)
+                {
+                    requires.Add(new ModRequiresDto(needer, needed));
                 }
 
                 switch (dep.Kind)

@@ -150,19 +150,72 @@ public sealed class BrowseAndPlayTests : IDisposable
         ws.SelectedSection = Assert.Single(ws.Sections, s => s.Id == "browse");
         await WaitUntil(() => ws.BrowseResults.Count == 2);
 
-        // Get mods → Versions: the first choice is "Recommended version: 1.1.0" (the newest); pick 1.0.0 instead.
-        _dialogs.Choices.Enqueue(2); // [Recommended 1.1.0, 1.1.0, 1.0.0]
+        // Get mods → Versions: just the site's versions, newest first (no "recommended" guess); pick 1.0.0.
+        _dialogs.Choices.Enqueue(1); // [1.1.0, 1.0.0]
         await ws.ChooseBrowseVersionCommand.ExecuteAsync(ws.BrowseResults[0]);
         string MainVersion() => _core.Library.ListProfileMods(_core.ResolveProfile("tg", "Default").Id).Single(m => m.ModName == "Test-Main").Version;
         Assert.Equal("1.0.0", MainVersion());
 
-        // The Mods tab shows the site's title and summary, and its Version button switches to the recommended one.
+        // The Mods tab shows the site's title and summary; its Version button lists the versions with the current one marked and preselected.
         var main = ws.Mods.Single(m => m.Name == "Test-Main");
         await WaitUntil(() => main.Info is not null && main.FromSite);
         Assert.Equal(("Main", "Main mod", "Test"), (main.Title, main.Summary, main.Owner));
-        _dialogs.Choices.Enqueue(0); // Recommended version: 1.1.0
+        _dialogs.Choices.Enqueue(0); // 1.1.0
         await ws.ChangeModVersionCommand.ExecuteAsync(main);
+        var versionsDialog = _dialogs.ChooseCalls[^1];
+        Assert.Equal(["1.1.0", "1.0.0 (current)"], versionsDialog.Options);
+        Assert.Equal(1, versionsDialog.Selected); // the current one is preselected
+        Assert.DoesNotContain(_dialogs.ChooseCalls.SelectMany(c => c.Options), o => o.Contains("Recommended", StringComparison.Ordinal));
         Assert.Equal("1.1.0", MainVersion());
+    }
+
+    /// <summary>Turning off a mod others need turns those off too (from what the mod site said when installing).</summary>
+    [Fact]
+    public async Task TurningOffALibrary_TurnsOffTheModsThatNeedIt()
+    {
+        var ws = new GameWorkspaceViewModel(_services, "tg");
+        await ws.LoadAsync();
+        ws.SelectedSection = Assert.Single(ws.Sections, s => s.Id == "browse");
+        await WaitUntil(() => ws.BrowseResults.Count == 2);
+        await ws.InstallPackageCommand.ExecuteAsync(ws.BrowseResults[0]); // Test-Main, which needs Test-Lib
+        Assert.Equal(["Test-Main"], _core.DependentsOf("tg", "Default", "Test-Lib"));
+
+        ws.Mods.Single(m => m.Name == "Test-Lib").Enabled = false;
+        await WaitUntil(() => ws.Mods.Count == 2 && ws.Mods.All(m => !m.Enabled));
+        Assert.Contains(_services.Notifications.History, n => n.Title == "Also turned off 1 mod(s)" && n.Message.Contains("Main", StringComparison.Ordinal));
+
+        // Turning the needing mod off doesn't touch the library it needs.
+        ws.Mods.Single(m => m.Name == "Test-Lib").Enabled = true;
+        await WaitUntil(() => ws.Mods.Single(m => m.Name == "Test-Lib").Enabled);
+        Assert.False(ws.Mods.Single(m => m.Name == "Test-Main").Enabled);
+    }
+
+    /// <summary>The Mods tab sorts by load order (default), name either way, on/off, or where mods came from.</summary>
+    [Fact]
+    public async Task ModsTab_CanBeSorted()
+    {
+        var ws = new GameWorkspaceViewModel(_services, "tg");
+        await ws.LoadAsync();
+        ws.SelectedSection = Assert.Single(ws.Sections, s => s.Id == "browse");
+        await WaitUntil(() => ws.BrowseResults.Count == 2);
+        await ws.InstallPackageCommand.ExecuteAsync(ws.BrowseResults[0]);
+        ws.SelectedSection = Assert.Single(ws.Sections, s => s.Kind == "mods");
+        await WaitUntil(() => ws.VisibleMods.All(m => m.Info is not null));
+
+        Assert.True(ws.IsLoadOrderSort);
+        Assert.Equal(["Test-Lib", "Test-Main"], ws.VisibleMods.Select(m => m.Name)); // dependency first, as installed
+        ws.ModSort = "Name (Z–A)";
+        Assert.False(ws.IsLoadOrderSort);
+        Assert.Equal(["Main", "Lib"], ws.VisibleMods.Select(m => m.Title));
+        ws.ModSort = "Name (A–Z)";
+        Assert.Equal(["Lib", "Main"], ws.VisibleMods.Select(m => m.Title));
+        _core.SetModEnabled("tg", "Default", "Test-Lib", false);
+        await ws.RefreshProfileAsync();
+        await WaitUntil(() => ws.Mods.Count == 2 && ws.Mods.All(m => m.Info is not null) && ws.VisibleMods.Count == 2); // details reload in the background
+        ws.ModSort = "Turned off first";
+        Assert.True(ws.VisibleMods.Count == 2, $"mods {ws.Mods.Count}, visible {ws.VisibleMods.Count}, section {ws.SelectedSection.Kind}, profile {ws.SelectedProfile?.Name}");
+        Assert.Equal("Test-Lib", ws.VisibleMods[0].Name);
+        Assert.Equal(ws.ModSortOptions.Count, ws.ModSortOptions.Distinct().Count());
     }
 
     [Fact]

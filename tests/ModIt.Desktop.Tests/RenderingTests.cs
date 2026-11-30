@@ -333,6 +333,8 @@ public sealed class RenderingTests : IDisposable
         AssertInteractiveControlsLabelled(window, "settings tab");
 
         // The Mods tab: cards like Get mods (mods added from a file show their initial and say so), with Version buttons.
+        window.Width = 1024;
+        window.Height = 700;
         ws.SelectedSection = ws.Sections.Single(s => s.Title == "Mods");
         WaitUntil(() => ws.VisibleMods.Count == 4);
         Assert.All(ws.VisibleMods, m => Assert.Equal("Added from a file.", m.Summary));

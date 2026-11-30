@@ -2,7 +2,7 @@
   "id": "modit.game.minecraft",
   "kind": "game",
   "name": "Minecraft: Java Edition",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "publisher": { "id": "modit", "name": "ModIt" },
   "license": "MPL-2.0",
   "description": "Manages Minecraft: Java Edition instances: mods (Fabric, Quilt, NeoForge, Forge), resource packs and shader packs. ModIt can create instances itself in its Minecraft folder (Install + Instances, like the CurseForge app), with the official Minecraft launcher, Mojang's Java runtime and your mod loader, or manage an instance folder you already have.",

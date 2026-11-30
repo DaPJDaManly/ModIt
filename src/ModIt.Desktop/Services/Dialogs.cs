@@ -15,7 +15,7 @@ public interface IDialogService
     Task<string?> PromptAsync(string title, string label, string initialValue = "");
 
     /// <summary>Lets the user pick one of several options. Returns the index, or null if cancelled.</summary>
-    Task<int?> ChooseAsync(string title, string message, IReadOnlyList<string> options);
+    Task<int?> ChooseAsync(string title, string message, IReadOnlyList<string> options, int selected = 0);
 
     Task<string?> PickFileAsync(string title, string filterName, IReadOnlyList<string> patterns);
 

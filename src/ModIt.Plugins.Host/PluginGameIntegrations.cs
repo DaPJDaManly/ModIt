@@ -343,7 +343,11 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
             return new GeneratedFiles(
                 mayWrite ? result.Files.Select(f => new GeneratedFile(f.RootId, f.RelPath, f.Content)).ToList() : [],
                 extra.Concat(result.Diagnostics.Take(200).Select(MapDiagnostic)).ToList(),
-                result.Order.Take(10_000).ToList());
+                result.Order.Take(10_000).ToList())
+            {
+                Requires = result.Requires.Where(r => r.Mod.Length is > 0 and <= 200 && r.Requires.Length is > 0 and <= 200 && r.Mod != r.Requires)
+                    .Take(20_000).Select(r => (r.Mod, r.Requires)).Distinct().ToList(),
+            };
         }
         catch (PluginUnavailableException ex)
         {
