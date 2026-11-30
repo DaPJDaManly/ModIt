@@ -2,7 +2,7 @@
   "id": "modit.source.github",
   "kind": "source",
   "name": "Group mods (GitHub)",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "publisher": { "id": "modit", "name": "ModIt" },
   "license": "MPL-2.0",
   "description": "Share your own mods through a GitHub repository you choose: browse and install them in ModIt, and post new mods or versions as GitHub releases. Works for every game. Downloading needs no account; posting needs a GitHub token, which ModIt keeps in Windows Credential Manager and never gives to this plugin.",
