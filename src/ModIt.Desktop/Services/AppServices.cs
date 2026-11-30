@@ -14,7 +14,7 @@ public interface INavigator
 
     void GoToGames();
 
-    /// <summary>Opens a sidebar destination by key ("modlists", "plugins", "upload", …).</summary>
+    /// <summary>Opens a sidebar destination by key ("games", "plugins", "upload", …).</summary>
     void Navigate(string key);
 }
 

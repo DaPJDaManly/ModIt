@@ -13,7 +13,7 @@
 
 ```
 ┌──────────────────────────────── Shell (ModIt.Desktop) ────────────────────────────────┐
-│ Left rail: Home · My Games · Modlists · Downloads · Plugins · Community · Settings     │
+│ Left rail: Home · My Games · Downloads · Upload Files · Plugins · Community · Settings     │
 │ Top bar: search (global), job/progress indicator, notifications, account (optional)    │
 │ ┌──────────────────────────── Content host ──────────────────────────────────────────┐ │
 │ │  Built-in pages (Home, Library, Downloads…)    OR    Game Workspace                │ │
@@ -168,7 +168,6 @@ Wizards are view documents returned by `game/planInstall` (`wizard` field): step
 |---|---|
 | **Home** | Continue where you left off (recent profiles), updates available, active downloads, diagnostics needing attention, plugin dashboard widgets |
 | **My Games** | Library grid of detected and added games with artwork, store badges, and profile count. "Add game" (detect / browse / supported-games catalog). |
-| **Modlists** | Your exported lists, imported lists, version history, and an import flow with a resolution checklist |
 | **Downloads** | Queue, history, pending manual downloads (the user-assisted checklist), archive store browser |
 | **Plugins** | Installed plugins, health, permissions (view/revoke), updates, registry browser |
 | **Community** | Optional online features; shows a clear "not signed in, everything still works locally" state |
@@ -179,7 +178,7 @@ Wizards are view documents returned by `game/planInstall` (`wizard` field): step
 - **Shell:** a collapsible sidebar (main pages on top, Plugins and Settings at the bottom, an active-jobs count on Downloads). It collapses to icons on its own below 1120 px.
 - **Home:** recent games, recent activity (from the library's own timestamps), quick actions, and an empty state for a first run.
 - **My Games:** grid or list with search, sorting, Steam artwork, and an add panel listing games found through Steam.
-- **Modlists:** import with a review step, Save as modlist, Compare (grouped as missing, only yours and different), and a library of saved and imported lists with their revisions. Drop a `.mwlist` on the page to open it.
+- **A game's page (its modlists):** every game, Minecraft or not, opens a page of its modlists with Create new modlist, Import a modpack / another manager's profile, Import modlist… (`.mwlist`), Share Modlist (a mode: pick a modlist, then a form uploads it to the group's GitHub repository) and Shared modlists (what the group shared, to import). There is no separate Modlists page.
 - **Downloads:** install from a file (choose or drop, then confirm the game), plus Active, Completed and Failed tabs. Running jobs show size and speed while downloading; failed or cancelled jobs can be retried.
 - **Upload Files:** see USER_GUIDE.md.
 - **Community:** honest cards for what works now (shared modlists, group mods) and what's planned.

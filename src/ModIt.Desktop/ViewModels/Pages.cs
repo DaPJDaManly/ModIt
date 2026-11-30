@@ -187,9 +187,6 @@ public sealed partial class HomeViewModel(AppServices services) : PageViewModel(
     private void AddGame() => Services.Navigator.Navigate("games/add");
 
     [RelayCommand]
-    private void ImportModlist() => Services.Navigator.Navigate("modlists/import");
-
-    [RelayCommand]
     private void InstallFromFile() => Services.Navigator.Navigate("downloads/install");
 
     [RelayCommand]
@@ -590,7 +587,7 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
 
         // Settings whose choices depend on others (e.g. the mod loader version on the loader and game version) reload
         // whenever those change, and once now.
-        SettingFieldViewModel.WireDynamic(fields, (key, current) => services.Core.SettingOptions(type, key, current), keepCurrent: false);
+        SettingFieldViewModel.WireDynamic(fields, (key, now) => services.Core.SettingOptions(type, key, now), keepCurrent: current is not null); // given values (e.g. a shared modlist's loader version) stay chosen
 
         if (!await services.Dialogs.EditSettingsAsync(type.DisplayName, message, fields))
         {

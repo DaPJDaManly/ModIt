@@ -97,6 +97,13 @@ public sealed class GameSettingsTests : IDisposable
         await ws.SaveSettingsCommand.ExecuteAsync(null);
         Assert.Equal("0.27.1", _core.SettingsOf(id)["loaderVersion"]);
 
+        // A shared modlist carries the settings that make the setup (not the memory, which is each PC's own), so a friend's
+        // import can make a matching one.
+        var shared = _core.Modlists.Build(id, "Main");
+        Assert.Equal(new Dictionary<string, string> { ["loader"] = "quilt", ["gameVersion"] = "1.20.1", ["loaderVersion"] = "0.27.1" }, ModlistService.SettingsIn(shared));
+        var roundTrip = ModIt.Modlists.ModlistFile.Parse(ModIt.Modlists.ModlistFile.ToBytes(shared));
+        Assert.Equal(ModlistService.SettingsIn(shared), ModlistService.SettingsIn(roundTrip));
+
         // Locked settings keep their value even if something tries to change them.
         _core.UpdateGameSettings(id, new Dictionary<string, string> { ["loader"] = "neoforge", ["gameVersion"] = "1.21.1", ["memory"] = "6" });
         Assert.Equal(("quilt", "1.20.1", "6"), (_core.SettingsOf(id)["loader"], _core.SettingsOf(id)["gameVersion"], _core.SettingsOf(id)["memory"]));

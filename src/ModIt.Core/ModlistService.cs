@@ -118,7 +118,44 @@ public sealed class ModlistService(ModItApp app)
             Mode = mode,
             Mods = mods,
             Order = new ModlistOrder { AssetPriority = mods.OrderBy(m => m.Priority).Select(m => m.Key).ToList() },
+            Extensions = SettingsExtension(gameId),
         };
+    }
+
+    /// <summary>
+    /// The game's settings that make the setup what it is (e.g. its mod loader and game version), so a friend's import can
+    /// create a matching one: { "modit": { "settings": { … } } }. Personal ones (memory) are left out. Null when there are none.
+    /// </summary>
+    private JsonObject? SettingsExtension(string gameId)
+    {
+        var game = app.ResolveGame(gameId);
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        var type = app.Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType);
+        var settings = new JsonObject();
+        foreach (var (key, value) in definition.Settings.Where(s => type?.Settings.FirstOrDefault(d => d.Key == s.Key) is { Kind: not "memory" }))
+        {
+            settings[key] = value;
+        }
+
+        return settings.Count == 0 ? null : new JsonObject { ["modit"] = new JsonObject { ["settings"] = settings } };
+    }
+
+    /// <summary>The game settings a modlist was made with (see SettingsExtension); empty for lists from elsewhere.</summary>
+    public static IReadOnlyDictionary<string, string> SettingsIn(Modlist list)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (list.Extensions?["modit"]?["settings"] is JsonObject settings)
+        {
+            foreach (var (key, value) in settings)
+            {
+                if (value is JsonValue v && v.TryGetValue<string>(out var s) && key.Length <= 32 && s.Length <= 60)
+                {
+                    result[key] = s;
+                }
+            }
+        }
+
+        return result;
     }
 
     /// <summary>Builds the modlist, records it as the profile's next revision, and writes it to <paramref name="path"/>.</summary>

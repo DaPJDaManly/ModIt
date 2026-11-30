@@ -29,7 +29,7 @@ public sealed partial class GitHubModsSource : SourcePlugin
         Task.FromResult(new SourceDescribeResult("Group mods (GitHub)", [new SourceGameDto("*", null)], "https://docs.github.com/site-policy/github-terms/github-terms-of-service")
         {
             CanPublish = true,
-            ContentTypes = ["mod", "resourcepack", "shader"], // a file uploaded as one of these kinds shows on that browse tab
+            ContentTypes = ["mod", "resourcepack", "shader", "modlist"], // a file uploaded as one of these kinds shows on that browse tab; modlists on a game's Shared modlists
         });
 
     public override async Task<SourceSearchResult> SearchAsync(SourceSearchParams request, CancellationToken cancellationToken)
@@ -429,10 +429,10 @@ public sealed record ModMeta(string Game, string Id, string Name, string Version
     public string? Type { get; init; }
 
     /// <summary>
-    /// Which browse tab it shows on: resource and shader packs have their own; everything else (mods, config files,
+    /// Which browse tab it shows on: resource and shader packs have their own, shared modlists (.mwlist) theirs; everything else (mods, config files,
     /// releases from before kinds were recorded) is under mods.
     /// </summary>
-    public string Content => Type is "resourcepack" or "shader" ? Type : "mod";
+    public string Content => Type is "resourcepack" or "shader" or "modlist" ? Type : "mod";
 }
 
 /// <summary>A mod this one needs; Source is the plugin that hosts it (null: the group's own mods).</summary>

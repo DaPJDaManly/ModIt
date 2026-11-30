@@ -4,6 +4,15 @@
              xmlns:v="using:ModIt.Desktop.Views"
              x:Class="ModIt.Desktop.Views.GameGroupView"
              x:DataType="vm:GameGroupViewModel">
+  <UserControl.Styles>
+    <!-- In share mode each modlist shows its Share Modlist button when the pointer is over it. -->
+    <Style Selector="Panel.sharetile > Button.shareoverlay">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Panel.sharetile:pointerover > Button.shareoverlay">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+  </UserControl.Styles>
   <ScrollViewer>
     <StackPanel Margin="{StaticResource PagePadding}" Spacing="24" MaxWidth="{StaticResource PageMaxWidth}">
       <Button Classes="subtle" Command="{Binding BackCommand}" HorizontalAlignment="Left" Padding="10,6" Margin="-10,-8,0,-8"
@@ -27,6 +36,22 @@
                   ToolTip.Tip="Remove this game and all its modlists from ModIt (the game folder is put back as it was)" />
           <Button Content="{Binding ImportText}" Command="{Binding ImportPackCommand}" IsVisible="{Binding CanImport}" Margin="0,0,10,0"
                   ToolTip.Tip="Creates a new modlist with the pack's mods" />
+          <Button Content="Import modlist…" Command="{Binding ImportModlistFileCommand}" Margin="0,0,10,0"
+                  ToolTip.Tip="Make a new modlist from a .mwlist file a friend sent you" />
+          <Button Command="{Binding ToggleSharedCommand}" Classes.primary="{Binding IsShowingShared}" Margin="0,0,10,0"
+                  ToolTip.Tip="Modlists your group shared in the GitHub repositories you added">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="{StaticResource IconModlists}" />
+              <TextBlock Text="Shared modlists" />
+            </StackPanel>
+          </Button>
+          <Button Command="{Binding ToggleSharingCommand}" Classes.primary="{Binding IsSharing}" Margin="0,0,10,0" IsVisible="{Binding HasInstances}"
+                  ToolTip.Tip="Then choose a modlist to upload it to your group's GitHub repository">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="{StaticResource IconUpload}" />
+              <TextBlock Text="Share Modlist" />
+            </StackPanel>
+          </Button>
           <Button Classes="primary" Command="{Binding CreateCommand}" ToolTip.Tip="{Binding CreateTip}">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <PathIcon Data="{StaticResource IconPlus}" />
@@ -36,7 +61,35 @@
         </WrapPanel>
       </Grid>
 
+      <!-- Modlists shared by the group (in the repositories added on Upload Files) -->
+      <Border Classes="card" IsVisible="{Binding IsShowingShared}">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="heading" Text="Shared modlists" />
+          <TextBlock Classes="muted" Text="{Binding SharedStatus}" TextWrapping="Wrap" IsVisible="{Binding SharedStatus, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <ItemsControl ItemsSource="{Binding SharedModlists}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SharedModlistRow">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,4">
+                  <StackPanel Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="caption" Text="{Binding Details}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="muted small" Text="{Binding Summary}" TextWrapping="Wrap" MaxLines="2"
+                               IsVisible="{Binding Summary, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Import" VerticalAlignment="Center" Margin="12,0,0,0"
+                          Command="{Binding $parent[UserControl].((vm:GameGroupViewModel)DataContext).ImportSharedCommand}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Name, StringFormat='Import {0}'}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
       <TextBlock Classes="heading" Text="{Binding Heading}" IsVisible="{Binding HasInstances}" />
+      <Border Classes="callout" IsVisible="{Binding IsSharing}">
+        <TextBlock Text="{Binding ShareHint}" TextWrapping="Wrap" />
+      </Border>
 
       <!-- Empty state -->
       <Border Classes="card" Padding="32,36" IsVisible="{Binding IsEmpty}">
@@ -56,7 +109,8 @@
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:GameSummary">
-            <Button Classes="tile" Margin="0,0,16,16" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+            <Panel Classes="sharetile" Margin="0,0,16,16">
+            <Button Classes="tile" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                     Command="{Binding $parent[UserControl].((vm:GameGroupViewModel)DataContext).OpenInstanceCommand}" CommandParameter="{Binding}"
                     AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}" ToolTip.Tip="Right-click for more">
               <Button.ContextFlyout>
@@ -67,6 +121,17 @@
               </Button.ContextFlyout>
               <v:GameTile />
             </Button>
+            <!-- Share mode: hovering a modlist offers to share it. -->
+            <Button Classes="primary shareoverlay" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    IsVisible="{Binding $parent[UserControl].((vm:GameGroupViewModel)DataContext).IsSharing}"
+                    Command="{Binding $parent[UserControl].((vm:GameGroupViewModel)DataContext).ShareModlistCommand}" CommandParameter="{Binding}"
+                    AutomationProperties.Name="{Binding Name, StringFormat='Share {0}'}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Data="{StaticResource IconUpload}" />
+                <TextBlock Text="Share Modlist" />
+              </StackPanel>
+            </Button>
+            </Panel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>

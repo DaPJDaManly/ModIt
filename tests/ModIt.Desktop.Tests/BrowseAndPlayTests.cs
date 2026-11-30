@@ -247,36 +247,37 @@ public sealed class BrowseAndPlayTests : IDisposable
         Assert.Equal(["Test-Lib"], ws.BrowseResults.Select(r => r.PackageId));
     }
 
+    /// <summary>A game's page imports a .mwlist as a new modlist (reusing mods already in the library), and opens it.</summary>
     [Fact]
-    public async Task ModlistsPage_Export_Open_Import_Compare()
+    public async Task GamePage_ImportsAModlistFile_AsANewModlist()
     {
         _core.CreateProfile("tg", "Main");
         _core.InstallFromSource("tg", "test.source", "Test-Main", addToProfile: "Main");
-        var page = new ModlistsViewModel(_services);
-        await page.LoadAsync();
-        Assert.Equal("Main", page.SelectedProfile);
-
         var file = Path.Combine(_root, "shared.mwlist");
-        _dialogs.Prompts.Enqueue("Shared setup");
-        _dialogs.SaveTargets.Enqueue(file);
-        await page.ExportCommand.ExecuteAsync(null);
-        Assert.True(File.Exists(file));
-        Assert.Single(page.History);
+        _core.Modlists.Export("tg", "Main", file, "Shared setup");
+
+        var page = new GameGroupViewModel(_services, GameGroupViewModel.SingleGamePrefix + "tg");
+        await page.LoadAsync();
+        Assert.Equal(["Main"], page.Instances.Select(i => i.Name));
 
         _dialogs.Files.Enqueue(file);
-        await page.OpenModlistCommand.ExecuteAsync(null);
-        Assert.True(page.HasPreview);
-        Assert.Equal("Shared setup", page.ImportProfileName);
-        Assert.All(page.PreviewRows, r => Assert.Equal(ImportAvailability.InLibrary, r.Item.Availability));
-
-        await page.ImportCommand.ExecuteAsync(null);
-        Assert.False(page.HasPreview);
-        Assert.All(page.Results, r => Assert.Equal("Installed", r.Outcome));
+        _dialogs.Confirms.Enqueue(true);
+        await page.ImportModlistFileCommand.ExecuteAsync(null);
+        Assert.Equal("Import \"Shared setup\"?", _dialogs.ConfirmTitles[^1]);
         Assert.Equal(["Test-Lib", "Test-Main"], _core.Library.ListProfileMods(_core.ResolveProfile("tg", "Shared setup").Id).Select(m => m.ModName));
 
+        // The same list again gets a name of its own.
         _dialogs.Files.Enqueue(file);
-        await page.CompareCommand.ExecuteAsync(null);
-        Assert.Contains("matches the modlist exactly", page.CompareSummary, StringComparison.Ordinal);
+        _dialogs.Confirms.Enqueue(true);
+        await page.ImportModlistFileCommand.ExecuteAsync(null);
+        Assert.NotNull(_core.Library.FindProfile(_core.ResolveInstallation("tg").Id, "Shared setup 2"));
+
+        // Sharing needs a repository to share to: without one it says so, and share mode ends.
+        await page.LoadAsync();
+        page.ToggleSharingCommand.Execute(null);
+        Assert.True(page.IsSharing);
+        await page.OpenInstanceCommand.ExecuteAsync(page.Instances[0]); // in share mode, choosing a modlist shares it
+        Assert.False(page.IsSharing);
     }
 
     private static async Task WaitUntil(Func<bool> condition)

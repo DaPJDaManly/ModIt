@@ -21,8 +21,8 @@ public sealed partial class CommunityViewModel(AppServices services) : PageViewM
 
     public IReadOnlyList<CommunityArea> Areas { get; } =
     [
-        new("Shared modlists", "Share a complete setup as a small .mwlist file. Friends import it and get the exact same mods, verified file by file.",
-            "IconModlists", true, "Open Modlists", "modlists"),
+        new("Shared modlists", "Share a whole modlist to your group's GitHub repository with Share Modlist on a game's page. Friends open Shared modlists there and get the exact same mods, verified file by file.",
+            "IconModlists", true, "Open My Games", "games"),
         new("Your group's mods", "Upload mods, resource packs and other files you made to a GitHub repository; friends with ModIt browse and install them in one click.",
             "IconUpload", true, "Open Upload Files", "upload"),
         new("Community game integrations", "Plugins made by others add new games and mod sites. Install a signed .mitplugin package and review what it may do first.",

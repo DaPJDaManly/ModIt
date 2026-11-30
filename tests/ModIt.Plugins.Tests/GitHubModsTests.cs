@@ -142,6 +142,11 @@ public sealed class GitHubModsTests : IAsyncDisposable
         Assert.Equal("resourcepack", core.Sources.Resolve(Source, key, "glow-pack", null, CancellationToken.None).FileType);
         Assert.Null(core.Sources.Resolve(Source, key, "cool-mod", null, CancellationToken.None).FileType);
 
+        // A shared modlist (Share Modlist on a game's page) is listed only as a modlist, for the game's Shared modlists.
+        core.Sources.Publish(Source, key, new ModToPublish(ModZip("Our pack.mwlist", "{}"), "Our pack", "2026.11.30-1200", null) { FileType = "modlist" }, null, CancellationToken.None);
+        Assert.DoesNotContain(core.Sources.Search(Source, key, "", 10, CancellationToken.None), p => p.PackageId == "our-pack");
+        Assert.Equal("our-pack", Assert.Single(core.Sources.Search(Source, key, "", 10, CancellationToken.None, new Dictionary<string, string> { ["contentType"] = "modlist" })).PackageId);
+
         // Other games don't see it.
         Assert.Empty(core.Sources.Search(Source, "modit.game.repo:repo", "", 10, CancellationToken.None));
 

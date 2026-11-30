@@ -89,7 +89,16 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
     }
 
     [RelayCommand]
-    private void OpenInstance(GameSummary game) => Services.Navigator.OpenGame(game.GameId, game.ProfileName);
+    private async Task OpenInstance(GameSummary game)
+    {
+        if (IsSharing)
+        {
+            await ShareModlistCommand.ExecuteAsync(game); // in share mode, choosing a modlist shares it
+            return;
+        }
+
+        Services.Navigator.OpenGame(game.GameId, game.ProfileName);
+    }
 
     [RelayCommand]
     private void Back() => Services.Navigator.GoToGames();
@@ -135,7 +144,7 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
         {
             if (Type is { } single)
             {
-                await GameAdding.ImportModlistAsync(Services, single, id);
+                await GameAdding.ImportForeignAsync(Services, single, id);
             }
 
             return;
@@ -202,7 +211,7 @@ internal static class GameAdding
     }
 
     /// <summary>A modpack (as offered by a mod source plugin) becomes a new modlist of a game with one folder.</summary>
-    public static async Task<bool> ImportModlistAsync(AppServices services, GameTypeDescriptor type, string gameId)
+    public static async Task<bool> ImportForeignAsync(AppServices services, GameTypeDescriptor type, string gameId)
     {
         if (services.Core.Modlists.ForeignImportersFor(type).FirstOrDefault() is not { } source)
         {

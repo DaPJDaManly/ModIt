@@ -99,6 +99,11 @@ public sealed class RepoThunderstoreTests : IAsyncDisposable
         Assert.True(result.Steps[0].Dependency && result.Steps[1].Dependency && !result.Steps[2].Dependency);
         Assert.Equal(3, _web.Count("gcdn.thunderstore.io/live/repository/"));
 
+        // The Mods tab's cards: each installed mod's name, summary and icon, looked up by package.
+        var cards = core.InstalledPackages("repo", "Main");
+        Assert.Equal(["BepInEx-BepInExPack", "Test-CoolMod", "Zehs-REPOLib"], cards.Values.Select(p => p.Package.PackageId).Order(StringComparer.Ordinal));
+        Assert.Equal(cool.IconUrl, cards.Values.Single(p => p.Package.PackageId == "Test-CoolMod").Package.IconUrl);
+
         core.Deploy("repo", "Main");
         Assert.Equal("bepinex", File.ReadAllText(Path.Combine(gameDir, "BepInEx", "core", "BepInEx.dll")));
         Assert.Equal("doorstop-from-pack", File.ReadAllText(Path.Combine(gameDir, "winhttp.dll")));

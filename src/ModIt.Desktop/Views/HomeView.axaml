@@ -20,12 +20,6 @@
               <TextBlock Text="Install from file" />
             </StackPanel>
           </Button>
-          <Button Command="{Binding ImportModlistCommand}" ToolTip.Tip="Get a friend's setup from a .mwlist file">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <PathIcon Data="{StaticResource IconModlists}" />
-              <TextBlock Text="Import modlist" />
-            </StackPanel>
-          </Button>
           <Button Classes="primary" Command="{Binding AddGameCommand}">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <PathIcon Data="{StaticResource IconPlus}" />
@@ -58,7 +52,6 @@
                 <TextBlock Text="Add a game" />
               </StackPanel>
             </Button>
-            <Button Command="{Binding ImportModlistCommand}" MinHeight="42" Content="Import a modlist" />
           </StackPanel>
         </StackPanel>
       </Border>

@@ -96,14 +96,14 @@ public sealed class RenderingTests : IDisposable
         window.Close();
     });
 
-    /// <summary>Empty library: Home, My Games, Modlists and Downloads show their empty states.</summary>
+    /// <summary>Empty library: Home, My Games and Downloads show their empty states.</summary>
     [Fact]
     public Task EmptyStates_Render() => Ui.Run(() =>
     {
         var shell = new MainWindowViewModel(_env.Services, new DialogHost());
         var window = new MainWindow { DataContext = shell, Width = 1360, Height = 860 };
         window.Show();
-        foreach (var key in new[] { "home", "games", "modlists", "downloads" })
+        foreach (var key in new[] { "home", "games", "downloads" })
         {
             shell.SelectedNav = shell.NavItems.Single(n => n.Key == key);
             Ui.Wait(shell.CurrentPage!.LoadAsync());
@@ -162,13 +162,6 @@ public sealed class RenderingTests : IDisposable
         AssertInteractiveControlsLabelled(big, "downloads failed");
         Assert.Single(_env.Services.Jobs.Problems);
         Assert.True(_env.Services.Jobs.Problems[0].CanRetry);
-
-        // Modlists with a library entry and a comparison.
-        shell.SelectedNav = shell.NavItems.Single(n => n.Key == "modlists");
-        var modlists = (ModlistsViewModel)shell.CurrentPage!;
-        Ui.Wait(modlists.LoadAsync());
-        Assert.True(modlists.HasLibrary);
-        Capture(big, "modlists-library");
 
         // Collapsed sidebar at a wide size.
         shell.UserCollapsed = true;
@@ -263,6 +256,16 @@ public sealed class RenderingTests : IDisposable
         Assert.Equal(["Hardcore", "Vanilla plus"], other.Instances.Select(i => i.Name));
         Capture(window, "single-game-modlists");
         AssertInteractiveControlsLabelled(window, "single game modlists");
+
+        // Share mode (the button highlighted, each modlist offering to be shared) and the group's shared modlists.
+        other.ToggleSharingCommand.Execute(null);
+        Capture(window, "share-mode");
+        AssertInteractiveControlsLabelled(window, "share mode");
+        other.ToggleSharingCommand.Execute(null);
+        Ui.Wait(other.ToggleSharedCommand.ExecuteAsync(null));
+        Assert.Contains("Upload Files", other.SharedStatus, StringComparison.Ordinal); // no repository added in this test
+        Capture(window, "shared-modlists");
+        Ui.Wait(other.ToggleSharedCommand.ExecuteAsync(null));
         other.OpenInstanceCommand.Execute(other.Instances[0]);
         single = Assert.IsType<GameWorkspaceViewModel>(shell.CurrentPage);
         Ui.Wait(single.LoadAsync());
@@ -282,24 +285,18 @@ public sealed class RenderingTests : IDisposable
         shell.SidebarClicked(gamesItem); // already there: stays
         Assert.Same(games, shell.CurrentPage);
 
-        shell.SelectedNav = shell.NavItems.Single(n => n.Key == "modlists");
-        var modlists = (ModlistsViewModel)shell.CurrentPage!;
-        Ui.Wait(modlists.LoadAsync());
-        modlists.ShowUnavailable(
+        // The list of mods a pack can't download, as copied for pasting anywhere.
+        IReadOnlyList<ModIt.Core.UnavailableMod> unavailable =
         [
             new ModIt.Core.UnavailableMod("Just Enough Items (JEI)", "Not on Modrinth; download it from CurseForge", "https://www.curseforge.com/minecraft/mc-mods/jei"),
             new ModIt.Core.UnavailableMod("Neo Only", "On Modrinth, but not for fabric 1.21.1", "https://www.curseforge.com/minecraft/mc-mods/neo-only"),
             new ModIt.Core.UnavailableMod("Faithful 32x", "Resource packs, shaders and other extras aren't imported", null),
-        ]);
+        ];
         Assert.Equal(
             "Just Enough Items (JEI) — Not on Modrinth; download it from CurseForge — https://www.curseforge.com/minecraft/mc-mods/jei" + Environment.NewLine +
             "Neo Only — On Modrinth, but not for fabric 1.21.1 — https://www.curseforge.com/minecraft/mc-mods/neo-only" + Environment.NewLine +
             "Faithful 32x — Resource packs, shaders and other extras aren't imported",
-            modlists.UnavailableText);
-        Capture(window, "modlists-unavailable");
-        AssertInteractiveControlsLabelled(window, "unavailable list");
-        Ui.Wait(modlists.CopyUnavailableCommand.ExecuteAsync(null));
-        Assert.Equal(modlists.UnavailableText, env.Dialogs.CopiedText);
+            UnavailableList.Format(unavailable.Select(u => (u.Name, u.Reason, u.Url))));
         window.Close();
     });
 

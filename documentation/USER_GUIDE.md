@@ -124,16 +124,24 @@ If files ModIt deployed have been removed from the game folder since (by hand or
 
 ## 4. Sharing setups (modlists)
 
-**Modlists → Save as modlist** writes a `.mwlist` file: mod names, exact versions, file hashes, and where each mod came
-from (never the mod files themselves). On another PC, **Open modlist** does three things:
-1. It shows what's already in the library, what will be downloaded, and what needs a file from you.
-2. It installs everything into a new profile.
-3. It checks every file against the list's hashes.
+Everything about sharing a modlist is on the game's own page (click the game in **My Games**):
 
-**Delete** (the bin icon on a modlist) removes it and its revisions from ModIt. Profiles you made from it, their mods, and `.mwlist` files you saved aren't touched.
+- **Share Modlist** highlights itself; then point at a modlist and click its **Share Modlist** button (or just click
+  the modlist). A small form asks which of your group's GitHub repositories to put it in (added on **Upload Files**,
+  with a token), its name, a version and optional notes. ModIt uploads a `.mwlist`: mod names, exact versions, file
+  hashes and where each mod came from, never the mod files themselves. For Minecraft it also records the mod loader,
+  Minecraft version and loader version (not the memory). The page goes back to normal afterwards. Share it again with
+  a new version to update it.
+- **Shared modlists** lists the modlists shared for this game in the repositories you added. **Import** makes one a
+  new modlist of yours.
+- **Import modlist…** does the same from a `.mwlist` file someone sent you.
+- **Import a …** (where the game has one, e.g. a CurseForge modpack for Minecraft or an r2modman profile for R.E.P.O.)
+  makes a new modlist from another mod manager's export.
 
-**Compare** shows how a profile differs from a modlist, which is handy for checking that everyone in a multiplayer
-group has the same mods.
+When importing, ModIt says how many mods are already in your library and how many it will download, then checks every
+file against the list's hashes. For Minecraft it creates a new modlist with the settings the list was made with (shown
+so you can confirm), sets it up and deploys it; for other games it adds a new modlist to deploy when you want. Mods the
+sharer added from files on their own PC can't be downloaded; ModIt names them so you can install them from a file.
 
 ## 5. Plugins
 

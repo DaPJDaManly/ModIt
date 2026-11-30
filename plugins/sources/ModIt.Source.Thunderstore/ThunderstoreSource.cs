@@ -55,23 +55,33 @@ public sealed partial class ThunderstoreSource : SourcePlugin
             .ThenBy(p => p.Deprecated)
             .ThenByDescending(p => p.TotalDownloads)
             .Take(Math.Clamp(request.Limit, 1, 200))
-            .Select(p => new SourcePackageDto
-            {
-                PackageId = p.FullName,
-                Name = p.Name,
-                Owner = p.Owner,
-                Summary = p.Latest.Description,
-                LatestVersion = p.Latest.VersionNumber,
-                Downloads = p.TotalDownloads,
-                Categories = p.Categories,
-                Deprecated = p.Deprecated,
-                Nsfw = p.Nsfw,
-                WebsiteUrl = p.PackageUrl,
-                IconUrl = p.Latest.Icon,
-            })
+            .Select(ToDto)
             .ToList();
         return new SourceSearchResult(ranked);
     }
+
+    /// <summary>Installed packages by full name ("Owner-Name"), for the Mods tab's titles, summaries and icons.</summary>
+    public override async Task<SourcePackagesResult> PackagesAsync(SourcePackagesParams request, CancellationToken cancellationToken)
+    {
+        var index = await GetIndexAsync(request.GameKey, cancellationToken);
+        var wanted = request.PackageIds.Where(i => i.Length is > 0 and <= 200).Take(200).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new SourcePackagesResult(index.Packages.Where(p => wanted.Contains(p.FullName)).Select(ToDto).ToList());
+    }
+
+    private static SourcePackageDto ToDto(IndexedPackage p) => new()
+    {
+        PackageId = p.FullName,
+        Name = p.Name,
+        Owner = p.Owner,
+        Summary = p.Latest.Description,
+        LatestVersion = p.Latest.VersionNumber,
+        Downloads = p.TotalDownloads,
+        Categories = p.Categories,
+        Deprecated = p.Deprecated,
+        Nsfw = p.Nsfw,
+        WebsiteUrl = p.PackageUrl,
+        IconUrl = p.Latest.Icon,
+    };
 
     public override async Task<SourceReleaseDto> ResolveAsync(SourceResolveParams request, CancellationToken cancellationToken)
     {

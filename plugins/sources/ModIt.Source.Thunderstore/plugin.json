@@ -2,7 +2,7 @@
   "id": "modit.source.thunderstore",
   "kind": "source",
   "name": "Thunderstore",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": { "id": "modit", "name": "ModIt" },
   "license": "MPL-2.0",
   "description": "Browse and install mods from Thunderstore (thunderstore.io) using its public API. Mods are downloaded from Thunderstore directly; each mod's author and license are shown on its page there.",
