@@ -119,6 +119,9 @@ public sealed partial class DiagnosticItemViewModel(NotificationLevel level, str
 
     public string DetailsButtonText => ShowDetails ? "Hide details" : "Details";
 
+    /// <summary>The problem as the game plugin reported it (to dismiss it).</summary>
+    public GameDiagnostic? Problem { get; init; }
+
     [RelayCommand]
     private void ToggleDetails() => ShowDetails = !ShowDetails;
 }
@@ -524,6 +527,11 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         return Services.Core.Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == gameType);
     }
 
+    /// <summary>The game's editable files (e.g. its server list and options), on the Overview.</summary>
+    public ObservableCollection<DocumentEditorViewModel> Documents { get; } = [];
+
+    public bool HasDocuments => Documents.Count > 0;
+
     /// <summary>The Settings tab's form: every setting at once; ones chosen when the game was added are shown, not editable.</summary>
     public ObservableCollection<SettingFieldViewModel> SettingsFields { get; } = [];
 
@@ -864,9 +872,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             var (packages, installed) = await Task.Run(() =>
             {
                 var found = Services.Core.Sources.Search(source.PluginId, gameKey, query, 100, CancellationToken.None, Services.Core.SourceContext(_gameId, content));
-                var game = Services.Core.ResolveGame(_gameId);
-                var names = Services.Core.Library.ListMods(game.Id).Select(m => m.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                return (found, names);
+                return (found, InProfile());
             });
             BrowseResults.Clear();
             foreach (var p in packages.Where(p => !p.Nsfw))
@@ -890,6 +896,21 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     [RelayCommand]
     private Task InstallPackage(BrowseItemViewModel item) => InstallPackageVersionAsync(item, null);
+
+    /// <summary>The mods in the selected profile ("Installed" on Get mods means in this profile, not just in the library).</summary>
+    private HashSet<string> InProfile()
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (SelectedProfile is { } profile)
+        {
+            foreach (var row in Services.Core.Library.ListProfileMods(profile.Id))
+            {
+                names.Add(row.ModName);
+            }
+        }
+
+        return names;
+    }
 
     /// <summary>Lets the user pick which version of a mod from the site to install (recommended: the newest that suits this game).</summary>
     [RelayCommand]
@@ -1074,6 +1095,27 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 $"{downloaded} download(s){(deps > 0 ? $", including {deps} required mod(s)" : "")}. Added to \"{profile}\" — deploy to apply.");
             item.Installed = true;
             await RefreshProfileAsync();
+        }
+    }
+
+    /// <summary>Hides a problem on the Overview for good (it comes back only if it changes).</summary>
+    [RelayCommand]
+    private async Task DismissProblem(DiagnosticItemViewModel item)
+    {
+        if (item.Problem is not { } problem)
+        {
+            return;
+        }
+
+        var outcome = await Services.Jobs.Run("Dismiss problem", (core, _, _) =>
+        {
+            core.DismissProblem(_gameId, problem);
+            return true;
+        });
+        if (outcome.Succeeded)
+        {
+            Diagnostics.Remove(item);
+            OnPropertyChanged(nameof(HasDiagnostics));
         }
     }
 
@@ -1360,6 +1402,19 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         RefreshBrowseSources();
         OnPropertyChanged(nameof(CanCheckDependencies));
 
+        // Editable files (e.g. the server list and options), shown on the Overview; loaded once per visit.
+        if (Documents.Count == 0)
+        {
+            foreach (var doc in Services.Core.Documents(_gameId))
+            {
+                var editor = new DocumentEditorViewModel(Services, _gameId, doc);
+                Documents.Add(editor);
+                _ = editor.LoadAsync();
+            }
+
+            OnPropertyChanged(nameof(HasDocuments));
+        }
+
         // The layout comes from the game plugin; artwork from the store client's own cache.
         var type = GameType();
         BuildSections(type, _allSources);
@@ -1401,6 +1456,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             var doable = profile is null
                 ? []
                 : (preview?.Generated?.Diagnostics ?? []).SelectMany(d => d.Actions).Distinct().Where(a => core.CanApply(_gameId, profile.Name, a)).ToHashSet();
+            var dismissed = (preview?.Generated?.Diagnostics ?? []).Where(d => core.IsDismissed(_gameId, d)).ToHashSet();
             var deployedFiles = core.Library.GetDeployedFiles(inst.Id).Count;
             var originals = core.Library.GetBaselines(inst.Id).Count;
             var names = rows.ToDictionary(r => r.StagingUid, r => r.ModName);
@@ -1408,7 +1464,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 ? []
                 : Sections.Where(s => s.PathPrefix is not null).Select(s => s.PathPrefix!).Distinct()
                     .ToDictionary(p => p, p => core.Library.StagingsWithPathPrefix(profile.Id, p));
-            return (rows, available, preview, deployedFiles, originals, names, byPrefix, doable);
+            return (rows, available, preview, deployedFiles, originals, names, byPrefix, doable, dismissed);
         });
 
         if (!ReferenceEquals(profile, SelectedProfile))
@@ -1432,6 +1488,13 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         if (profile is not null)
         {
             _ = LoadModInfoAsync(profile.Name, Mods.ToList());
+        }
+
+        // Get mods' "Installed" follows the profile: a removed mod can be installed again.
+        var inProfile = Mods.Select(m => m.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var result in BrowseResults)
+        {
+            result.Installed = inProfile.Contains(result.PackageId);
         }
 
         AvailableMods.Clear();
@@ -1476,11 +1539,11 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             LoadOrder.Add($"{index:X2}  {plugin}");
         }
 
-        foreach (var d in data.preview?.Generated?.Diagnostics ?? [])
+        foreach (var d in (data.preview?.Generated?.Diagnostics ?? []).Where(d => !data.dismissed.Contains(d)))
         {
             var level = d.Severity switch { "error" => NotificationLevel.Error, "warning" => NotificationLevel.Warning, _ => NotificationLevel.Info };
             var actions = d.Actions.Where(data.doable.Contains).Select((a, i) => new DiagnosticActionViewModel(a, i == 0)).ToList();
-            Diagnostics.Add(new DiagnosticItemViewModel(level, d.Message, d.Details, actions));
+            Diagnostics.Add(new DiagnosticItemViewModel(level, d.Message, d.Details, actions) { Problem = d });
         }
 
         OnPropertyChanged(nameof(HasDiagnostics));

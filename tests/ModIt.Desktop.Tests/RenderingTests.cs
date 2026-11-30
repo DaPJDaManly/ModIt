@@ -315,6 +315,16 @@ public sealed class RenderingTests : IDisposable
         Capture(window, "workspace-overview-fixes");
         AssertInteractiveControlsLabelled(window, "overview with fixes");
 
+        // The game's editable files on the Overview: the server list, open.
+        WaitUntil(() => ws.Documents.Count == 2 && ws.Documents[0].Rows.Count == 2);
+        ws.Documents[0].IsOpen = true;
+        ws.Diagnostics.ToList().ForEach(d => d.ShowDetails = false);
+        window.Width = 1360;
+        window.Height = 1200;
+        Capture(window, "workspace-overview-servers");
+        AssertInteractiveControlsLabelled(window, "overview with servers");
+        ws.Documents[0].IsOpen = false;
+
         // Details: the longer explanation with file names and the mod's own words, opened on request.
         Assert.All(ws.Diagnostics, d => Assert.True(d.HasDetails));
         Assert.False(ws.Diagnostics[1].ShowDetails);
@@ -347,6 +357,15 @@ public sealed class RenderingTests : IDisposable
         Ui.Wait(ws.ApplyFixCommand.ExecuteAsync(ws.Diagnostics[0].Actions[1]));
         Assert.DoesNotContain(env.Core.Library.ListProfileMods(env.Core.ResolveProfile("fab", "Main").Id), m => m.ModName == "helper-old");
         WaitUntil(() => ws.Diagnostics.Count == 2);
+
+        // Dismiss: the problem goes, and stays gone when the page is opened again (it would come back only if it changed).
+        var dismissed = ws.Diagnostics[0].Message;
+        Ui.Wait(ws.DismissProblemCommand.ExecuteAsync(ws.Diagnostics[0]));
+        Assert.DoesNotContain(ws.Diagnostics, d => d.Message == dismissed);
+        var again = new GameWorkspaceViewModel(env.Services, "fab");
+        Ui.Wait(again.LoadAsync());
+        WaitUntil(() => again.Diagnostics.Count == 1);
+        Assert.DoesNotContain(again.Diagnostics, d => d.Message == dismissed);
         window.Close();
     });
 
@@ -551,6 +570,11 @@ public sealed class RenderingTests : IDisposable
                 InstanceArtwork = Path.Combine(AppContext.BaseDirectory, "art", "instance.png"),
                 ArtworkFromGameFiles = true,
                 GeneratesFiles = true, // problems on the Overview when Problems is set
+                Documents =
+                [
+                    new ModIt.Core.GameDocument("servers", "Servers", "Name", "Address", ["servers.dat"], "The servers in the game's Multiplayer list."),
+                    new ModIt.Core.GameDocument("options", "Game options (options.txt)", "Option", "Value", ["options.txt"], "The game's own settings file."),
+                ],
                 Views =
                 [
                     new ModIt.Core.GameView("overview", "Overview", "overview", null, null),
@@ -580,6 +604,11 @@ public sealed class RenderingTests : IDisposable
 
         public ModIt.Core.GeneratedFiles? GenerateFiles(string pluginId, string gameType, ModIt.Core.GenerationContext context, CancellationToken cancellationToken) =>
             Problems is null ? null : new([], Problems, []);
+
+        public IReadOnlyList<ModIt.Core.DocumentRow> ReadDocument(string pluginId, string gameType, string documentId, string gameFolder, CancellationToken cancellationToken) =>
+            documentId == "servers"
+                ? [new("Friends", "tj-habits.tun.ply.gg"), new("Our realm", "203.0.113.5:25565")]
+                : [new("fov", "0.0"), new("lang", "en_us"), new("renderDistance", "12")];
 
         public ModIt.Core.InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName,
             string? packageHint, IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) =>

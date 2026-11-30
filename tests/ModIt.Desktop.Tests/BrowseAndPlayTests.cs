@@ -169,6 +169,25 @@ public sealed class BrowseAndPlayTests : IDisposable
         Assert.Equal("1.1.0", MainVersion());
     }
 
+    /// <summary>"Installed" on Get mods means in this profile: removing a mod makes it installable again.</summary>
+    [Fact]
+    public async Task Installed_FollowsTheProfile()
+    {
+        var ws = new GameWorkspaceViewModel(_services, "tg");
+        await ws.LoadAsync();
+        ws.SelectedSection = Assert.Single(ws.Sections, s => s.Id == "browse");
+        await WaitUntil(() => ws.BrowseResults.Count == 2);
+        var main = ws.BrowseResults.Single(r => r.PackageId == "Test-Main");
+        await ws.InstallPackageCommand.ExecuteAsync(main);
+        Assert.True(main.Installed);
+
+        await ws.RemoveFromProfileCommand.ExecuteAsync(ws.Mods.Single(m => m.Name == "Test-Main"));
+        Assert.False(main.Installed);
+        await ws.SearchCommand.ExecuteAsync(null);
+        Assert.False(ws.BrowseResults.Single(r => r.PackageId == "Test-Main").Installed); // still in the library, not in the profile
+        Assert.True(ws.BrowseResults.Single(r => r.PackageId == "Test-Lib").Installed);
+    }
+
     /// <summary>Turning off a mod others need turns those off too (from what the mod site said when installing).</summary>
     [Fact]
     public async Task TurningOffALibrary_TurnsOffTheModsThatNeedIt()

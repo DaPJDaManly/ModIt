@@ -9,7 +9,7 @@ namespace ModIt.Desktop.ViewModels;
 /// </summary>
 public sealed partial class SettingFieldViewModel : ObservableObject
 {
-    private readonly IReadOnlyList<string> _values;
+    private IReadOnlyList<string> _values;
 
     public SettingFieldViewModel(GameSetting setting, string? current, bool lockedNow, long? memoryBytes = null)
     {
@@ -33,6 +33,8 @@ public sealed partial class SettingFieldViewModel : ObservableObject
         }
 
         _values = values;
+        DependsOn = setting.OptionsFrom;
+        IsDynamic = setting.OptionsFrom.Count > 0;
         Choices = values.Select(v => setting.Kind == "memory" ? $"{v} GB" : v).ToList();
         SelectedIndex = Math.Max(0, values.IndexOf(value));
         Text = value;
@@ -47,16 +49,38 @@ public sealed partial class SettingFieldViewModel : ObservableObject
 
     public string? Note { get; }
 
-    public bool HasNote => Note is not null;
+    public bool HasNote => Note is not null || Status is not null;
+
+    public string? NoteText => Status ?? Note;
 
     /// <summary>Shown, not editable (e.g. a modlist's mod loader after it was made).</summary>
     public bool IsLocked { get; }
 
-    public bool IsChoice => !IsLocked && _values.Count > 0;
+    public bool IsChoice => !IsLocked && (_values.Count > 0 || IsDynamic);
 
-    public bool IsText => !IsLocked && _values.Count == 0;
+    public bool IsText => !IsLocked && _values.Count == 0 && !IsDynamic;
 
-    public IReadOnlyList<string> Choices { get; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsChoice), nameof(IsText))]
+    public partial IReadOnlyList<string> Choices { get; set; }
+
+    /// <summary>The options come from the game plugin and depend on these settings (e.g. loader versions for the chosen loader).</summary>
+    public IReadOnlyList<string> DependsOn { get; }
+
+    public bool IsDynamic { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNote), nameof(NoteText))]
+    public partial string? Status { get; set; }
+
+    /// <summary>Replaces a dependent setting's options (newest first); the first is selected.</summary>
+    public void SetOptions(IReadOnlyList<(string Value, string Label)> options)
+    {
+        _values = options.Select(o => o.Value).ToList();
+        Choices = options.Select(o => o.Label).ToList();
+        SelectedIndex = 0;
+        Status = options.Count == 0 ? "No versions found for this choice; ModIt will install the newest it can." : null;
+    }
 
     /// <summary>The current value as shown (e.g. "8 GB").</summary>
     public string ValueText { get; }

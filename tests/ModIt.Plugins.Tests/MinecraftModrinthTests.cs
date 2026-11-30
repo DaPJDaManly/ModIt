@@ -55,7 +55,7 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         var type = games.GameTypes.Single(t => t.PluginId == "modit.game.minecraft");
         Assert.EndsWith(Path.Combine("art", "game.png"), type.ArtworkHeader); // pictures shipped in the plugin's own folder
         Assert.True(File.Exists(type.InstanceArtwork));
-        Assert.Equal(["loader", "gameVersion", "memory"], type.Settings.Select(s => s.Key));
+        Assert.Equal(["loader", "gameVersion", "loaderVersion", "memory"], type.Settings.Select(s => s.Key));
         Assert.Single(sources.SourcesFor(type.Key), s => s.PluginId == "modit.source.modrinth");
         core.AddGame(type, "Fabric 1.21.1", instance, "mc", new Dictionary<string, string> { ["loader"] = loader, ["gameVersion"] = gameVersion });
         core.CreateProfile("mc", "Main");
@@ -241,6 +241,67 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         core.Deploy("mc", "Main");
         Assert.True(File.Exists(Path.Combine(instance, "mods", "sodium-fabric-0.6.0.jar")));
         Assert.False(File.Exists(Path.Combine(instance, "mods", "helper-1.0.jar")));
+    }
+
+    /// <summary>
+    /// The instance's server list and options.txt are editable through the plugin; a saved server with a stray space
+    /// (Minecraft: "Unknown host") is flagged, and saving removes the space.
+    /// </summary>
+    [Fact]
+    public void ServersAndOptions_AreEditable_AndASpacedAddressIsFlagged()
+    {
+        var (core, _, instance) = Start();
+        File.WriteAllBytes(Path.Combine(instance, "servers.dat"), ServersDat(("Friends", "tj-habits.tun.ply.gg ")));
+        File.WriteAllText(Path.Combine(instance, "options.txt"), "version:3955\nfov:0.0\n");
+        Directory.CreateDirectory(Path.Combine(instance, "mods"));
+
+        Assert.Equal(["servers", "options"], core.Documents("mc").Select(d => d.Id));
+        var servers = core.ReadDocument("mc", "servers");
+        Assert.Equal(("Friends", "tj-habits.tun.ply.gg "), (servers[0].A, servers[0].B));
+        var warning = Assert.Single(core.PreviewDeploy("mc", "Main").Generated!.Diagnostics, d => d.Code == "server-address");
+        Assert.Contains("Friends", warning.Message, StringComparison.Ordinal);
+
+        core.WriteDocument("mc", "servers", [.. servers, new DocumentRow("New", "play.example.com")]);
+        Assert.Equal([("Friends", "tj-habits.tun.ply.gg"), ("New", "play.example.com")], core.ReadDocument("mc", "servers").Select(r => (r.A, r.B)));
+        Assert.DoesNotContain(core.PreviewDeploy("mc", "Main").Generated!.Diagnostics, d => d.Code == "server-address");
+
+        var options = core.ReadDocument("mc", "options").ToList();
+        options[1] = new DocumentRow("fov", "0.5");
+        core.WriteDocument("mc", "options", options);
+        Assert.Equal("version:3955\nfov:0.5\n", File.ReadAllText(Path.Combine(instance, "options.txt")));
+    }
+
+    /// <summary>A servers.dat as Minecraft writes it (uncompressed NBT): a "servers" list of {ip, name}.</summary>
+    private static byte[] ServersDat(params (string Name, string Ip)[] servers)
+    {
+        using var ms = new MemoryStream();
+        void Str(string s)
+        {
+            var b = System.Text.Encoding.UTF8.GetBytes(s);
+            ms.WriteByte((byte)(b.Length >> 8));
+            ms.WriteByte((byte)b.Length);
+            ms.Write(b);
+        }
+
+        ms.WriteByte(10);
+        Str("");
+        ms.WriteByte(9);
+        Str("servers");
+        ms.WriteByte(10);
+        ms.Write([0, 0, 0, (byte)servers.Length]);
+        foreach (var (name, ip) in servers)
+        {
+            ms.WriteByte(8);
+            Str("ip");
+            Str(ip);
+            ms.WriteByte(8);
+            Str("name");
+            Str(name);
+            ms.WriteByte(0);
+        }
+
+        ms.WriteByte(0);
+        return ms.ToArray();
     }
 
     [Fact]

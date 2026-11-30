@@ -228,7 +228,7 @@ public sealed class ModItApp
             DefaultInstallPlan = definition.DefaultInstallPlan,
             GameType = definition.GameType,
             LaunchUri = definition.LaunchUri,
-            Settings = definition.Settings,
+            Settings = MergeSettings(type, definition.Settings, outcome.Settings), // e.g. the loader version it installed
             Managed = true,
             Launch = outcome.Launch,
         };
@@ -959,6 +959,140 @@ public sealed class ModItApp
 
         return dependents;
     }
+
+    /// <summary>Settings plus what the setup decided, for settings the game type declares (others are ignored).</summary>
+    private static Dictionary<string, string> MergeSettings(GameTypeDescriptor type, IReadOnlyDictionary<string, string> settings, IReadOnlyDictionary<string, string> decided)
+    {
+        var merged = new Dictionary<string, string>(settings, StringComparer.Ordinal);
+        foreach (var (key, value) in decided)
+        {
+            if (type.Settings.Any(s => s.Key == key) && value.Length is > 0 and <= 100)
+            {
+                merged[key] = value;
+            }
+        }
+
+        return merged;
+    }
+
+    /// <summary>
+    /// The choices for a setting that depends on others (e.g. the mod loader versions for the chosen loader and game
+    /// version), newest first, with labels to show. Empty when the game plugin can't list them.
+    /// </summary>
+    public IReadOnlyList<(string Value, string Label)> SettingOptions(GameTypeDescriptor type, string key, IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken = default) =>
+        Integrations.SettingOptions(type.PluginId, type.GameType, key, settings, cancellationToken);
+
+    // ---------------------------------------------------------------- editable documents (options, servers…)
+
+    /// <summary>The game's editable documents (from its game plugin).</summary>
+    public IReadOnlyList<GameDocument> Documents(string gameId)
+    {
+        var game = ResolveGame(gameId);
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        return Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType)?.Documents ?? [];
+    }
+
+    private (GameRow Game, GameDocument Document, string Folder, string GameType) ResolveDocument(string gameId, string documentId)
+    {
+        var game = ResolveGame(gameId);
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        var document = Documents(gameId).FirstOrDefault(d => d.Id == documentId) ?? throw new ModItException($"This game has no document '{documentId}'.");
+        if (!Integrations.IsAvailable(game.PluginId))
+        {
+            throw new ModItException("The game's plugin isn't available, so this can't be edited right now.");
+        }
+
+        return (game, document, ResolveInstallation(gameId).RootPath, definition.GameType!);
+    }
+
+    /// <summary>Reads an editable document (e.g. the game's options) from the game folder.</summary>
+    public IReadOnlyList<DocumentRow> ReadDocument(string gameId, string documentId, CancellationToken cancellationToken = default)
+    {
+        var (game, document, folder, gameType) = ResolveDocument(gameId, documentId);
+        return Integrations.ReadDocument(game.PluginId, gameType, document.Id, folder, cancellationToken);
+    }
+
+    /// <summary>
+    /// Saves an edited document into the game folder: the game plugin turns the rows into file contents and ModIt
+    /// writes only the document's own files (atomically). Refused while the game is running, which would overwrite them.
+    /// </summary>
+    public void WriteDocument(string gameId, string documentId, IReadOnlyList<DocumentRow> rows, CancellationToken cancellationToken = default)
+    {
+        var (game, document, folder, gameType) = ResolveDocument(gameId, documentId);
+        if (RunState(gameId).Running)
+        {
+            throw new ModItException($"Close {game.DisplayName} first: the game rewrites this file when it closes, which would undo your changes.");
+        }
+
+        var files = Integrations.WriteDocument(game.PluginId, gameType, document.Id, folder, rows, cancellationToken);
+        var root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        foreach (var (relPath, content) in files)
+        {
+            if (!document.Files.Contains(relPath, StringComparer.Ordinal))
+            {
+                throw new ModItException($"The game plugin tried to write '{relPath}', which isn't part of {document.Label}; nothing was saved.");
+            }
+
+            var target = Path.GetFullPath(Path.Combine(folder, relPath.Replace('/', Path.DirectorySeparatorChar)));
+            if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ModItException("The file is outside the game folder; nothing was saved.");
+            }
+        }
+
+        foreach (var (relPath, content) in files)
+        {
+            var target = Path.Combine(folder, relPath.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            var temp = target + ".modit-new";
+            File.WriteAllBytes(temp, content);
+            File.Move(temp, target, overwrite: true);
+        }
+    }
+
+    // ---------------------------------------------------------------- dismissed problems
+
+    private string DismissedFile => Path.Combine(Paths.Home, "dismissed-problems.json");
+
+    private static string ProblemKey(GameDiagnostic d) => d.Code + "\n" + d.Message;
+
+    private Dictionary<string, HashSet<string>> ReadDismissed()
+    {
+        try
+        {
+            return File.Exists(DismissedFile)
+                ? (JsonSerializer.Deserialize<Dictionary<string, List<string>>>(File.ReadAllText(DismissedFile)) ?? [])
+                    .ToDictionary(e => e.Key, e => e.Value.ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal)
+                : new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException)
+        {
+            return new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// Hides a problem for this game from now on. It comes back only if it changes (a different sentence, e.g. other
+    /// versions), since that's a different problem.
+    /// </summary>
+    public void DismissProblem(string gameId, GameDiagnostic problem)
+    {
+        var game = ResolveGame(gameId);
+        var all = ReadDismissed();
+        if (!all.TryGetValue(game.GameId, out var keys))
+        {
+            all[game.GameId] = keys = new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        keys.Add(ProblemKey(problem));
+        var temp = DismissedFile + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(all.ToDictionary(e => e.Key, e => e.Value.Order(StringComparer.Ordinal).ToList())));
+        File.Move(temp, DismissedFile, overwrite: true);
+    }
+
+    /// <summary>Whether the user dismissed this problem for this game.</summary>
+    public bool IsDismissed(string gameId, GameDiagnostic problem) =>
+        ReadDismissed().TryGetValue(ResolveGame(gameId).GameId, out var keys) && keys.Contains(ProblemKey(problem));
 
     /// <summary>The mod came from a mod source that's available, so its version can be changed from there.</summary>
     public bool CanChangeVersion(string gameId, string profileName, string modName) => SourceOf(gameId, profileName, modName) is not null;

@@ -47,6 +47,9 @@ public sealed record GameTypeDescriptor(
     /// <summary>Files inside a mod archive that identify the mod and its version (read from mod-site files to recommend a version).</summary>
     public IReadOnlyList<string> ModInfoFiles { get; init; } = [];
 
+    /// <summary>Small files in the game folder people can edit in ModIt (e.g. options, saved servers).</summary>
+    public IReadOnlyList<GameDocument> Documents { get; init; } = [];
+
     /// <summary>Key identifying this game type across plugins ("pluginId:gameType").</summary>
     public string Key => $"{PluginId}:{GameType}";
 }
@@ -65,6 +68,9 @@ public sealed record GameSetting(string Key, string Label, IReadOnlyList<string>
 
     /// <summary>"memory": the options are gigabytes of RAM.</summary>
     public string? Kind { get; init; }
+
+    /// <summary>The options depend on these settings and come from the game plugin (see IGameIntegrations.SettingOptions).</summary>
+    public IReadOnlyList<string> OptionsFrom { get; init; } = [];
 }
 
 /// <summary>A file the profile deploys: where it goes, where its staged copy is, and which mod provides it.</summary>
@@ -152,6 +158,16 @@ public interface IGameIntegrations
     /// The version (one of <paramref name="candidates"/>, newest first) the game plugin recommends for a version fix, judged
     /// from each candidate's own files when <paramref name="metadata"/> has them (Exact), else from its name; null if none fits.
     /// </summary>
+    /// <summary>Reads an editable document from the game folder.</summary>
+    IReadOnlyList<DocumentRow> ReadDocument(string pluginId, string gameType, string documentId, string gameFolder, CancellationToken cancellationToken) => [];
+
+    /// <summary>Turns a document's edited rows into file contents (relative path to bytes), for the core to write.</summary>
+    IReadOnlyDictionary<string, byte[]> WriteDocument(string pluginId, string gameType, string documentId, string gameFolder, IReadOnlyList<DocumentRow> rows, CancellationToken cancellationToken) =>
+        new Dictionary<string, byte[]>();
+
+    /// <summary>Choices for a setting that depends on others (value, label), newest first; empty when unknown.</summary>
+    IReadOnlyList<(string Value, string Label)> SettingOptions(string pluginId, string gameType, string key, IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) => [];
+
     VersionPick? PickVersion(string pluginId, string gameType, string? range, string? modId, IReadOnlyList<string> candidates,
         IReadOnlyList<IReadOnlyDictionary<string, string>?> metadata, IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) =>
         range is null && candidates.Count > 0 ? new VersionPick(candidates[0], true) : null;
@@ -175,3 +191,12 @@ public sealed record GameArtworkFiles(string? Header, string? Logo, string? Subt
 
 /// <summary>A recommended version; Exact when it was judged from the version inside its own files.</summary>
 public sealed record VersionPick(string Version, bool Exact);
+
+/// <summary>An editable document of two-column rows (e.g. option and value), stored in Files in the game folder.</summary>
+public sealed record GameDocument(string Id, string Label, string ColumnA, string ColumnB, IReadOnlyList<string> Files, string? Description);
+
+/// <summary>One row of a document; Extra is the plugin's, kept as is (e.g. a saved server's icon).</summary>
+public sealed record DocumentRow(string A, string B)
+{
+    public IReadOnlyDictionary<string, string> Extra { get; init; } = new Dictionary<string, string>();
+}

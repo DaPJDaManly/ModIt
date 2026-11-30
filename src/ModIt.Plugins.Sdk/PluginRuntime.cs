@@ -97,6 +97,18 @@ public abstract class GamePlugin : PluginBase
     public virtual Task<GameArtworkResult> ArtworkAsync(GameArtworkParams request, CancellationToken cancellationToken) =>
         Task.FromResult(new GameArtworkResult());
 
+    /// <summary>Optional: reads an editable document (GameTypeInfo.Documents). Default: none.</summary>
+    public virtual Task<GameReadDocumentResult> ReadDocumentAsync(GameReadDocumentParams request, CancellationToken cancellationToken) =>
+        Task.FromResult(new GameReadDocumentResult([]));
+
+    /// <summary>Optional: turns a document's edited rows into file contents.</summary>
+    public virtual Task<GameWriteDocumentResult> WriteDocumentAsync(GameWriteDocumentParams request, CancellationToken cancellationToken) =>
+        Task.FromResult(new GameWriteDocumentResult([]));
+
+    /// <summary>Optional: choices for a setting that depends on others (GameSettingDto.OptionsFrom). Default: none.</summary>
+    public virtual Task<GameSettingOptionsResult> SettingOptionsAsync(GameSettingOptionsParams request, CancellationToken cancellationToken) =>
+        Task.FromResult(new GameSettingOptionsResult([]));
+
     /// <summary>Optional: which mod-site version to recommend for a version fix. Default: the newest when no range is given.</summary>
     public virtual Task<GamePickVersionResult> PickVersionAsync(GamePickVersionParams request, CancellationToken cancellationToken) =>
         Task.FromResult(new GamePickVersionResult(request.Range is null ? request.Candidates.FirstOrDefault() : null));
@@ -190,6 +202,12 @@ public static class PluginRuntime
                 return Serialize(await game.SetupAsync(Deserialize<GameSetupParams>(parameters), ct).ConfigureAwait(false));
             case Methods.GameArtwork when plugin is GamePlugin game:
                 return Serialize(await game.ArtworkAsync(Deserialize<GameArtworkParams>(parameters), ct).ConfigureAwait(false));
+            case Methods.GameReadDocument when plugin is GamePlugin game:
+                return Serialize(await game.ReadDocumentAsync(Deserialize<GameReadDocumentParams>(parameters), ct).ConfigureAwait(false));
+            case Methods.GameWriteDocument when plugin is GamePlugin game:
+                return Serialize(await game.WriteDocumentAsync(Deserialize<GameWriteDocumentParams>(parameters), ct).ConfigureAwait(false));
+            case Methods.GameSettingOptions when plugin is GamePlugin game:
+                return Serialize(await game.SettingOptionsAsync(Deserialize<GameSettingOptionsParams>(parameters), ct).ConfigureAwait(false));
             case Methods.GamePickVersion when plugin is GamePlugin game:
                 return Serialize(await game.PickVersionAsync(Deserialize<GamePickVersionParams>(parameters), ct).ConfigureAwait(false));
             case Methods.SourceDescribe when plugin is SourcePlugin source:

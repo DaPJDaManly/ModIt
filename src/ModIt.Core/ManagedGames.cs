@@ -4,7 +4,11 @@ using System.Text.Json.Nodes;
 namespace ModIt.Core;
 
 /// <summary>Result of setting up a managed installation: how to start it, and anything the user should know.</summary>
-public sealed record GameSetupOutcome(LaunchCommand? Launch, IReadOnlyList<string> Notes);
+public sealed record GameSetupOutcome(LaunchCommand? Launch, IReadOnlyList<string> Notes)
+{
+    /// <summary>Settings the setup decided (e.g. the mod loader version it installed); stored with the game's settings.</summary>
+    public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
+}
 
 /// <summary>
 /// Starts a managed installation: a program inside ModIt's folder for that game, its arguments (absolute already),

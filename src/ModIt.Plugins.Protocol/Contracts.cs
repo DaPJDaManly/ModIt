@@ -25,6 +25,9 @@ public static class Methods
     public const string GameSetup = "game/setup";
     public const string GameArtwork = "game/artwork";
     public const string GamePickVersion = "game/pickVersion";
+    public const string GameSettingOptions = "game/settingOptions";
+    public const string GameReadDocument = "game/readDocument";
+    public const string GameWriteDocument = "game/writeDocument";
 
     // source contract (host â plugin)
     public const string SourceDescribe = "source/describe";
@@ -77,6 +80,9 @@ public sealed record GameTypeInfo
     /// reads them from a mod site's candidate files (without downloading them all) when recommending a version. At most 8.
     /// </summary>
     public IReadOnlyList<string> ModInfoFiles { get; init; } = [];
+
+    /// <summary>Small files in the game folder people can edit in ModIt (e.g. a game's options or its saved servers).</summary>
+    public IReadOnlyList<GameDocumentDto> Documents { get; init; } = [];
 
     public required string DisplayName { get; init; }
 
@@ -187,6 +193,9 @@ public sealed record GameSetupResult
     public LaunchDto? Launch { get; init; }
 
     public IReadOnlyList<string> Notes { get; init; } = [];
+
+    /// <summary>Settings the setup decided (e.g. which mod loader version it installed), stored with the game's settings.</summary>
+    public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
 }
 
 /// <summary>A file location: Root is "install" or "instance"; Path is relative, with '/' separators and no "..".</summary>
@@ -266,6 +275,12 @@ public sealed record GameSettingDto(string Key, string Label, IReadOnlyList<stri
 
     /// <summary>How to present it: "memory" means the options are gigabytes of RAM (shown as "8 GB", limited to what the PC has).</summary>
     public string? Kind { get; init; }
+
+    /// <summary>
+    /// The options depend on these other settings and come from game/settingOptions (e.g. the mod loader versions for the
+    /// chosen loader and game version). Options is then empty here.
+    /// </summary>
+    public IReadOnlyList<string> OptionsFrom { get; init; } = [];
 }
 
 /// <summary>Deploy the whole archive file (not extracted) at Path under Root, e.g. a .jar the game loads directly.</summary>
@@ -624,3 +639,40 @@ public sealed record SourcePackagesResult(IReadOnlyList<SourcePackageDto> Packag
 
 /// <summary>One requirement between two of the profile's mods: Mod needs Requires (ModIt mod names).</summary>
 public sealed record ModRequiresDto(string Mod, string Requires);
+
+/// <summary>The options for a setting whose choices depend on other settings (GameSettingDto.OptionsFrom).</summary>
+public sealed record GameSettingOptionsParams(string GameType, string Key, IReadOnlyDictionary<string, string> Settings);
+
+/// <summary>Newest first; Labels (optional, same order) are shown instead of the raw values.</summary>
+public sealed record GameSettingOptionsResult(IReadOnlyList<string> Options)
+{
+    public IReadOnlyList<string> Labels { get; init; } = [];
+}
+
+/// <summary>
+/// An editable document: rows of two columns (e.g. option and value, or server name and address), stored in Files
+/// (relative to the game folder). The plugin reads and writes the files' format; ModIt writes only those files.
+/// </summary>
+public sealed record GameDocumentDto(string Id, string Label, string ColumnA, string ColumnB, IReadOnlyList<string> Files)
+{
+    public string? Description { get; init; }
+}
+
+/// <summary>One row; Extra keeps what the plugin needs to write it back unchanged (e.g. a server's icon). Keys aren't shown.</summary>
+public sealed record DocumentRowDto(string A, string B)
+{
+    public IReadOnlyDictionary<string, string> Extra { get; init; } = new Dictionary<string, string>();
+}
+
+/// <summary>Reads a document from the game folder (Handle: read-only, the game folder as it is).</summary>
+public sealed record GameReadDocumentParams(string GameType, string DocumentId, string Handle);
+
+public sealed record GameReadDocumentResult(IReadOnlyList<DocumentRowDto> Rows);
+
+/// <summary>The edited rows to turn into file contents (Handle: the game folder, to keep anything the rows don't cover).</summary>
+public sealed record GameWriteDocumentParams(string GameType, string DocumentId, string Handle, IReadOnlyList<DocumentRowDto> Rows);
+
+/// <summary>Files to write (paths among the document's Files), base64 contents.</summary>
+public sealed record GameWriteDocumentResult(IReadOnlyList<DocumentFileDto> Files);
+
+public sealed record DocumentFileDto(string Path, string ContentBase64);

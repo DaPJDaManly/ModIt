@@ -116,6 +116,32 @@ public sealed class MinecraftSetupTests : IAsyncDisposable
         Assert.True(DateTimeOffset.TryParse(lastUsed, out var at) && DateTimeOffset.UtcNow - at < TimeSpan.FromMinutes(1), lastUsed);
     }
 
+    /// <summary>The mod loader version: chosen from the loader's builds when the modlist is made, and recorded at setup.</summary>
+    [Fact]
+    public void LoaderVersion_IsListed_Chosen_AndRecorded()
+    {
+        var (core, type) = Start();
+        var setting = Assert.Single(type.Settings, s => s.Key == "loaderVersion");
+        Assert.True(setting.Locked);
+        Assert.Equal(["loader", "gameVersion"], setting.OptionsFrom);
+
+        // Stable builds first (newest first), then test builds marked "(beta)".
+        var options = core.SettingOptions(type, "loaderVersion", new Dictionary<string, string> { ["loader"] = "fabric", ["gameVersion"] = "1.21.1" });
+        Assert.Equal([("0.16.9", "0.16.9"), ("0.17.0-beta.1", "0.17.0-beta.1 (beta)")], options);
+        Assert.Empty(core.SettingOptions(type, "loaderVersion", new Dictionary<string, string> { ["loader"] = "vanilla", ["gameVersion"] = "1.21.1" }));
+
+        // Chosen at creation; the setup installs that one and records it.
+        core.CreateManagedGame(type, "Chosen", "chosen", new Dictionary<string, string> { ["loader"] = "fabric", ["gameVersion"] = "1.21.1", ["loaderVersion"] = "0.16.9" });
+        core.SetUpManagedGame("chosen");
+        Assert.Equal("0.16.9", core.SettingsOf("chosen")["loaderVersion"]);
+
+        // Not chosen (or not available any more): the newest stable one, recorded so the Overview can show it.
+        core.CreateManagedGame(type, "Default", "default", new Dictionary<string, string> { ["loader"] = "fabric", ["gameVersion"] = "1.21.1" });
+        Assert.False(core.SettingsOf("default").ContainsKey("loaderVersion"));
+        core.SetUpManagedGame("default");
+        Assert.Equal("0.16.9", core.SettingsOf("default")["loaderVersion"]);
+    }
+
     [Fact]
     public void Memory_IsSetAtCreation_AndAChangeAppliesAtTheNextPlay_WithoutSettingUpAgain()
     {

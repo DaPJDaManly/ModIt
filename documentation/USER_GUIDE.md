@@ -36,7 +36,15 @@ Like the CurseForge app, ModIt keeps a **Minecraft** folder in its data folder (
 
 While the launcher or the game is running, **Play** shows **Running…** and is greyed out. The launcher sometimes keeps running in the background after you close its window; when it has had no window and sat idle for about 20 seconds, ModIt ends it so you can press Play again. It leaves programs alone while they're busy, such as a game that's still loading.
 
-**Settings.** When you make a modlist, one form asks for everything at once: the mod loader, the Minecraft version and the memory. The loader and Minecraft version can only be chosen then. Afterwards the modlist's **Settings** tab shows all its settings; those two are shown but locked, and the rest can be changed together and saved with **Save settings**.
+**Settings.** When you make a modlist, one form asks for everything at once: the mod loader, the Minecraft version, the **mod loader version** and the memory. The mod loader version list shows that loader's builds for the chosen Minecraft version (stable builds first, newest first, then test builds marked "(beta)") and updates when you change the loader or version; the first is the newest stable one. The loader, Minecraft version and loader version can only be chosen then. Afterwards the modlist's **Settings** tab shows all its settings (the loader version is the one actually installed); those are shown but locked, and the rest can be changed together and saved with **Save settings**. The Overview's Game settings card shows them too.
+
+**Servers and game options.** The Overview has two cards you can open:
+- **Servers** is Minecraft's Multiplayer list: each server's name and address. **Add** a server, change or remove one, then **Save changes**. Addresses are saved without stray spaces (a space at the end makes Minecraft report "Unknown host"); a saved server with such a space shows as a problem. Servers keep their icons.
+- **Game options (options.txt)** is Minecraft's own settings file (graphics, sound, controls, language…), with a Find box. Change values, add or remove options, then **Save changes**. The game creates this file the first time it starts.
+
+Save only while Minecraft is closed: the game rewrites these files when it closes, which would undo the change. ModIt refuses to save while it's running.
+
+**Get mods** marks mods **Installed** when they're in the selected profile; a mod you removed from the profile can be installed again (from ModIt's library, without downloading it again).
 
 **Memory (RAM)** is a list of amounts in GB, only up to what your PC has (minus some for Windows); the tab says how much your PC has. It's 4 GB unless you change it. Most mod packs want 6 to 8 GB. A change is used the next time you press Play, with no new setup. Instances made before this setting existed need **Repair** once.
 
@@ -89,7 +97,7 @@ it or finish it. Nothing is left half-done.
 
 **Add them** turns on missing mods that are off and downloads the rest from the mod site, along with anything they need in turn. **Copy the list** puts the whole report on the clipboard.
 
-The same problems show on the **Overview** before you deploy. Each says what's wrong in one short sentence (for example "Sodium doesn't work with Veil older than 4.3.3, and Sable includes Veil 4.3.2."); **Details** opens the longer explanation with the file names, exact versions and the mod author's own words. Each also has buttons for the fixes ModIt can do; the highlighted one is the suggested fix:
+The same problems show on the **Overview** before you deploy. Each says what's wrong in one short sentence (for example "Sodium doesn't work with Veil older than 4.3.3, and Sable includes Veil 4.3.2."); **Details** opens the longer explanation with the file names, exact versions and the mod author's own words. The **×** dismisses a problem for good; it comes back only if it changes (for example other versions are involved). Each also has buttons for the fixes ModIt can do; the highlighted one is the suggested fix:
 - **Download …** finds a missing mod on the mod site and adds it, with anything it needs.
 - **Change … version** shows the versions the mod site has for this instance (newest first, with what's needed) and switches to the one you pick. When ModIt can confirm from a version's own file (read from the mod site a few kilobytes at a time, compared with the game loader's own rules) that it meets what the other mod needs, that version is marked "meets what's needed" and preselected. It never marks a version by guessing from its name. Only for mods that came from a mod site.
 - **Get a version for 1.21.1** / **Get the NeoForge version** does the same for a mod made for another Minecraft version or loader.

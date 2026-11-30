@@ -37,7 +37,7 @@
           </Border>
           <TextBlock Classes="caption" Text="{Binding Description}" TextWrapping="Wrap"
                      IsVisible="{Binding Description, Converter={x:Static ObjectConverters.IsNotNull}}" />
-          <TextBlock Classes="caption" Text="{Binding Note}" TextWrapping="Wrap" IsVisible="{Binding HasNote}" />
+          <TextBlock Classes="caption" Text="{Binding NoteText}" TextWrapping="Wrap" IsVisible="{Binding HasNote}" />
         </StackPanel>
       </Grid>
     </DataTemplate>

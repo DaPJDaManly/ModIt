@@ -40,7 +40,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         LaunchUri = launch,
                         GeneratesFiles = g.GeneratesFiles,
                         Settings = g.Settings.Where(s => System.Text.RegularExpressions.Regex.IsMatch(s.Key, "^[A-Za-z][A-Za-z0-9_]{0,31}$")).Take(16)
-                            .Select(s => new GameSetting(s.Key, Clip(s.Label, 60), s.Options.Take(200).Select(o => Clip(o, 60)).ToList(), s.Default is null ? null : Clip(s.Default, 60), s.Description is null ? null : Clip(s.Description, 300)) { Locked = s.Locked, Kind = s.Kind is "memory" ? s.Kind : null })
+                            .Select(s => new GameSetting(s.Key, Clip(s.Label, 60), s.Options.Take(200).Select(o => Clip(o, 60)).ToList(), s.Default is null ? null : Clip(s.Default, 60), s.Description is null ? null : Clip(s.Description, 300)) { Locked = s.Locked, Kind = s.Kind is "memory" ? s.Kind : null, OptionsFrom = s.OptionsFrom.Where(k => k.Length is > 0 and <= 60).Take(8).ToList() })
                             .ToList(),
                         Views = SafeViews(g.Views),
                         ManagedFolder = g.Managed?.Folder is { } folder && System.Text.RegularExpressions.Regex.IsMatch(folder, "^[A-Za-z0-9](?:[A-Za-z0-9 _-]{0,38}[A-Za-z0-9_-])?$") ? folder : null,
@@ -49,6 +49,8 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         InstanceArtwork = manager.PluginPicture(plugin.Id, g.Artwork?.Instance),
                         ArtworkFromGameFiles = g.Artwork is { FromGameFiles: true },
                         ModInfoFiles = g.ModInfoFiles.Where(n => n.Length is > 0 and <= 100 && !n.Contains("..", StringComparison.Ordinal)).Take(8).ToList(),
+                        Documents = g.Documents.Where(d => d.Id.Length is > 0 and <= 60 && d.Files.Count is > 0 and <= 4 && d.Files.All(SafeRelative))
+                            .Take(8).Select(d => new GameDocument(d.Id, Clip(d.Label, 60), Clip(d.ColumnA, 40), Clip(d.ColumnB, 40), d.Files.ToList(), d.Description is null ? null : Clip(d.Description, 300))).ToList(),
                     });
                     readFolders[$"{plugin.Id}:{g.GameType}"] = (g.Artwork?.ReadFolders ?? []).Select(f => f.Replace('\\', '/').Trim('/'))
                         .Where(f => f.Length is > 0 and <= 100 && !f.Split('/').Any(s => s is "" or "." or "..") && !f.Contains(':')).Take(5).ToList();
@@ -75,6 +77,81 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
     /// it declared (small files as they are, larger ones as empty placeholders). The host then copies each picture out
     /// (from a file, or an entry in a zip/jar), checks it's a PNG or JPEG, and caches it. Remembered for two minutes.
     /// </summary>
+    /// <summary>A plain relative path inside the game folder ("options.txt", "config/x.json"): no "..", no root, no drive.</summary>
+    private static bool SafeRelative(string path) =>
+        path.Length is > 0 and <= 200 && !Path.IsPathRooted(path) && !path.Contains(':', StringComparison.Ordinal) &&
+        path.Replace('\\', '/').Split('/').All(s => s.Length > 0 && s is not ("." or ".."));
+
+    public IReadOnlyList<DocumentRow> ReadDocument(string pluginId, string gameType, string documentId, string gameFolder, CancellationToken cancellationToken)
+    {
+        // A read-only view of the game folder as it is (needs fs.game.read), revoked straight after.
+        var handle = manager.Handles.RegisterView(pluginId, new MergedView(gameFolder, new Dictionary<string, string>(), new HashSet<string>()));
+        try
+        {
+            var node = manager.RequestAsync(pluginId, Methods.GameReadDocument, new GameReadDocumentParams(gameType, documentId, handle), TimeSpan.FromSeconds(30), cancellationToken)
+                .GetAwaiter().GetResult();
+            return ProtocolJson.Read<GameReadDocumentResult>(node).Rows.Take(5000)
+                .Select(r => new DocumentRow(Clip(r.A, 500), Clip(r.B, 4000)) { Extra = r.Extra.Take(20).ToDictionary(e => Clip(e.Key, 60), e => Clip(e.Value, 200_000)) })
+                .ToList();
+        }
+        catch (Exception ex) when (ex is PluginUnavailableException or RemoteRpcException or JsonException)
+        {
+            throw new ModItException($"The game plugin couldn't read this: {ex.Message}");
+        }
+        finally
+        {
+            manager.Handles.Revoke(handle);
+        }
+    }
+
+    public IReadOnlyDictionary<string, byte[]> WriteDocument(string pluginId, string gameType, string documentId, string gameFolder, IReadOnlyList<DocumentRow> rows, CancellationToken cancellationToken)
+    {
+        var handle = manager.Handles.RegisterView(pluginId, new MergedView(gameFolder, new Dictionary<string, string>(), new HashSet<string>()));
+        try
+        {
+            var request = new GameWriteDocumentParams(gameType, documentId, handle, rows.Select(r => new DocumentRowDto(r.A, r.B) { Extra = r.Extra }).ToList());
+            var node = manager.RequestAsync(pluginId, Methods.GameWriteDocument, request, TimeSpan.FromSeconds(30), cancellationToken).GetAwaiter().GetResult();
+            var result = ProtocolJson.Read<GameWriteDocumentResult>(node);
+            var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            foreach (var f in result.Files.Take(4))
+            {
+                if (!SafeRelative(f.Path))
+                {
+                    throw new ModItException("The game plugin sent an unsafe file path; nothing was saved.");
+                }
+
+                var bytes = Convert.FromBase64String(f.ContentBase64);
+                files[f.Path.Replace('\\', '/')] = bytes.Length <= 8 * 1024 * 1024 ? bytes : throw new ModItException("The file is too large; nothing was saved.");
+            }
+
+            return files;
+        }
+        catch (Exception ex) when (ex is PluginUnavailableException or RemoteRpcException or JsonException or FormatException)
+        {
+            throw new ModItException($"The game plugin couldn't save this: {ex.Message}");
+        }
+        finally
+        {
+            manager.Handles.Revoke(handle);
+        }
+    }
+
+    public IReadOnlyList<(string Value, string Label)> SettingOptions(string pluginId, string gameType, string key, IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var node = manager.RequestAsync(pluginId, Methods.GameSettingOptions, new GameSettingOptionsParams(gameType, key, settings), TimeSpan.FromSeconds(30), cancellationToken)
+                .GetAwaiter().GetResult();
+            var result = ProtocolJson.Read<GameSettingOptionsResult>(node);
+            return result.Options.Take(300).Select((v, i) => (Clip(v, 100), Clip(i < result.Labels.Count ? result.Labels[i] : v, 100)))
+                .Where(o => o.Item1.Length > 0).ToList();
+        }
+        catch (Exception ex) when (ex is PluginUnavailableException or RemoteRpcException or JsonException or TimeoutException)
+        {
+            return [];
+        }
+    }
+
     public VersionPick? PickVersion(string pluginId, string gameType, string? range, string? modId, IReadOnlyList<string> candidates,
         IReadOnlyList<IReadOnlyDictionary<string, string>?> metadata, IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken)
     {

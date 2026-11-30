@@ -33,6 +33,7 @@ public sealed partial class MinecraftGame : GamePlugin
                 Managed = new ManagedGameDto("Minecraft", "Modlist"),
                 GeneratesFiles = true, // no files: it checks the mods (requirements, conflicts, loader, Minecraft version) before each deploy
                 ModInfoFiles = JarMetadata, // read from mod-site files to recommend a version by what is inside the jar
+                Documents = Documents, // the server list and options.txt, editable on the Overview
                 Artwork = new GameArtworkDto(Header: "art/game.png", Instance: "art/instance.png", FromGameFiles: true) { ReadFolders = ["assets/indexes", "versions"] },
                 ProfileTerm = "Profile",
                 Views =
@@ -50,6 +51,7 @@ public sealed partial class MinecraftGame : GamePlugin
                 [
                     new GameSettingDto("loader", "Mod loader", Loaders, "fabric", "The loader this modlist runs. Mod sources only offer mods for it. Chosen when the modlist is made.") { Locked = true },
                     new GameSettingDto("gameVersion", "Minecraft version", [], "1.21.1", "For example 1.21.1. Mod sources only offer mods for this version. Chosen when the modlist is made.") { Locked = true },
+                    new GameSettingDto("loaderVersion", "Mod loader version", [], "", "Which build of the mod loader to install. The newest stable one is chosen unless you pick another. Chosen when the modlist is made.") { Locked = true, OptionsFrom = ["loader", "gameVersion"] },
                     new GameSettingDto("memory", "Memory (GB)", MemoryChoices, "4", "How much of your PC's memory (RAM) the game may use. Most mod packs want 6 to 8 GB; leave at least 4 GB for Windows. Used the next time you press Play.") { Kind = "memory" },
                 ],
             },

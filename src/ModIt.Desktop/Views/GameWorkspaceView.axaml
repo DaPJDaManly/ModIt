@@ -148,7 +148,13 @@
               <DataTemplate x:DataType="vm:DiagnosticItemViewModel">
                 <Border Classes="callout" Classes.danger="{Binding IsError}" Classes.warning="{Binding IsWarning}" Margin="0,0,0,8">
                   <StackPanel Spacing="10">
-                    <Grid ColumnDefinitions="Auto,*">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Button Grid.Column="2" Classes="icon" VerticalAlignment="Top" Margin="8,-6,-8,0"
+                              ToolTip.Tip="Dismiss: hide this problem from now on (it comes back only if it changes)"
+                              AutomationProperties.Name="Dismiss this problem"
+                              Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).DismissProblemCommand}" CommandParameter="{Binding}">
+                        <PathIcon Data="{StaticResource IconClose}" Width="12" Height="12" />
+                      </Button>
                       <PathIcon Data="{StaticResource IconWarning}" Width="18" Height="18" Margin="0,1,12,0" VerticalAlignment="Top"
                                 Foreground="{DynamicResource DangerBrush}" IsVisible="{Binding IsError}" />
                       <PathIcon Data="{StaticResource IconWarning}" Width="18" Height="18" Margin="0,1,12,0" VerticalAlignment="Top"
@@ -222,6 +228,57 @@
               <Button Grid.Column="1" VerticalAlignment="Center" Content="Open settings" Command="{Binding ChangeSettingsCommand}" />
             </Grid>
           </Border>
+
+          <!-- Editable files in the game folder (e.g. the server list and options.txt). -->
+          <ItemsControl ItemsSource="{Binding Documents}" IsVisible="{Binding HasDocuments}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DocumentEditorViewModel">
+                <Border Classes="card" Margin="0,0,0,12">
+                  <Expander Header="{Binding Label}" IsExpanded="{Binding IsOpen}" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Label}">
+                    <StackPanel Spacing="10" Margin="0,6,0,0">
+                      <TextBlock Classes="caption" Text="{Binding Description}" TextWrapping="Wrap" />
+                      <TextBox Classes="search" Width="300" HorizontalAlignment="Left" Text="{Binding Search}" IsVisible="{Binding HasSearch}"
+                               PlaceholderText="Find" AutomationProperties.Name="{Binding Label, StringFormat='Find in {0}'}" />
+                      <Grid ColumnDefinitions="*,2*,Auto" Margin="0,0,0,-4">
+                        <TextBlock Classes="label" Text="{Binding ColumnA}" />
+                        <TextBlock Grid.Column="1" Classes="label" Text="{Binding ColumnB}" Margin="10,0,0,0" />
+                      </Grid>
+                      <TextBlock Classes="muted" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" />
+                      <ScrollViewer MaxHeight="420">
+                        <ItemsControl ItemsSource="{Binding VisibleRows}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:DocumentRowViewModel">
+                              <Grid ColumnDefinitions="*,2*,Auto" Margin="0,3">
+                                <TextBox Text="{Binding A}" AutomationProperties.Name="{Binding $parent[ItemsControl].((vm:DocumentEditorViewModel)DataContext).ColumnA}" />
+                                <TextBox Grid.Column="1" Text="{Binding B}" Margin="10,0,0,0"
+                                         AutomationProperties.Name="{Binding $parent[ItemsControl].((vm:DocumentEditorViewModel)DataContext).ColumnB}" />
+                                <Button Grid.Column="2" Classes="icon" Margin="6,0,0,0" ToolTip.Tip="Remove"
+                                        AutomationProperties.Name="{Binding A, StringFormat='Remove {0}'}"
+                                        Command="{Binding $parent[ItemsControl].((vm:DocumentEditorViewModel)DataContext).RemoveRowCommand}" CommandParameter="{Binding}">
+                                  <PathIcon Data="{StaticResource IconTrash}" />
+                                </Button>
+                              </Grid>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </ScrollViewer>
+                      <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Command="{Binding AddRowCommand}" AutomationProperties.Name="{Binding Label, StringFormat='Add to {0}'}">
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <PathIcon Data="{StaticResource IconPlus}" />
+                            <TextBlock Text="Add" />
+                          </StackPanel>
+                        </Button>
+                        <Button Classes="primary" Content="{Binding SaveText}" Command="{Binding SaveCommand}" IsEnabled="{Binding HasChanges}"
+                                ToolTip.Tip="Writes the file in the game folder. Close the game first: it rewrites this file when it closes." />
+                        <TextBlock Classes="caption" Text="{Binding Status}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Expander>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
 
           <Border Classes="card">
             <Grid ColumnDefinitions="*,Auto">

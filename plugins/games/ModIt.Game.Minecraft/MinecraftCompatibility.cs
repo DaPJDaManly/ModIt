@@ -89,6 +89,11 @@ public sealed partial class MinecraftGame
             problems.Insert(0, crash); // the game's own word on what broke comes first
         }
 
+        if (await CheckServersAsync(root.Handle, cancellationToken) is { } servers)
+        {
+            problems.Add(servers);
+        }
+
         return new GenerateFilesResult { Diagnostics = problems, Requires = requires.Distinct().ToList() };
     }
 

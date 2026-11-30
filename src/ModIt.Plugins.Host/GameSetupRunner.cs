@@ -144,7 +144,10 @@ public sealed class GameSetupRunner
         }
 
         _manager.Audit.Record(_pluginId, "setup", "allowed", $"{plan.Steps.Count} step(s) in {Path.GetFileName(_instance)}");
-        return new GameSetupOutcome(command, plan.Notes.Take(50).Select(n => n.Length > 300 ? n[..300] : n).ToList());
+        return new GameSetupOutcome(command, plan.Notes.Take(50).Select(n => n.Length > 300 ? n[..300] : n).ToList())
+        {
+            Settings = plan.Settings.Where(s => s.Key.Length is > 0 and <= 60 && s.Value.Length <= 100).Take(20).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal),
+        };
     }
 
     // ------------------------------------------------------------------ validation

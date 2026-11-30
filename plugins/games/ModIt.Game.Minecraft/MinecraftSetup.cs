@@ -63,6 +63,8 @@ public sealed partial class MinecraftGame
 
         // 2. The mod loader's version, so the launcher can start it.
         string versionId;
+        var wantedLoader = request.Settings.GetValueOrDefault("loaderVersion") is { Length: > 0 } w && LoaderVersionPattern().IsMatch(w) ? w : null; // chosen when the modlist was made
+        string? loaderVersion = null;
         switch (loader)
         {
             case "vanilla":
@@ -73,10 +75,14 @@ public sealed partial class MinecraftGame
             {
                 var (meta, name) = loader == "fabric" ? ("https://meta.fabricmc.net/v2", "Fabric") : ("https://meta.quiltmc.org/v3", "Quilt");
                 var loaders = await JsonAsync($"{meta}/versions/loader/{mc}", cancellationToken) as JsonArray;
-                var chosen = loaders?.OfType<JsonObject>().Select(o => o["loader"] as JsonObject).OfType<JsonObject>()
-                    .Where(o => (bool?)o["stable"] ?? !UnstablePattern().IsMatch((string?)o["version"] ?? ""))
-                    .Select(o => (string?)o["version"]).FirstOrDefault(v => v is not null && LoaderVersionPattern().IsMatch(v))
+                var listed = loaders?.OfType<JsonObject>().Select(o => o["loader"] as JsonObject).OfType<JsonObject>()
+                    .Select(o => (string?)o["version"]).OfType<string>().Where(v => LoaderVersionPattern().IsMatch(v)).ToList() ?? [];
+                var chosen = (wantedLoader is not null && listed.Contains(wantedLoader) ? wantedLoader : null)
+                    ?? loaders?.OfType<JsonObject>().Select(o => o["loader"] as JsonObject).OfType<JsonObject>()
+                        .Where(o => (bool?)o["stable"] ?? !UnstablePattern().IsMatch((string?)o["version"] ?? ""))
+                        .Select(o => (string?)o["version"]).FirstOrDefault(v => v is not null && LoaderVersionPattern().IsMatch(v))
                     ?? throw Fail($"{name} doesn't support Minecraft {mc} yet.");
+                loaderVersion = chosen;
                 var profileText = await TextAsync($"{meta}/versions/loader/{mc}/{chosen}/profile/json", cancellationToken);
                 versionId = (string?)JsonNode.Parse(profileText)?["id"] is { } id && VersionIdPattern().IsMatch(id) ? id : throw Fail($"{name}'s version file is malformed.");
                 steps.Add(new SetupStepDto { Kind = "writeText", Label = $"{name} loader {chosen}", Target = Install($"versions/{versionId}/{versionId}.json"), Text = profileText });
@@ -87,7 +93,8 @@ public sealed partial class MinecraftGame
             case "forge":
             case "neoforge":
             {
-                var (installerUrl, id, name) = loader == "forge" ? await ForgeAsync(mc, cancellationToken) : await NeoForgeAsync(mc, cancellationToken);
+                var (installerUrl, id, name, picked) = loader == "forge" ? await ForgeAsync(mc, wantedLoader, cancellationToken) : await NeoForgeAsync(mc, wantedLoader, cancellationToken);
+                loaderVersion = picked;
                 versionId = id;
                 var sha1 = (await TextAsync(installerUrl + ".sha1", cancellationToken)).Trim();
                 if (!Sha1Pattern().IsMatch(sha1))
@@ -148,6 +155,7 @@ public sealed partial class MinecraftGame
                 OnRemove = [new SetupStepDto { Kind = "setJson", Target = Install("launcher_profiles.json"), Pointer = ["profiles", request.InstanceId] }],
             },
             Notes = notes,
+            Settings = loaderVersion is null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["loaderVersion"] = loaderVersion }, // what was installed
         };
     }
 
@@ -327,28 +335,123 @@ public sealed partial class MinecraftGame
         return allowed;
     }
 
-    private async Task<(string Url, string VersionId, string Name)> ForgeAsync(string mc, CancellationToken cancellationToken)
+    private async Task<(string Url, string VersionId, string Name, string Version)> ForgeAsync(string mc, string? wanted, CancellationToken cancellationToken)
     {
-        var promos = (await JsonAsync("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json", cancellationToken))["promos"];
-        var v = (string?)promos?[$"{mc}-recommended"] ?? (string?)promos?[$"{mc}-latest"] ?? throw Fail($"Forge doesn't support Minecraft {mc}.");
+        string v;
+        if (wanted is not null && (await LoaderVersionsAsync("forge", mc, cancellationToken)).Any(x => x.Value == wanted))
+        {
+            v = wanted;
+        }
+        else
+        {
+            var promos = (await JsonAsync("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json", cancellationToken))["promos"];
+            v = (string?)promos?[$"{mc}-recommended"] ?? (string?)promos?[$"{mc}-latest"] ?? throw Fail($"Forge doesn't support Minecraft {mc}.");
+        }
+
         if (!LoaderVersionPattern().IsMatch(v))
         {
             throw Fail("Forge's version list is malformed.");
         }
 
-        return ($"https://maven.minecraftforge.net/net/minecraftforge/forge/{mc}-{v}/forge-{mc}-{v}-installer.jar", $"{mc}-forge-{v}", "Forge");
+        return ($"https://maven.minecraftforge.net/net/minecraftforge/forge/{mc}-{v}/forge-{mc}-{v}-installer.jar", $"{mc}-forge-{v}", "Forge", v);
     }
 
-    private async Task<(string Url, string VersionId, string Name)> NeoForgeAsync(string mc, CancellationToken cancellationToken)
+    private async Task<(string Url, string VersionId, string Name, string Version)> NeoForgeAsync(string mc, string? wanted, CancellationToken cancellationToken)
     {
-        var prefix = NeoForgePrefix(mc);
-        var xml = XDocument.Parse(await TextAsync("https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml", cancellationToken));
-        var versions = xml.Descendants("version").Select(e => e.Value.Trim()).Where(v => v.StartsWith(prefix, StringComparison.Ordinal) && LoaderVersionPattern().IsMatch(v)).ToList();
-        var v = versions.Where(x => !UnstablePattern().IsMatch(x)).MaxBy(NumericKey) ?? versions.MaxBy(NumericKey)
+        var versions = (await LoaderVersionsAsync("neoforge", mc, cancellationToken)).Select(x => x.Value).ToList();
+        var v = (wanted is not null && versions.Contains(wanted) ? wanted : null)
+                ?? versions.FirstOrDefault(x => !UnstablePattern().IsMatch(x)) ?? versions.FirstOrDefault()
                 ?? throw Fail(mc == "1.20.1"
                     ? "NeoForge for Minecraft 1.20.1 is an older build ModIt doesn't install; choose Forge for 1.20.1 instead."
                     : $"NeoForge doesn't support Minecraft {mc} yet.");
-        return ($"https://maven.neoforged.net/releases/net/neoforged/neoforge/{v}/neoforge-{v}-installer.jar", $"neoforge-{v}", "NeoForge");
+        return ($"https://maven.neoforged.net/releases/net/neoforged/neoforge/{v}/neoforge-{v}-installer.jar", $"neoforge-{v}", "NeoForge", v);
+    }
+
+    /// <summary>The "Mod loader version" choices: the loader's builds for the chosen loader and Minecraft version.</summary>
+    public override async Task<GameSettingOptionsResult> SettingOptionsAsync(GameSettingOptionsParams request, CancellationToken cancellationToken)
+    {
+        if (request.Key != "loaderVersion")
+        {
+            return new GameSettingOptionsResult([]);
+        }
+
+        var loader = request.Settings.GetValueOrDefault("loader") ?? "";
+        var mc = request.Settings.GetValueOrDefault("gameVersion")?.Trim() ?? "";
+        if (!GameVersionPattern().IsMatch(mc) || loader is not ("fabric" or "quilt" or "forge" or "neoforge"))
+        {
+            return new GameSettingOptionsResult([]);
+        }
+
+        try
+        {
+            var versions = await LoaderVersionsAsync(loader, mc, cancellationToken);
+            return new GameSettingOptionsResult(versions.Select(v => v.Value).ToList()) { Labels = versions.Select(v => v.Label).ToList() };
+        }
+        catch (RpcErrorException)
+        {
+            return new GameSettingOptionsResult([]); // offline, or the loader doesn't support that version
+        }
+    }
+
+    /// <summary>
+    /// A loader's builds for a Minecraft version, stable ones first (newest first), then test builds marked "(beta)";
+    /// the first one is what ModIt installs when nothing is chosen.
+    /// </summary>
+    private async Task<List<(string Value, string Label)>> LoaderVersionsAsync(string loader, string mc, CancellationToken cancellationToken)
+    {
+        List<(string Version, bool Stable, string? Note)> found;
+        switch (loader)
+        {
+            case "fabric":
+            case "quilt":
+            {
+                var meta = loader == "fabric" ? "https://meta.fabricmc.net/v2" : "https://meta.quiltmc.org/v3";
+                var list = await JsonAsync($"{meta}/versions/loader/{mc}", cancellationToken) as JsonArray;
+                found = (list ?? []).OfType<JsonObject>().Select(o => o["loader"] as JsonObject).OfType<JsonObject>()
+                    .Select(o => ((string?)o["version"], (bool?)o["stable"] ?? !UnstablePattern().IsMatch((string?)o["version"] ?? "")))
+                    .Where(x => x.Item1 is not null && LoaderVersionPattern().IsMatch(x.Item1))
+                    .Select(x => (x.Item1!, x.Item2, (string?)null)).ToList();
+                break;
+            }
+
+            case "neoforge":
+            {
+                var prefix = NeoForgePrefix(mc);
+                var xml = XDocument.Parse(await TextAsync("https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml", cancellationToken));
+                found = xml.Descendants("version").Select(e => e.Value.Trim())
+                    .Where(v => v.StartsWith(prefix, StringComparison.Ordinal) && LoaderVersionPattern().IsMatch(v))
+                    .OrderByDescending(NumericKey, StringComparer.Ordinal)
+                    .Select(v => (v, !UnstablePattern().IsMatch(v), (string?)null)).ToList();
+                break;
+            }
+
+            case "forge":
+            {
+                var xml = XDocument.Parse(await TextAsync("https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml", cancellationToken));
+                var promos = (await JsonAsync("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json", cancellationToken))["promos"];
+                var recommended = (string?)promos?[$"{mc}-recommended"];
+                var latest = (string?)promos?[$"{mc}-latest"];
+                found = xml.Descendants("version").Select(e => e.Value.Trim())
+                    .Where(v => v.StartsWith(mc + "-", StringComparison.Ordinal)).Select(v => v[(mc.Length + 1)..])
+                    .Where(v => LoaderVersionPattern().IsMatch(v) && !v.Contains('-', StringComparison.Ordinal))
+                    .OrderByDescending(NumericKey, StringComparer.Ordinal)
+                    .Select(v => (v, true, v == recommended ? "recommended" : v == latest ? "latest" : null)).ToList();
+                if (recommended is not null && found.FindIndex(x => x.Version == recommended) is > 0 and var at)
+                {
+                    var r = found[at];
+                    found.RemoveAt(at);
+                    found.Insert(0, r); // Forge's own recommendation is what it installs by default
+                }
+
+                break;
+            }
+
+            default:
+                return [];
+        }
+
+        return found.Where(x => x.Stable).Concat(found.Where(x => !x.Stable))
+            .Select(x => (x.Version, x.Version + (x.Note is { } n ? $" ({n})" : x.Stable ? "" : " (beta)"))).ToList();
     }
 
     /// <summary>NeoForge numbers its builds after the Minecraft version: 1.21.1 → "21.1.", 1.21 → "21.0.", 26.1.2 → "26.1.2.".</summary>
