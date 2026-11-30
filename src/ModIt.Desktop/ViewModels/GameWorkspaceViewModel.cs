@@ -484,6 +484,30 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             }
         }
 
+        // Files deployed earlier but since removed from the game folder (by hand, or another program) would leave mods
+        // missing their libraries in game, while ModIt's list still says everything is in place.
+        var missing = await Task.Run(() => Services.Core.MissingDeployedFiles(_gameId));
+        if (missing.Count > 0)
+        {
+            var sample = string.Join(", ", missing.Take(3).Select(Path.GetFileName)) + (missing.Count > 3 ? $" and {missing.Count - 3:N0} more" : "");
+            var choice = await Services.Dialogs.ChooseAsync("Some mod files are missing from the game folder",
+                $"{missing.Count:N0} file(s) ModIt put in the game folder have been removed since ({sample}). Without them, mods that need them won't load. ModIt can put them back from its library.",
+                ["Put them back, then play", "Play without them"]);
+            if (choice is null)
+            {
+                return;
+            }
+
+            if (choice == 0)
+            {
+                var repaired = await Services.Jobs.Run("Put back missing files", (core, progress, ct) => core.Verify(_gameId, repair: true, progress, ct));
+                if (!repaired.Succeeded)
+                {
+                    return; // its error is already shown
+                }
+            }
+        }
+
         var outcome = await Services.Jobs.Run($"Start {DisplayName}", (core, _, _) => core.Launch(_gameId));
         if (outcome.Succeeded)
         {

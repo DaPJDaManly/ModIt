@@ -74,6 +74,8 @@ it or finish it. Nothing is left half-done.
 **Restore game folder** removes everything ModIt deployed and restores the originals it backed up.
 **Verify** checks that deployed files still match; **Verify and repair** fixes them.
 
+If files ModIt deployed have been removed from the game folder since (by hand or by another program), **Play** says so and offers to put them back from the library before starting. Otherwise mods would be missing the libraries they need.
+
 ## 4. Sharing setups (modlists)
 
 **Modlists → Save as modlist** writes a `.mwlist` file: mod names, exact versions, file hashes, and where each mod came

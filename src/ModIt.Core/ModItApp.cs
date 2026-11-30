@@ -1089,6 +1089,20 @@ public sealed class ModItApp
         return Run(installation, null, "purge", [], strategy, null, progress, cancellationToken);
     }
 
+    /// <summary>
+    /// Deployed files that are no longer in the game folder (removed outside ModIt). Only checks that each file exists,
+    /// so it's quick enough to run before every start; <see cref="Verify"/> with repair puts them back.
+    /// </summary>
+    public IReadOnlyList<string> MissingDeployedFiles(string gameId)
+    {
+        var installation = ResolveInstallation(gameId);
+        var roots = RootsOf(installation);
+        return Library.GetDeployedFiles(installation.Id)
+            .Where(f => roots.TryGetValue(f.RootId, out var root) && !File.Exists(Path.Combine(root, ModItPaths.ToOs(f.RelPath))))
+            .Select(f => f.RelPath)
+            .ToList();
+    }
+
     public VerifyReport Verify(string gameId, bool repair, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         var installation = ResolveInstallation(gameId);

@@ -54,6 +54,11 @@ public sealed class LiveModrinthCheck : IAsyncDisposable
         Assert.Contains(packs, p => p.WebsiteUrl!.StartsWith("https://modrinth.com/resourcepack/", StringComparison.Ordinal));
         var shaderRelease = sources.Resolve("modit.source.modrinth", "modit.game.minecraft:instance", shader.PackageId, null, CancellationToken.None, shaderContext);
 
+        // A mod with required libraries names them (Bosses of Mass Destruction on NeoForge needs three).
+        var neo = new Dictionary<string, string> { ["loader"] = "neoforge", ["gameVersion"] = "1.21.1" };
+        var bomd = sources.Resolve("modit.source.modrinth", "modit.game.minecraft:instance", "bosses-of-mass-destruction-forge", null, CancellationToken.None, neo);
+        Assert.Superset(new HashSet<string> { "geckolib", "cerbons-api", "cloth-config" }, bomd.Dependencies.Select(d => d.PackageId).ToHashSet());
+
         var log = $"search: {string.Join(", ", found.Select(f => $"{f.PackageId} {f.LatestVersion}"))}\nresolve: {release.PackageId} {release.Version} deps [{string.Join(", ", release.Dependencies.Select(d => $"{d.PackageId} '{d.Version}'"))}] size {release.FileSize}" +
                   $"\nshader: {shader.PackageId} {shaderRelease.Version} icon {Path.GetFileName(icon)} picture {Path.GetFileName(picture)} ({shader.Images.Count} pictures)" +
                   $"\npacks: {string.Join(", ", packs.Take(5).Select(p => p.PackageId))}";

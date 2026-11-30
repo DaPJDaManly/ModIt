@@ -87,6 +87,16 @@ public sealed class BrowseAndPlayTests : IDisposable
         Assert.Equal("main", File.ReadAllText(Path.Combine(_gameDir, "main.txt")));
         Assert.Equal("lib", File.ReadAllText(Path.Combine(_gameDir, "lib.txt")));
         Assert.Equal("steam://rungameid/123", Assert.Single(_launcher.Opened).OriginalString);
+
+        // A library removed from the game folder outside ModIt: Play notices and puts it back before starting.
+        File.Delete(Path.Combine(_gameDir, "lib.txt"));
+        Assert.False(ws.HasPendingChanges); // ModIt's own list still says it's deployed
+        Assert.Equal(["lib.txt"], _core.MissingDeployedFiles("tg"));
+        _dialogs.Choices.Enqueue(0); // "Put them back, then play"
+        await ws.PlayCommand.ExecuteAsync(null);
+        Assert.Equal("lib", File.ReadAllText(Path.Combine(_gameDir, "lib.txt")));
+        Assert.Empty(_core.MissingDeployedFiles("tg"));
+        Assert.Equal(2, _launcher.Opened.Count);
     }
 
     [Fact]
