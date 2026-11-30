@@ -794,7 +794,10 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     /// <summary>The game has mod sources, so mods installed from them can be checked for what they require.</summary>
     public bool CanCheckDependencies => _allSources.Count > 0;
 
-    /// <summary>Asks each mod's source what it requires, lists what the profile lacks, and offers to add it.</summary>
+    /// <summary>
+    /// Asks each mod's source what it requires and has the game's plugin read the mods' own files; lists what the profile lacks,
+    /// incompatible mods, and mods made for another version or mod loader, and offers to add what's missing.
+    /// </summary>
     [RelayCommand]
     private async Task CheckDependencies()
     {
@@ -821,21 +824,54 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             caveats.Add($"{report.Failed.Count:N0} couldn't be looked up ({string.Join(", ", report.Failed.Take(3).Select(f => f.Mod))}{(report.Failed.Count > 3 ? ", …" : "")}); try again later.");
         }
 
-        if (report.AllPresent)
+        var issues = report.Problems.Where(p => p.Severity is "error" or "warning").ToList();
+        if (report.AllGood)
         {
-            Services.Notifications.Show(report.Failed.Count > 0 ? NotificationLevel.Warning : NotificationLevel.Success, "No missing dependencies",
-                string.Join(" ", new[] { $"Checked {report.Checked:N0} mod(s): each has the mods it requires." }.Concat(caveats)));
+            Services.Notifications.Show(report.Failed.Count > 0 ? NotificationLevel.Warning : NotificationLevel.Success, "No problems found",
+                string.Join(" ", new[] { $"Checked {report.Checked:N0} mod(s): each has the mods it requires, and none conflict or are made for another version or mod loader." }.Concat(caveats)));
             return;
         }
 
+        // The whole list, for the dialog and to copy.
         static string Needed(IReadOnlyList<string> by) => string.Join(", ", by.Take(3)) + (by.Count > 3 ? $" and {by.Count - 3} more" : "");
-        var lines = report.Missing.Take(15).Select(m => $"• {m.PackageId}{(m.Disabled ? " (turned off)" : "")} — needed by {Needed(m.NeededBy)}");
-        var message = $"Checked {report.Checked:N0} mod(s). These required mods aren't in \"{profile}\":\n\n{string.Join("\n", lines)}"
-                      + (report.Missing.Count > 15 ? $"\n• and {report.Missing.Count - 15} more" : "")
-                      + (caveats.Count > 0 ? "\n\n" + string.Join(" ", caveats) : "")
-                      + "\n\nModIt can turn on the ones that are off and download the rest (with anything they need in turn).";
-        if (!await Services.Dialogs.ConfirmAsync($"{report.Missing.Count} required mod(s) missing", message, "Add them"))
+        static string MissingLine(MissingDependency m) =>
+            $"• {m.PackageId}{(m.Disabled ? " (turned off)" : "")} — {(m.NeededBy.Count > 0 ? "needed by " + Needed(m.NeededBy) : m.Detail)}";
+        var all = new List<string>();
+        if (report.Missing.Count > 0)
         {
+            all.Add($"Required mods missing from \"{profile}\" (ModIt can add these):");
+            all.AddRange(report.Missing.Select(MissingLine));
+        }
+
+        foreach (var (heading, severity) in new[] { ("Problems:", "error"), ("Warnings:", "warning") })
+        {
+            var group = issues.Where(p => p.Severity == severity).ToList();
+            if (group.Count > 0)
+            {
+                all.Add(all.Count > 0 ? "\n" + heading : heading);
+                all.AddRange(group.Select(p => "• " + p.Message));
+            }
+        }
+
+        var shown = all.Take(18).ToList();
+        var message = $"Checked {report.Checked:N0} mod(s).\n\n{string.Join("\n", shown)}"
+                      + (all.Count > shown.Count ? $"\n…and {all.Count - shown.Count} more (copy the list to see them all)" : "")
+                      + (caveats.Count > 0 ? "\n\n" + string.Join(" ", caveats) : "")
+                      + (report.Missing.Count > 0 ? "\n\nAdd them turns on the ones that are off and downloads the rest (with anything they need in turn)." : "");
+        var title = report.Missing.Count > 0 && issues.Count > 0 ? $"{report.Missing.Count} missing mod(s), {issues.Count} other problem(s)"
+            : report.Missing.Count > 0 ? $"{report.Missing.Count} required mod(s) missing"
+            : $"{issues.Count} problem(s) found";
+        var options = report.Missing.Count > 0 ? new[] { $"Add {report.Missing.Count} missing mod(s)", "Copy the list" } : new[] { "Copy the list" };
+        var choice = await Services.Dialogs.ChooseAsync(title, message, options);
+        if (choice is null)
+        {
+            return;
+        }
+
+        if (options[choice.Value] == "Copy the list")
+        {
+            await Services.Dialogs.CopyTextAsync($"{DisplayName} — {profile}\n" + string.Join("\n", all));
+            Services.Notifications.Show(NotificationLevel.Success, "Copied", "The list of problems is on the clipboard.");
             return;
         }
 

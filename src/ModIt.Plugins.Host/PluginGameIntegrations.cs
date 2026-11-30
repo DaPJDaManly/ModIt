@@ -280,11 +280,14 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
     public GeneratedFiles? GenerateFiles(string pluginId, string gameType, GenerationContext context, CancellationToken cancellationToken)
     {
         var granted = manager.Get(pluginId)?.Permissions.Where(p => p.Granted).Select(p => p.Name).ToHashSet() ?? [];
-        if (!granted.Contains(Permissions.GameDeploy) || !granted.Contains(Permissions.GameRead))
+        // Reading the game folder (to check the mods) needs fs.game.read; writing generated files also needs fs.game.deploy.
+        if (!granted.Contains(Permissions.GameRead))
         {
             return new GeneratedFiles([], [new GameDiagnostic("warning", "MIT-PERMISSION",
-                "The game plugin isn't allowed to read the game folder or write generated files, so files it would normally create (such as a load order) were skipped.")], []);
+                "The game plugin isn't allowed to read the game folder, so its checks (and any files it would create, such as a load order) were skipped.")], []);
         }
+
+        var mayWrite = granted.Contains(Permissions.GameDeploy);
 
         var handles = new List<string>();
         try
@@ -305,15 +308,19 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
             {
                 GameType = gameType,
                 ProfileName = context.ProfileName,
+                Settings = context.Settings,
                 Roots = roots,
                 Mods = context.Mods.Select(m => new DeployedModDto(m.Name, m.Priority)).ToList(),
                 Files = context.Files.Select(f => new DeployedFileDto(f.RootId, f.RelPath, f.ModName)).ToList(),
             };
             var node = manager.RequestAsync(pluginId, Methods.GameGenerateFiles, request, TimeSpan.FromSeconds(60), cancellationToken).GetAwaiter().GetResult();
             var result = ProtocolJson.Read<GenerateFilesResult>(node);
+            var extra = !mayWrite && result.Files.Count > 0
+                ? [new GameDiagnostic("warning", "MIT-PERMISSION", "The game plugin isn't allowed to write generated files, so files it would create (such as a load order) were skipped.")]
+                : Array.Empty<GameDiagnostic>();
             return new GeneratedFiles(
-                result.Files.Select(f => new GeneratedFile(f.RootId, f.RelPath, f.Content)).ToList(),
-                result.Diagnostics.Take(200).Select(d => new GameDiagnostic(d.Severity, d.Code, d.Message.Length > 500 ? d.Message[..500] : d.Message)).ToList(),
+                mayWrite ? result.Files.Select(f => new GeneratedFile(f.RootId, f.RelPath, f.Content)).ToList() : [],
+                extra.Concat(result.Diagnostics.Take(200).Select(d => new GameDiagnostic(d.Severity, d.Code, d.Message.Length > 500 ? d.Message[..500] : d.Message, d.ModId is { Length: > 0 and <= 100 } id ? id : null))).ToList(),
                 result.Order.Take(10_000).ToList());
         }
         catch (PluginUnavailableException ex)

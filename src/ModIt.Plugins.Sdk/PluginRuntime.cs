@@ -20,6 +20,10 @@ public interface IHostApi
     /// <summary>Reads the same range from up to 500 files in one call; null entries are files that don't exist.</summary>
     Task<IReadOnlyList<FsReadBytesResult?>> ReadBytesManyAsync(string handle, IReadOnlyList<string> paths, long offset, int length, CancellationToken cancellationToken = default);
 
+    /// <summary>Small text entries inside many archives under a handle (e.g. each mod jar's metadata); null for archives that can't be read.</summary>
+    Task<IReadOnlyList<ArchiveTextDto?>> ReadArchiveTextAsync(FsReadArchiveTextParams request, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Reading inside archives isn't available from this host.");
+
     Task<string?> KvGetAsync(string key, CancellationToken cancellationToken = default);
 
     Task KvSetAsync(string key, string value, CancellationToken cancellationToken = default);
@@ -225,6 +229,9 @@ public static class PluginRuntime
 
         public async Task<IReadOnlyList<FsReadBytesResult?>> ReadBytesManyAsync(string handle, IReadOnlyList<string> paths, long offset, int length, CancellationToken cancellationToken = default) =>
             (await connection.RequestAsync<FsReadBytesManyResult>(Methods.HostFsReadBytesMany, new FsReadBytesManyParams(handle, paths, offset, length), Timeout, cancellationToken).ConfigureAwait(false))!.Results;
+
+        public async Task<IReadOnlyList<ArchiveTextDto?>> ReadArchiveTextAsync(FsReadArchiveTextParams request, CancellationToken cancellationToken = default) =>
+            (await connection.RequestAsync<FsReadArchiveTextResult>(Methods.HostFsReadArchiveText, request, TimeSpan.FromMinutes(2), cancellationToken).ConfigureAwait(false))!.Results;
 
         public async Task<IReadOnlyList<string>> ListAsync(string handle, string path = "", CancellationToken cancellationToken = default) =>
             (await connection.RequestAsync<FsListResult>(Methods.HostFsList, new FsListParams(handle, path), Timeout, cancellationToken).ConfigureAwait(false))!.Entries;

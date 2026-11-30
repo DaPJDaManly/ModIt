@@ -40,6 +40,7 @@ public static class Methods
     public const string HostFsList = "host/fs.list";
     public const string HostFsReadBytes = "host/fs.readBytes";
     public const string HostFsReadBytesMany = "host/fs.readBytesMany";
+    public const string HostFsReadArchiveText = "host/fs.readArchiveText";
     public const string HostKvGet = "host/kv.get";
     public const string HostKvSet = "host/kv.set";
     public const string HostKvDelete = "host/kv.delete";
@@ -266,6 +267,9 @@ public sealed record GenerateFilesParams
 {
     public required string GameType { get; init; }
 
+    /// <summary>The game's settings (e.g. mod loader and game version).</summary>
+    public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
+
     public required string ProfileName { get; init; }
 
     public required IReadOnlyList<RootViewDto> Roots { get; init; }
@@ -278,8 +282,25 @@ public sealed record GenerateFilesParams
 
 public sealed record GeneratedFileDto(string RootId, string RelPath, string Content);
 
-/// <summary>Severity: "error" | "warning" | "info".</summary>
-public sealed record DiagnosticDto(string Severity, string Code, string Message);
+/// <summary>
+/// Severity: "error" | "warning" | "info". ModId: for Code "missing-mod", the id of the mod that is needed, so ModIt can
+/// look for it on the game's mod sources.
+/// </summary>
+public sealed record DiagnosticDto(string Severity, string Code, string Message, string? ModId = null);
+
+/// <summary>
+/// Reads small text files inside many archives at once (e.g. each .jar's mod metadata), and lists entry names under
+/// <see cref="ListPrefixes"/> (e.g. bundled jars). ≤ 500 archives, ≤ 8 entry names, ≤ 4 prefixes, ≤ 256 KiB per entry.
+/// </summary>
+public sealed record FsReadArchiveTextParams(string Handle, IReadOnlyList<string> Archives, IReadOnlyList<string> Entries, int MaxBytes)
+{
+    public IReadOnlyList<string> ListPrefixes { get; init; } = [];
+}
+
+/// <summary>Per archive (same order; null when it isn't there or isn't a readable zip): the entries found, and listed names.</summary>
+public sealed record ArchiveTextDto(IReadOnlyDictionary<string, string> Entries, IReadOnlyList<string> Listed);
+
+public sealed record FsReadArchiveTextResult(IReadOnlyList<ArchiveTextDto?> Results);
 
 public sealed record GenerateFilesResult
 {

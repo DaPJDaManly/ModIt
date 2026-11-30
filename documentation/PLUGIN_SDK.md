@@ -210,6 +210,7 @@ All host methods are checked against granted permissions. A denial returns `MIT-
 | `host/fs.readText {handle, maxBytes}` | same | â¤ 4 MiB, UTF-8/UTF-16 detection |
 | `host/fs.readBytes {handle, offset, length}` | same | â¤ 1 MiB per call, for header parsing (e.g., ESP flags) |
 | `host/fs.readBytesMany {handle, paths, offset, length}` | same | â¤ 500 paths, â¤ 64 KiB each, â¤ 8 MiB total; missing files are `null` (implemented in M6) |
+| `host/fs.readArchiveText {handle, archives, entries, maxBytes, listPrefixes}` | same | Named text entries inside up to 500 zip/jar files (up to 8 names, 256 KiB each, 8 MiB total), plus entry names under up to 4 prefixes; unreadable archives are `null`. Nothing is extracted. The Minecraft plugin uses it to read each mod jar's own description |
 | `host/fs.writeText {handle, content}` | `plugindata` only, or a generated file through the deploy engine | Direct writes into game folders are not allowed. Use `game.deployRules` / generated files. |
 | `host/fs.hash {handle, algo}` | read on root | sha256, sha1, md5, xxh128 |
 

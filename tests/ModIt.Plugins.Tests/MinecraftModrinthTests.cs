@@ -117,6 +117,47 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         Assert.Empty(core.Library.ListMods(core.ResolveGame("mc").Id));
     }
 
+    /// <summary>
+    /// Check dependencies reads each jar's own description through the sandboxed plugin: a requirement only listed in
+    /// the jar is found (and fetched from Modrinth by its id), and mods for another Minecraft version or loader are named.
+    /// </summary>
+    [Fact]
+    public void CheckDependencies_ReadsTheJars_FindsMissingWrongVersionAndWrongLoader()
+    {
+        _web.Projects.Add(new("REESE001", "reeses-sodium-options", "Reese's Sodium Options", "FlashyReese"));
+        _web.Versions.Add(new("REESEV01", "REESE001", "1.8.0", ["fabric"], ["1.21.1"], "reeses-sodium-options-1.8.0.jar", FakeModrinth.Jar("fabric", "reeses_sodium_options", "1.8.0"), []));
+        var (core, _, _) = Start();
+        var dir = Path.Combine(_root, "downloads");
+        Directory.CreateDirectory(dir);
+        void Add(string file, byte[] bytes)
+        {
+            var path = Path.Combine(dir, file);
+            File.WriteAllBytes(path, bytes);
+            var installed = core.InstallMod("mc", path);
+            core.AddModToProfile("mc", "Main", installed.Mod.Name);
+        }
+
+        Add("sodiumoptionsapi-1.0.10.jar", FakeThunderstore.Zip(("fabric.mod.json",
+            """{ "schemaVersion": 1, "id": "sodiumoptionsapi", "name": "Sodium Options API", "version": "1.0.10", "depends": { "reeses_sodium_options": "*", "minecraft": "~1.21.1" } }""")));
+        Add("oldmod-1.20.jar", FakeThunderstore.Zip(("fabric.mod.json",
+            """{ "schemaVersion": 1, "id": "oldmod", "name": "Old Mod", "version": "2.0", "depends": { "minecraft": "1.20.x" } }""")));
+        Add("create-neoforge-6.0.jar", FakeModrinth.Jar("neoforge", "create", "6.0"));
+
+        var report = core.CheckDependencies("mc", "Main");
+        Assert.Equal(3, report.Unchecked.Count); // added from files, so no site to ask; their own descriptions were read
+        var missing = Assert.Single(report.Missing);
+        Assert.Equal(("reeses-sodium-options", "modit.source.modrinth"), (missing.PackageId, missing.Source));
+        Assert.Contains("Sodium Options API", missing.Detail, StringComparison.Ordinal);
+        Assert.Contains(report.Problems, p => p.Code == "wrong-minecraft" && p.Message.Contains("Old Mod", StringComparison.Ordinal));
+        Assert.Contains(report.Problems, p => p.Code == "wrong-loader" && p.Message.Contains("NeoForge", StringComparison.Ordinal));
+        Assert.Contains(core.PreviewDeploy("mc", "Main").Generated!.Diagnostics, d => d.Code == "wrong-minecraft"); // shown before deploying too
+
+        core.AddMissingDependencies("mc", "Main", report.Missing);
+        var after = core.CheckDependencies("mc", "Main");
+        Assert.Empty(after.Missing);
+        Assert.DoesNotContain(after.Problems, p => p.Code == "missing-mod");
+    }
+
     [Fact]
     public void LocalFiles_ModsResourcePacksAndDataPacks()
     {

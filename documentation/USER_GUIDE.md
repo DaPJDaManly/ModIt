@@ -74,7 +74,12 @@ it or finish it. Nothing is left half-done.
 **Restore game folder** removes everything ModIt deployed and restores the originals it backed up.
 **Verify** checks that deployed files still match; **Verify and repair** fixes them.
 
-**Check dependencies** (on the Mods tab of games with a mod site) asks the site what each mod in the profile requires, at the version you have, and lists required mods the profile lacks or has turned off, with which mods need them. **Add them** turns on the ones that are off and downloads the rest, along with anything they need in turn. Mods added from a file can't be checked. With hundreds of mods it takes a minute or two, because Modrinth limits how fast it can be asked.
+**Check dependencies** (on the Mods tab of games with a mod site) asks the site what each mod in the profile requires, at the version you have. For Minecraft it also reads each mod's own description inside its .jar, which is what the game itself checks when it starts. It lists:
+- required mods the profile lacks or has turned off, and which mods need them (including requirements written only in the jar, not on the site);
+- mods that can't run together, and mods that need a different version of another mod;
+- mods made for another Minecraft version or mod loader, mods installed twice, and files that aren't valid mods.
+
+**Add them** turns on missing mods that are off and downloads the rest from the mod site, along with anything they need in turn. **Copy the list** puts the whole report on the clipboard. The same problems show on the Overview before you deploy. Mods added from a file can't be checked with the site, but their jars are still read. With hundreds of mods it takes a minute or two, because Modrinth limits how fast it can be asked.
 
 If files ModIt deployed have been removed from the game folder since (by hand or by another program), **Play** says so and offers to put them back from the library before starting. Otherwise mods would be missing the libraries they need.
 

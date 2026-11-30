@@ -110,6 +110,7 @@ internal sealed class HostBroker
             Methods.HostFsReadText => ReadText(Parse<FsReadTextParams>(parameters)),
             Methods.HostFsReadBytes => ReadBytes(Parse<FsReadBytesParams>(parameters)),
             Methods.HostFsReadBytesMany => ReadBytesMany(Parse<FsReadBytesManyParams>(parameters)),
+            Methods.HostFsReadArchiveText => ReadArchiveText(Parse<FsReadArchiveTextParams>(parameters)),
             Methods.HostFsList => List(Parse<FsListParams>(parameters)),
             Methods.HostKvGet => KvGet(Parse<KvGetParams>(parameters)),
             Methods.HostKvSet => KvSet(Parse<KvSetParams>(parameters)),
@@ -425,6 +426,63 @@ internal sealed class HostBroker
         }
 
         return JsonSerializer.SerializeToNode(new FsReadBytesManyResult(results), JsonRpcConnection.JsonOptions);
+    }
+
+    /// <summary>
+    /// Reads named small text entries inside many zip archives (e.g. mod metadata inside each .jar) and lists entry names
+    /// under a few prefixes. Archives are opened read-only; entries over the size limit are skipped, never decompressed.
+    /// </summary>
+    private JsonNode? ReadArchiveText(FsReadArchiveTextParams p)
+    {
+        RequireFor(p.Handle, Methods.HostFsReadArchiveText);
+        if (p.Archives.Count > 500 || p.Entries.Count > 8 || p.ListPrefixes.Count > 4)
+        {
+            Deny(Methods.HostFsReadArchiveText, "too many archives, entries or prefixes in one call", RpcErrorCodes.InvalidParams, ErrorCodes.LimitExceeded);
+        }
+
+        var max = Math.Clamp(p.MaxBytes, 1, 256 * 1024);
+        var budget = 8L * 1024 * 1024; // whole response, so it fits the message limit
+        var results = new List<ArchiveTextDto?>(p.Archives.Count);
+        foreach (var archive in p.Archives)
+        {
+            try
+            {
+                var full = ResolveFile(Methods.HostFsReadArchiveText, p.Handle, archive);
+                using var zip = System.IO.Compression.ZipFile.OpenRead(full);
+                var entries = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var name in p.Entries)
+                {
+                    var entry = zip.GetEntry(name);
+                    if (entry is null || entry.Length > max || entry.Length > budget)
+                    {
+                        continue;
+                    }
+
+                    using var stream = entry.Open();
+                    var buffer = new byte[entry.Length];
+                    stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+                    budget -= buffer.Length;
+                    entries[name] = Encoding.UTF8.GetString(buffer);
+                }
+
+                var listed = p.ListPrefixes.Count == 0
+                    ? []
+                    : zip.Entries.Select(e => e.FullName).Where(n => p.ListPrefixes.Any(prefix => n.StartsWith(prefix, StringComparison.Ordinal))).Take(200).ToList();
+                budget -= listed.Sum(n => (long)n.Length);
+                results.Add(new ArchiveTextDto(entries, listed));
+            }
+            catch (RpcErrorException ex) when (ex.ModItCode == ErrorCodes.InvalidHandle && !ex.Message.StartsWith("Denied", StringComparison.Ordinal))
+            {
+                results.Add(null); // missing file
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                results.Add(null); // not a readable zip
+            }
+        }
+
+        _audit.Record(_pluginId, Methods.HostFsReadArchiveText, "allowed", $"{p.Archives.Count} archive(s)");
+        return JsonSerializer.SerializeToNode(new FsReadArchiveTextResult(results), JsonRpcConnection.JsonOptions);
     }
 
     private JsonNode? List(FsListParams p)

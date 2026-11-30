@@ -1,0 +1,265 @@
+using System.IO.Compression;
+using ModIt.Game.Minecraft;
+using ModIt.Plugins.Protocol;
+
+namespace ModIt.Fuzz.Tests;
+
+/// <summary>
+/// The Minecraft plugin's pre-deploy check: requirements, incompatibilities, wrong loader and wrong Minecraft version,
+/// read from the metadata each mod jar carries (shapes copied from real Fabric, Quilt, NeoForge and Forge mods).
+/// </summary>
+public sealed class MinecraftCompatibilityTests
+{
+    private static MinecraftGame.JarInfo Jar(string file, string entry, string text, params string[] bundled) =>
+        MinecraftGame.ReadJar(file, new Dictionary<string, string> { [entry] = text }, bundled);
+
+    private static MinecraftGame.JarInfo NeoMod(string file, string id, string name, string version, string deps = "", string mcRange = "[1.21.1,1.21.2)") =>
+        Jar(file, "META-INF/neoforge.mods.toml", $$"""
+            modLoader="javafml"
+            loaderVersion="[4,)"
+            license="MIT"
+            [[mods]]
+            modId="{{id}}"
+            version="{{version}}"
+            displayName="{{name}}"
+            description='''
+            A mod. [[mods]] inside a description must not confuse the reader.
+            '''
+            [[dependencies.{{id}}]]
+                modId="neoforge"
+                type="required"
+                versionRange="[21.1,)"
+                ordering="NONE"
+                side="BOTH"
+            [[dependencies.{{id}}]]
+                modId="minecraft"
+                type="required"
+                versionRange="{{mcRange}}"
+                ordering="NONE"
+                side="BOTH"
+            {{deps}}
+            """);
+
+    [Fact]
+    public void MissingRequiredMods_AreFound_WithWhoNeedsThem()
+    {
+        var jars = new[]
+        {
+            NeoMod("sodiumdynamiclights-neoforge-1.0.10-1.21.1.jar", "sodiumdynamiclights", "Sodium Dynamic Lights", "1.0.10", """
+                [[dependencies.sodiumdynamiclights]]
+                    modId="reeses_sodium_options"
+                    type="required"
+                    versionRange="[1.8,)"
+                    side="CLIENT"
+                [[dependencies.sodiumdynamiclights]]
+                    modId="some_server_thing"
+                    type="required"
+                    side="SERVER"
+                [[dependencies.sodiumdynamiclights]]
+                    modId="optional_thing"
+                    type="optional"
+                """),
+        };
+
+        var problems = MinecraftGame.Check(jars, "neoforge", "1.21.1");
+        var missing = Assert.Single(problems);
+        Assert.Equal(("error", "missing-mod", "reeses_sodium_options"), (missing.Severity, missing.Code, missing.ModId));
+        Assert.Contains("Sodium Dynamic Lights", missing.Message, StringComparison.Ordinal);
+
+        // With it present, nothing is reported.
+        var withIt = jars.Append(NeoMod("reeses-sodium-options-neoforge-1.8.3.jar", "reeses_sodium_options", "Reese's Sodium Options", "1.8.3")).ToList();
+        Assert.Empty(MinecraftGame.Check(withIt, "neoforge", "1.21.1"));
+    }
+
+    [Fact]
+    public void WrongLoader_WrongMinecraft_Incompatible_Duplicate_AndTooOldDependency_AreReported()
+    {
+        var fabricOnly = Jar("sodium-fabric-0.6.0+mc1.21.1.jar", "fabric.mod.json", """
+            { "schemaVersion": 1, "id": "sodium", "name": "Sodium", "version": "0.6.0", "depends": { "minecraft": "~1.21.1" } }
+            """);
+        var oldMc = NeoMod("oldmod-1.20.1.jar", "oldmod", "Old Mod", "2.0", mcRange: "[1.20.1,1.20.2)");
+        var breaker = NeoMod("optifine-like.jar", "shinyrender", "Shiny Render", "1.0", """
+            [[dependencies.shinyrender]]
+                modId="embeddium"
+                type="incompatible"
+                reason="Both replace the renderer"
+            """);
+        var embeddium = NeoMod("embeddium-1.0.jar", "embeddium", "Embeddium", "1.0");
+        var embeddiumCopy = NeoMod("embeddium-1.1.jar", "embeddium", "Embeddium", "1.1");
+        var needsNewLib = NeoMod("needy.jar", "needy", "Needy", "1.0", """
+            [[dependencies.needy]]
+                modId="geckolib"
+                type="required"
+                versionRange="[4.5,)"
+            """);
+        var oldLib = NeoMod("geckolib-4.2.jar", "geckolib", "GeckoLib", "4.2.0");
+
+        var problems = MinecraftGame.Check([fabricOnly, oldMc, breaker, embeddium, embeddiumCopy, needsNewLib, oldLib], "neoforge", "1.21.1");
+        Assert.Contains(problems, p => p is { Code: "wrong-loader", Severity: "error" } && p.Message.Contains("Sodium", StringComparison.Ordinal) && p.Message.Contains("Fabric", StringComparison.Ordinal));
+        Assert.Contains(problems, p => p is { Code: "wrong-minecraft", Severity: "error" } && p.Message.Contains("Old Mod", StringComparison.Ordinal) && p.Message.Contains("[1.20.1,1.20.2)", StringComparison.Ordinal));
+        Assert.Contains(problems, p => p is { Code: "incompatible", Severity: "error" } && p.Message.Contains("Shiny Render", StringComparison.Ordinal) && p.Message.Contains("Embeddium", StringComparison.Ordinal));
+        Assert.Contains(problems, p => p is { Code: "duplicate-mod", Severity: "error" } && p.Message.Contains("embeddium-1.0.jar", StringComparison.Ordinal) && p.Message.Contains("embeddium-1.1.jar", StringComparison.Ordinal));
+        Assert.Contains(problems, p => p is { Code: "wrong-version", Severity: "error" } && p.Message.Contains("GeckoLib", StringComparison.Ordinal) && p.Message.Contains("4.2.0", StringComparison.Ordinal));
+        Assert.DoesNotContain(problems, p => p.Code == "missing-mod");
+    }
+
+    [Fact]
+    public void Fabric_Provides_BundledJars_AndConnector_AreRespected()
+    {
+        var api = Jar("fabric-api-0.110.0+1.21.1.jar", "fabric.mod.json", """
+            { "schemaVersion": 1, "id": "fabric-api", "name": "Fabric API", "version": "0.110.0+1.21.1", "depends": { "fabricloader": ">=0.16" } }
+            """, "META-INF/jars/fabric-networking-api-v1-4.3.0+56ec7ac6d1.jar", "META-INF/jars/fabric-api-base-0.4.42+6573ed8c19.jar");
+        var mod = Jar("cool-fabric.jar", "fabric.mod.json", """
+            { "schemaVersion": 1, "id": "cool", "name": "Cool", "version": "1.0",
+              "depends": { "fabric-networking-api-v1": "*", "fabric": "*", "minecraft": ["1.21", "1.21.1"], "java": ">=21" },
+              "breaks": { "badmod": "<2.0" }, "provides": ["cool_alias"] }
+            """);
+        var badNew = Jar("badmod.jar", "fabric.mod.json", """{ "schemaVersion": 1, "id": "badmod", "name": "Bad Mod", "version": "2.1" }""");
+        Assert.Equal("", string.Join(" | ", MinecraftGame.Check([api, mod, badNew], "fabric", "1.21.1").Select(p => p.Message))); // breaks only below 2.0
+
+        var badOld = Jar("badmod.jar", "fabric.mod.json", """{ "schemaVersion": 1, "id": "badmod", "name": "Bad Mod", "version": "1.5" }""");
+        Assert.Contains(MinecraftGame.Check([api, mod, badOld], "fabric", "1.21.1"), p => p.Code == "incompatible");
+
+        // Quilt runs Fabric mods; NeoForge does too with Sinytra Connector installed.
+        Assert.Empty(MinecraftGame.Check([api, mod], "quilt", "1.21.1"));
+        Assert.Contains(MinecraftGame.Check([api, mod], "neoforge", "1.21.1"), p => p.Code == "wrong-loader");
+        var connector = NeoMod("connector.jar", "connectormod", "Sinytra Connector", "2.0.0");
+        Assert.DoesNotContain(MinecraftGame.Check([api, mod, connector], "neoforge", "1.21.1"), p => p.Code == "wrong-loader");
+
+        // A multi-loader jar uses the description for the instance's loader.
+        var both = MinecraftGame.ReadJar("collective.jar", new Dictionary<string, string>
+        {
+            ["fabric.mod.json"] = """{ "schemaVersion": 1, "id": "collective", "version": "8.0", "depends": { "minecraft": "1.21.1" } }""",
+            ["META-INF/neoforge.mods.toml"] = "modLoader=\"javafml\"\n[[mods]] #mandatory\nmodId=\"collective\"\nversion=\"8.0\"\n",
+        }, []);
+        Assert.Empty(MinecraftGame.Check([both], "neoforge", "1.21.1"));
+        Assert.Empty(MinecraftGame.Check([both], "fabric", "1.21.1"));
+    }
+
+    [Theory]
+    [InlineData("1.21.1", "[1.21.1,1.21.2)", "neoforge", true)]
+    [InlineData("1.21.1", "[1.21,1.21.1]", "neoforge", true)]
+    [InlineData("1.21.1", "[1.20.1,1.20.2)", "neoforge", false)]
+    [InlineData("1.21.1", "[1.21.1]", "forge", true)]
+    [InlineData("1.21.1", "[1.20,1.21),[1.21.1,)", "forge", true)]
+    [InlineData("1.21.1", "1.20.1", "forge", true)] // a bare Maven version is only a recommendation
+    [InlineData("1.21.1", "~1.21.1", "fabric", true)]
+    [InlineData("1.21.1", "~1.21", "fabric", true)]
+    [InlineData("1.22", "~1.21", "fabric", false)]
+    [InlineData("1.21.1", "1.21.x", "fabric", true)]
+    [InlineData("1.21.10", "1.21.x", "fabric", true)]
+    [InlineData("1.20.6", "1.21.x", "fabric", false)]
+    [InlineData("1.21.1", ">=1.21 <=1.21.1", "fabric", true)]
+    [InlineData("1.21.3", ">=1.21 <=1.21.1", "fabric", false)]
+    [InlineData("1.21.1", ">=1.21.2-beta.1", "fabric", false)]
+    [InlineData("1.21.1", "1.20.1 || 1.21.1", "fabric", true)]
+    [InlineData("1.21.1", "*", "fabric", true)]
+    public void VersionRanges(string version, string range, string loader, bool expected) =>
+        Assert.Equal(expected, MinecraftGame.Satisfies(version, range, loader));
+
+    /// <summary>Cases from a real NeoForge 1.21.1 crash report and the mods in that instance.</summary>
+    [Fact]
+    public void RealWorldCases_MatchWhatNeoForgeDoes()
+    {
+        // "Mod nostalgic_tweaks only supports sodium 0.6 or above, and below 0.7-alpha. Currently, sodium is 0.8.13+mc1.21.1"
+        var tweaks = NeoMod("NostalgicTweaks-mc1.21.1-NeoForge-2.0.0-beta.922.jar", "nostalgic_tweaks", "Nostalgic Tweaks", "2.0.0-beta.922", """
+            [[dependencies.nostalgic_tweaks]]
+                modId="sodium"
+                type="optional"
+                versionRange="[0.6,0.7-alpha)"
+            """);
+        var sodium = NeoMod("sodium-neoforge-0.8.13+mc1.21.1.jar", "sodium", "Sodium", "0.8.13+mc1.21.1");
+        Assert.Contains(MinecraftGame.Check([tweaks, sodium], "neoforge", "1.21.1"), p => p is { Code: "wrong-version", Severity: "error" } && p.Message.Contains("Nostalgic Tweaks", StringComparison.Ordinal));
+        Assert.Empty(MinecraftGame.Check([tweaks], "neoforge", "1.21.1")); // optional and absent: fine
+
+        // "File Structory_Towers_26.2_v1.0.17.jar is not a valid mod file: Missing ModLoader"
+        var structory = Jar("Structory_Towers_26.2_v1.0.17.jar", "META-INF/neoforge.mods.toml", "license=\"x\"\n[[mods]]\n    modId=\"structory_towers\"\n    version=\"1.0.17\"\n");
+        Assert.Equal("invalid-mod", Assert.Single(MinecraftGame.Check([structory], "neoforge", "1.21.1")).Code);
+
+        // Mods built for 1.21.1 that declare "[1.21,1.21.1)" still load on 1.21.1 (NeoForge didn't object).
+        Assert.Empty(MinecraftGame.Check([NeoMod("NaturesCompass-1.21.1-3.4.0-neoforge.jar", "naturescompass", "Nature's Compass", "1.21.1-3.4.0", mcRange: "[1.21,1.21.1)")], "neoforge", "1.21.1"));
+
+        // Kotlin for Forge and Sinytra Connector have no mod description of their own; their file names count.
+        var needsKotlin = NeoMod("create_jetpack-forge-5.2.1.jar", "create_jetpack", "Create Jetpack", "5.2.1", """
+            [[dependencies.create_jetpack]]
+                modId="kotlinforforge"
+                type="required"
+            """);
+        var kff = MinecraftGame.ReadJar("kotlinforforge-5.13.0-all.jar", new Dictionary<string, string>(), ["META-INF/jarjar/thedarkcolour.kffmod-5.13.0.jar"]);
+        Assert.Equal("missing-mod", Assert.Single(MinecraftGame.Check([needsKotlin], "neoforge", "1.21.1")).Code);
+        Assert.Empty(MinecraftGame.Check([needsKotlin, kff], "neoforge", "1.21.1"));
+        var fabricMod = Jar("antique-atlas-3.1.2+1.21.jar", "fabric.mod.json", """{ "schemaVersion": 1, "id": "antique_atlas", "version": "3.1.2", "depends": { "connector": "*" } }""");
+        var connector = MinecraftGame.ReadJar("connector-2.0.0-beta.17+1.21.1-full.jar", new Dictionary<string, string>(), []);
+        Assert.Empty(MinecraftGame.Check([fabricMod, connector], "neoforge", "1.21.1"));
+    }
+
+    [Theory]
+    [InlineData("1.21.1-3.16.4", "1.21.1-3.16", 1)]
+    [InlineData("1.21.1-3.16.4", "1.21.1-3.17", -1)]
+    [InlineData("1.21.1-3.8.5", "1.21-3.2.3", 1)]
+    [InlineData("1.21.1-93-NEOFORGE", "1.21-87", 1)]
+    [InlineData("0.8.13+mc1.21.1", "0.7-alpha", 1)]
+    [InlineData("0.7-alpha", "0.7", -1)]
+    [InlineData("0.7-beta", "0.7-alpha", 1)]
+    [InlineData("1.21", "1.21.0", 0)]
+    [InlineData("1.21.10", "1.21.9", 1)]
+    [InlineData("2.0.0-beta.922", "2.0.0-beta.95", 1)]
+    [InlineData("3.7.0+1.21.1-neoforge", "3.8.1", -1)]
+    public void VersionOrder(string a, string b, int expected) =>
+        Assert.Equal(expected, Math.Sign(MinecraftGame.CompareVersions(a, b)));
+
+    [Fact]
+    public void BundledJarNames_GiveTheirModIds()
+    {
+        Assert.Equal("fabric-api-base", MinecraftGame.BundledId("fabric-api-base-0.4.42+6573ed8c19.jar"));
+        Assert.Equal("mixinextras", MinecraftGame.BundledId("mixinextras-neoforge-0.4.1.jar"));
+        Assert.Equal("jei", MinecraftGame.BundledId("jei-1.21.1-neoforge-19.21.0.jar"));
+    }
+
+    [Fact]
+    public void BrokenMetadata_IsIgnored_NotFatal()
+    {
+        var garbage = new[]
+        {
+            Jar("a.jar", "fabric.mod.json", "{ not json"),
+            Jar("b.jar", "fabric.mod.json", "[1,2,3]"),
+            Jar("c.jar", "META-INF/neoforge.mods.toml", "[[mods]]\nmodId=\nversion=\"'''\n[[dependencies.\n"),
+            Jar("d.jar", "quilt.mod.json", "{\"quilt_loader\": {\"id\": 5}}"),
+        };
+        var problems = MinecraftGame.Check(garbage, "neoforge", "1.21.1");
+        Assert.All(problems, p => Assert.NotEqual("missing-mod", p.Code));
+    }
+
+    /// <summary>
+    /// Opt-in: MODIT_MC_JARS=&lt;mods folder&gt; (with MODIT_MC_LOADER, MODIT_MC_VERSION) checks real jars read-only and
+    /// writes what it found to %TEMP%\modit-mc-check.txt.
+    /// </summary>
+    [Fact]
+    public void RealModsFolder()
+    {
+        var folder = Environment.GetEnvironmentVariable("MODIT_MC_JARS");
+        Assert.SkipUnless(folder is { Length: > 0 } && Directory.Exists(folder), "Set MODIT_MC_JARS to a mods folder to check real jars (read-only).");
+        string[] entries = ["fabric.mod.json", "quilt.mod.json", "META-INF/neoforge.mods.toml", "META-INF/mods.toml", "META-INF/MANIFEST.MF"];
+        var jars = new List<MinecraftGame.JarInfo>();
+        foreach (var file in Directory.EnumerateFiles(folder!, "*.jar"))
+        {
+            using var zip = ZipFile.OpenRead(file);
+            var found = new Dictionary<string, string>();
+            foreach (var e in entries)
+            {
+                if (zip.GetEntry(e) is { Length: < 256 * 1024 } entry)
+                {
+                    using var reader = new StreamReader(entry.Open());
+                    found[e] = reader.ReadToEnd();
+                }
+            }
+
+            var bundled = zip.Entries.Select(x => x.FullName).Where(n => n.StartsWith("META-INF/jars/", StringComparison.Ordinal) || n.StartsWith("META-INF/jarjar/", StringComparison.Ordinal)).ToList();
+            jars.Add(MinecraftGame.ReadJar(Path.GetFileName(file), found, bundled));
+        }
+
+        var problems = MinecraftGame.Check(jars, Environment.GetEnvironmentVariable("MODIT_MC_LOADER") ?? "neoforge", Environment.GetEnvironmentVariable("MODIT_MC_VERSION") ?? "1.21.1");
+        File.WriteAllLines(Path.Combine(Path.GetTempPath(), "modit-mc-check.txt"),
+            new[] { $"{jars.Count} jars, {jars.Count(j => j.Mods.Count == 0)} without readable metadata" }.Concat(problems.Select(p => $"[{p.Severity}] {p.Code}: {p.Message}")));
+    }
+}

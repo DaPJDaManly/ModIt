@@ -782,13 +782,68 @@ public sealed class ModItApp
             progress?.Report(new JobProgress("check", Interlocked.Increment(ref done), work.Count, item.Row.ModName));
         });
 
-        return new DependencyReport(
-            work.Count,
-            missing.OrderBy(m => m.Key, StringComparer.OrdinalIgnoreCase)
-                .Select(m => new MissingDependency(m.Key, m.Value.Source, m.Value.NeededBy.Order(StringComparer.OrdinalIgnoreCase).ToList(), enabledByName.ContainsKey(m.Key)))
-                .ToList(),
-            unchecked_,
-            failed.OrderBy(f => f.Item1, StringComparer.OrdinalIgnoreCase).ToList());
+        var result = missing.OrderBy(m => m.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(m => new MissingDependency(m.Key, m.Value.Source, m.Value.NeededBy.Order(StringComparer.OrdinalIgnoreCase).ToList(), enabledByName.ContainsKey(m.Key)))
+            .ToList();
+
+        // 2. What the game's plugin finds in the mods' own files (requirements authors didn't list on the site,
+        // incompatibilities, wrong game version or loader). A required mod it names is looked up on the mod sources.
+        var problems = new List<GameDiagnostic>();
+        progress?.Report(new JobProgress("check", work.Count, work.Count, "Reading the mods' own files"));
+        foreach (var d in PreviewDeploy(gameId, profileName).Generated?.Diagnostics ?? [])
+        {
+            if (d.Code == "missing-mod" && d.ModId is { } modId)
+            {
+                var already = result.Any(r => SameModId(r.PackageId, modId));
+                var found = already ? null : FindOnSources(gameKey, available, modId, context, cancellationToken);
+                if (already)
+                {
+                    continue;
+                }
+
+                if (found is { } f)
+                {
+                    result.Add(new MissingDependency(f.PackageId, f.Source, [], enabledByName.ContainsKey(f.PackageId)) { Detail = d.Message });
+                    continue;
+                }
+
+                problems.Add(d with { Message = d.Message + " No mod site ModIt can use has it under that name; look for it by name." });
+                continue;
+            }
+
+            problems.Add(d);
+        }
+
+        return new DependencyReport(work.Count, result, unchecked_, failed.OrderBy(f => f.Item1, StringComparer.OrdinalIgnoreCase).ToList())
+        {
+            Problems = problems,
+        };
+    }
+
+    /// <summary>"some_mod" and "some-mod" are the same mod id.</summary>
+    private static bool SameModId(string a, string b) =>
+        string.Equals(a.Replace('_', '-'), b.Replace('_', '-'), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A mod id from a mod's own files, looked up on the game's sources (sites usually name mods the same way).</summary>
+    private (string PackageId, string Source)? FindOnSources(string gameKey, IReadOnlySet<string> sources, string modId, IReadOnlyDictionary<string, string> context, CancellationToken cancellationToken)
+    {
+        foreach (var source in sources)
+        {
+            foreach (var candidate in new[] { modId.Replace('_', '-').ToLowerInvariant(), modId }.Distinct(StringComparer.Ordinal))
+            {
+                try
+                {
+                    var release = Sources.Resolve(source, gameKey, candidate, null, cancellationToken, context);
+                    return (release.PackageId, source);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // not on this source under that name
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Turns on required mods that are turned off, and installs the rest (with their own dependencies) into the profile.</summary>
@@ -1067,7 +1122,7 @@ public sealed class ModItApp
             resolution.Desired.Select(d => new GenerationFile(d.RootId, d.RelPath, Paths.StagingFile(d.StagingUid, d.RootId, d.RelPath),
                 modByStaging.GetValueOrDefault(d.StagingId, "?"))).ToList(),
             removed,
-            mods.Select(m => (m.ModName, (int)m.Priority)).ToList());
+            mods.Select(m => (m.ModName, (int)m.Priority)).ToList()) { Settings = definition.Settings };
 
         var generated = Integrations.GenerateFiles(game.PluginId, definition.GameType!, context, cancellationToken);
         if (generated is null || generated.Files.Count == 0)

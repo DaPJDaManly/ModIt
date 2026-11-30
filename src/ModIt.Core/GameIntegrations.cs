@@ -66,9 +66,14 @@ public sealed record GenerationContext(
     IReadOnlyDictionary<string, string> Roots,
     IReadOnlyList<GenerationFile> Files,
     IReadOnlySet<(string RootId, string PathKey)> Removed,
-    IReadOnlyList<(string Name, int Priority)> Mods);
+    IReadOnlyList<(string Name, int Priority)> Mods)
+{
+    /// <summary>The game's settings (e.g. mod loader and game version).</summary>
+    public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
+}
 
-public sealed record GameDiagnostic(string Severity, string Code, string Message);
+/// <summary>A problem a game integration found. ModId: for Code "missing-mod", the id of the needed mod.</summary>
+public sealed record GameDiagnostic(string Severity, string Code, string Message, string? ModId = null);
 
 public sealed record GeneratedFile(string RootId, string RelPath, string Content);
 

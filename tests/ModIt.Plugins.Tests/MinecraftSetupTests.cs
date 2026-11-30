@@ -394,7 +394,7 @@ public sealed class MinecraftSetupTests : IAsyncDisposable
 
         Start();
         var granted = _manager!.Get(Plugin)!.Permissions.Where(p => p.Granted).Select(p => p.Name).Order().ToList();
-        Assert.Equal(["game.setup", "net.http"], granted);
+        Assert.Equal(["fs.game.read", "game.setup", "net.http"], granted);
     }
 
     public async ValueTask DisposeAsync()

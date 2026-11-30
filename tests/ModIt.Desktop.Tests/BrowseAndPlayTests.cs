@@ -121,15 +121,18 @@ public sealed class BrowseAndPlayTests : IDisposable
         var missing = Assert.Single(report.Missing);
         Assert.Equal(("Test-Lib", true), (missing.PackageId, missing.Disabled));
         Assert.Equal(["Test-Main"], missing.NeededBy);
-        _dialogs.Confirms.Enqueue(true);
+        _dialogs.Choices.Enqueue(0); // "Add 1 missing mod(s)"
         await ws.CheckDependenciesCommand.ExecuteAsync(null);
-        Assert.Equal("1 required mod(s) missing", Assert.Single(_dialogs.ConfirmTitles));
         Assert.All(ws.Mods, m => Assert.True(m.Enabled));
 
         // The library removed from the profile: found, and added back.
         _core.RemoveModFromProfile("tg", "Default", "Test-Lib");
         Assert.False(Assert.Single(_core.CheckDependencies("tg", "Default").Missing).Disabled);
-        _dialogs.Confirms.Enqueue(true);
+        _dialogs.Choices.Enqueue(1); // "Copy the list" first: nothing changes
+        await ws.CheckDependenciesCommand.ExecuteAsync(null);
+        Assert.Contains("Test-Lib — needed by Test-Main", _dialogs.CopiedText, StringComparison.Ordinal);
+        Assert.Single(_core.CheckDependencies("tg", "Default").Missing); // copying changed nothing
+        _dialogs.Choices.Enqueue(0);
         await ws.CheckDependenciesCommand.ExecuteAsync(null);
         Assert.Equal(["Test-Lib", "Test-Main"], ws.Mods.Select(m => m.Name).Order());
         Assert.True(_core.CheckDependencies("tg", "Default").AllPresent);

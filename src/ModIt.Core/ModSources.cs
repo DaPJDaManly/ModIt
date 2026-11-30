@@ -149,7 +149,11 @@ public sealed record SourceInstallStep(string PackageId, string Version, bool Al
 public sealed record SourceInstallResult(IReadOnlyList<SourceInstallStep> Steps);
 
 /// <summary>A mod the profile's mods require that isn't in the profile (or is turned off there).</summary>
-public sealed record MissingDependency(string PackageId, string Source, IReadOnlyList<string> NeededBy, bool Disabled);
+public sealed record MissingDependency(string PackageId, string Source, IReadOnlyList<string> NeededBy, bool Disabled)
+{
+    /// <summary>Why it's needed, when the game's plugin found it (from the mods' own files) rather than the source.</summary>
+    public string? Detail { get; init; }
+}
 
 /// <summary>
 /// Result of checking a profile's dependencies: how many mods were checked with their source, what's missing,
@@ -157,5 +161,13 @@ public sealed record MissingDependency(string PackageId, string Source, IReadOnl
 /// </summary>
 public sealed record DependencyReport(int Checked, IReadOnlyList<MissingDependency> Missing, IReadOnlyList<string> Unchecked, IReadOnlyList<(string Mod, string Error)> Failed)
 {
+    /// <summary>
+    /// Other problems the game's plugin found in the mods' own files: incompatible mods, mods for another game version
+    /// or mod loader, duplicates, and required mods no mod source has.
+    /// </summary>
+    public IReadOnlyList<GameDiagnostic> Problems { get; init; } = [];
+
     public bool AllPresent => Missing.Count == 0;
+
+    public bool AllGood => Missing.Count == 0 && !Problems.Any(p => p.Severity is "error" or "warning");
 }
