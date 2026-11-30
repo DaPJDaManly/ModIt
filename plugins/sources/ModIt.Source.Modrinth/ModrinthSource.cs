@@ -116,7 +116,8 @@ public sealed partial class ModrinthSource : SourcePlugin
 
         var url = $"{Api}/project/{Uri.EscapeDataString(request.PackageId)}/version" + (query.Count == 0 ? "" : "?" + string.Join('&', query));
         var versions = await GetAsync<List<MrVersion>>(url, cancellationToken, notFound: $"'{request.PackageId}' was not found on Modrinth.");
-        return new SourceVersionsResult(versions.Select(v => v.VersionNumber).Where(n => !string.IsNullOrEmpty(n)).Distinct().Take(50).ToList());
+        var listed = versions.Where(v => !string.IsNullOrEmpty(v.VersionNumber)).DistinctBy(v => v.VersionNumber).Take(50).ToList();
+        return new SourceVersionsResult(listed.Select(v => v.VersionNumber).ToList()) { Files = listed.Select(v => Primary(v)?.Url).ToList() };
     }
 
     public override async Task<DownloadTicket> DownloadAsync(SourceDownloadParams request, CancellationToken cancellationToken)

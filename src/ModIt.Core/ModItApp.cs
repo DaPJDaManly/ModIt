@@ -867,44 +867,64 @@ public sealed class ModItApp
         };
     }
 
-    /// <summary>The versions a "change-version" fix can switch to, newest first, from the mod's source (suiting this game's settings).</summary>
-    public IReadOnlyList<string> VersionChoices(string gameId, string profileName, GameDiagnosticAction action, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// The versions a "change-version" fix can switch to (newest first, from the mod's source, suiting this game's
+    /// settings) and the one to recommend: the newest that meets what's needed. With nothing specific needed, that's
+    /// the newest. Otherwise each candidate's own files are read from the site (only a few kilobytes each) and the game
+    /// plugin judges the version inside them, by the game's own rules (Exact); when a file can't be read, its name on
+    /// the site is used instead.
+    /// </summary>
+    public VersionOptions VersionChoices(string gameId, string profileName, GameDiagnosticAction action, CancellationToken cancellationToken = default)
     {
         if (action.Kind != "change-version" || action.Mods.Count == 0 || SourceOf(gameId, profileName, action.Mods[0]) is not { } origin)
         {
-            return [];
+            return VersionOptions.None;
         }
 
+        IReadOnlyList<SourceVersion> versions;
         try
         {
-            return Sources.Versions(origin.Source, GameKey(gameId)!, origin.Package, cancellationToken, SourceContext(gameId));
+            versions = Sources.Versions(origin.Source, GameKey(gameId)!, origin.Package, cancellationToken, SourceContext(gameId));
         }
         catch (ModItException)
         {
-            return [];
+            return VersionOptions.None;
         }
-    }
 
-    /// <summary>
-    /// The version to recommend for a "change-version" fix, among <paramref name="choices"/> (newest first): the game
-    /// plugin picks the newest that meets what's needed; with nothing specific needed, the newest. Null if none fits.
-    /// </summary>
-    public string? RecommendedVersion(string gameId, GameDiagnosticAction action, IReadOnlyList<string> choices, CancellationToken cancellationToken = default)
-    {
+        var choices = versions.Select(v => v.Version).ToList();
         if (choices.Count == 0)
         {
-            return null;
+            return VersionOptions.None;
+        }
+
+        if (action.Range is null)
+        {
+            return new VersionOptions(choices, choices[0], Exact: true);
         }
 
         var game = ResolveGame(gameId);
         var definition = GameDefinition.FromJson(game.DefinitionJson);
-        if (definition.GameType is null || !Integrations.IsAvailable(game.PluginId))
+        var type = Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType);
+        if (type is null || !Integrations.IsAvailable(game.PluginId))
         {
-            return action.Range is null ? choices[0] : null;
+            return new VersionOptions(choices, null, false);
         }
 
-        var pick = Integrations.PickVersion(game.PluginId, definition.GameType, action.Range, choices, definition.Settings, cancellationToken);
-        return pick is not null && choices.Contains(pick, StringComparer.Ordinal) ? pick : null;
+        // Newest first; stop at the first that fits. Each check reads that candidate's own files when possible.
+        foreach (var candidate in versions.Take(15))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var metadata = type.ModInfoFiles.Count > 0 && candidate.FileUrl is { } url
+                ? Sources.PeekArchive(origin.Source, url, type.ModInfoFiles, cancellationToken)
+                : null;
+            var pick = Integrations.PickVersion(game.PluginId, type.GameType, action.Range, action.ModId, [candidate.Version], [metadata], definition.Settings, cancellationToken);
+            if (pick is not null && pick.Version == candidate.Version)
+            {
+                return new VersionOptions(choices, pick.Version, pick.Exact);
+            }
+        }
+
+        return new VersionOptions(choices, null, false);
     }
 
     /// <summary>

@@ -38,6 +38,12 @@ public sealed class FakeModrinth : HttpMessageHandler
 
     public ConcurrentQueue<string> Requests { get; } = new();
 
+    /// <summary>File requests answered with a part of the file (range requests).</summary>
+    public ConcurrentQueue<string> RangeRequests { get; } = new();
+
+    /// <summary>Answer range requests with 206 (like Modrinth's CDN); false sends whole files instead.</summary>
+    public bool SupportRanges { get; set; } = true;
+
     public bool CorruptHashes { get; set; }
 
     /// <summary>A minimal mod jar: fabric.mod.json or META-INF/neoforge.mods.toml.</summary>
@@ -62,7 +68,23 @@ public sealed class FakeModrinth : HttpMessageHandler
             }
 
             var v = Versions.FirstOrDefault(x => x.Url == uri.AbsoluteUri);
-            return Task.FromResult(v is null ? new HttpResponseMessage(HttpStatusCode.NotFound) : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(v.File) });
+            if (v is null)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            }
+
+            // Like a real CDN: "Range: bytes=-N" (the last N bytes) or "bytes=a-b" gets 206 with Content-Range.
+            if (SupportRanges && request.Headers.Range?.Ranges.FirstOrDefault() is { } r)
+            {
+                RangeRequests.Enqueue(uri.AbsoluteUri);
+                var total = v.File.Length;
+                var (from, to) = r.From is null ? (Math.Max(0, total - (int)r.To!.Value), total - 1) : ((int)r.From.Value, (int)Math.Min(r.To ?? total - 1, total - 1));
+                var part = new ByteArrayContent(v.File[from..(to + 1)]);
+                part.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(from, to, total);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = part });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(v.File) });
         }
 
         if (uri.Host != "api.modrinth.com")

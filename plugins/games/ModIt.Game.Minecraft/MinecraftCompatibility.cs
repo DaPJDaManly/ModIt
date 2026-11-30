@@ -152,7 +152,7 @@ public sealed partial class MinecraftGame
         DiagnosticActionDto? Remove(JarInfo jar, DeclaredMod? mod) =>
             ModOf(jar) is { } m ? new DiagnosticActionDto("remove", $"Remove {Short(jar, mod)}") { Mods = [m] } : null;
         DiagnosticActionDto? ChangeVersion(JarInfo jar, DeclaredMod? mod, string label, string? range = null) =>
-            ModOf(jar) is { } m ? new DiagnosticActionDto("change-version", Clip(label, 60)) { Mods = [m], Range = range } : null;
+            ModOf(jar) is { } m ? new DiagnosticActionDto("change-version", Clip(label, 60)) { Mods = [m], Range = range, ModId = mod?.Id } : null; // ModId: whose version Range is about
         static IReadOnlyList<DiagnosticActionDto> Actions(params DiagnosticActionDto?[] actions) => actions.OfType<DiagnosticActionDto>().ToList();
 
         // Jars bundled inside others, and jars with no mod description of their own (language providers and
@@ -334,7 +334,52 @@ public sealed partial class MinecraftGame
     {
         var loader = request.Settings.GetValueOrDefault("loader") ?? "";
         var gameVersion = request.Settings.GetValueOrDefault("gameVersion")?.Trim() ?? "";
-        return Task.FromResult(new GamePickVersionResult(Recommend(request.Range, request.Candidates, loader, gameVersion)));
+        if (string.IsNullOrWhiteSpace(request.Range))
+        {
+            return Task.FromResult(new GamePickVersionResult(request.Candidates.FirstOrDefault()) { Exact = true });
+        }
+
+        // Newest first: the version inside each candidate's own files when ModIt could read them (what the game checks),
+        // otherwise the version in its name on the site.
+        for (var i = 0; i < request.Candidates.Count; i++)
+        {
+            var candidate = request.Candidates[i];
+            var metadata = i < request.Metadata.Count ? request.Metadata[i] : null;
+            if (metadata is not null && JarVersion(metadata, request.ModId, loader) is { } inside)
+            {
+                if (Fits(inside, request.Range, loader))
+                {
+                    return Task.FromResult(new GamePickVersionResult(candidate) { Exact = true });
+                }
+
+                continue;
+            }
+
+            if (Recommend(request.Range, [candidate], loader, gameVersion) is { } byName)
+            {
+                return Task.FromResult(new GamePickVersionResult(byName) { Exact = false });
+            }
+        }
+
+        return Task.FromResult(new GamePickVersionResult(null));
+    }
+
+    /// <summary>The version of <paramref name="modId"/> (or the jar's main mod) as the jar describes it for this loader.</summary>
+    public static string? JarVersion(IReadOnlyDictionary<string, string> metadata, string? modId, string loader)
+    {
+        var jar = ReadJar("candidate.jar", metadata, []);
+        var usable = jar.Mods.Where(m => loader.Length == 0 || Compatible(loader, m.Loader)).ToList();
+        var pool = usable.Count > 0 ? usable : jar.Mods.ToList();
+        var mod = modId is null ? pool.FirstOrDefault() : pool.FirstOrDefault(m => string.Equals(m.Id, modId, StringComparison.OrdinalIgnoreCase) || m.Provides.Contains(modId, StringComparer.OrdinalIgnoreCase));
+        return mod?.Version is { Length: > 0 } v && !v.Contains("${", StringComparison.Ordinal) ? v : null;
+    }
+
+    /// <summary>The range test, with "not …" meaning outside it.</summary>
+    private static bool Fits(string version, string range, string loader)
+    {
+        var negate = range.StartsWith("not ", StringComparison.Ordinal);
+        var result = Satisfies(version, negate ? range[4..] : range, loader is "forge" or "neoforge" ? loader : "fabric");
+        return negate ? result == false : result == true;
     }
 
     /// <summary>
@@ -620,9 +665,9 @@ public sealed partial class MinecraftGame
     // ------------------------------------------------------------------ versions
 
     /// <summary>
-    /// Whether <paramref name="version"/> is in <paramref name="range"/>: Maven ranges for (Neo)Forge ("[1.21,1.21.2)",
-    /// "[1.21.1]"; a bare version means "any"), Fabric/Quilt predicates otherwise ("&gt;=1.21 &lt;1.22", "~1.21.1",
-    /// "1.21.x", "*", alternatives joined by "||"). Null when the range can't be understood.
+    /// Whether <paramref name="version"/> is in <paramref name="range"/>, by the rules the loader itself uses: Maven
+    /// version ranges for (Neo)Forge (<see cref="MavenVersion"/>), Fabric predicates for Fabric and Quilt
+    /// (<see cref="FabricVersion"/>). Null when the range can't be understood.
     /// </summary>
     public static bool? Satisfies(string version, string? range, string loader)
     {
@@ -631,243 +676,17 @@ public sealed partial class MinecraftGame
             return true;
         }
 
-        range = range.Trim();
-        return loader is "forge" or "neoforge" ? MavenSatisfies(version, range) : FabricSatisfies(version, range);
+        return loader is "forge" or "neoforge" ? MavenVersion.InRange(version, range) : FabricVersion.Satisfies(version, range.Trim());
     }
 
-    private static bool? MavenSatisfies(string version, string range)
-    {
-        if (range[0] is not ('[' or '('))
-        {
-            return true; // a bare version is only a recommendation in Maven ranges
-        }
-
-        foreach (Match m in MavenIntervalPattern().Matches(range))
-        {
-            var lower = m.Groups["lo"].Value.Trim();
-            var upper = m.Groups["hi"].Success ? m.Groups["hi"].Value.Trim() : null;
-            var inclusiveLow = m.Groups["open"].Value == "[";
-            var inclusiveHigh = m.Groups["close"].Value == "]";
-            if (upper is null)
-            {
-                if (CompareVersions(version, lower) == 0)
-                {
-                    return true; // "[1.21.1]"
-                }
-
-                continue;
-            }
-
-            var okLow = lower.Length == 0 || (inclusiveLow ? CompareVersions(version, lower) >= 0 : CompareVersions(version, lower) > 0);
-            var okHigh = upper.Length == 0 || (inclusiveHigh ? CompareVersions(version, upper) <= 0 : CompareVersions(version, upper) < 0);
-            if (okLow && okHigh)
-            {
-                return true;
-            }
-        }
-
-        return MavenIntervalPattern().IsMatch(range) ? false : null;
-    }
-
-    private static bool? FabricSatisfies(string version, string range)
-    {
-        bool? any = false;
-        foreach (var alternative in range.Split("||", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-        {
-            var all = true;
-            foreach (var predicate in alternative.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-            {
-                var result = FabricPredicate(version, predicate);
-                if (result is null)
-                {
-                    return null;
-                }
-
-                all &= result.Value;
-            }
-
-            if (all)
-            {
-                return true;
-            }
-        }
-
-        return any;
-    }
-
-    private static bool? FabricPredicate(string version, string p)
-    {
-        if (p is "*" or "x" or "X")
-        {
-            return true;
-        }
-
-        foreach (var op in new[] { ">=", "<=", ">", "<", "=", "~", "^" })
-        {
-            if (p.StartsWith(op, StringComparison.Ordinal))
-            {
-                var target = p[op.Length..].TrimStart('v');
-                if (target.Length == 0 || !char.IsAsciiDigit(target[0]))
-                {
-                    return null;
-                }
-
-                if (target.Contains('x', StringComparison.OrdinalIgnoreCase) || target.Contains('*', StringComparison.Ordinal))
-                {
-                    target = WildcardPattern().Replace(target, "").TrimEnd('.');
-                }
-
-                var c = CompareVersions(version, target);
-                return op switch
-                {
-                    ">=" => c >= 0,
-                    "<=" => c <= 0,
-                    ">" => c > 0,
-                    "<" => c < 0,
-                    "=" => c == 0,
-                    "~" => c >= 0 && CompareVersions(version, NextMinor(target)) < 0,
-                    _ => c >= 0 && CompareVersions(version, NextMajor(target)) < 0,
-                };
-            }
-        }
-
-        if (!char.IsAsciiDigit(p[0]))
-        {
-            return null;
-        }
-
-        if (p.Contains(".x", StringComparison.OrdinalIgnoreCase) || p.Contains(".*", StringComparison.Ordinal))
-        {
-            var prefix = WildcardPattern().Replace(p, "").TrimEnd('.');
-            return version == prefix || version.StartsWith(prefix + ".", StringComparison.Ordinal);
-        }
-
-        return CompareVersions(version, p) == 0;
-    }
-
-    private static string NextMinor(string v)
-    {
-        var parts = Numbers(v);
-        return parts.Count >= 2 ? $"{parts[0]}.{parts[1] + 1}" : $"{(parts.Count > 0 ? parts[0] : 0) + 1}";
-    }
-
-    private static string NextMajor(string v)
-    {
-        var parts = Numbers(v);
-        return $"{(parts.Count > 0 ? parts[0] : 0) + 1}";
-    }
-
-    /// <summary>
-    /// Compares versions part by part, the way Maven and Fabric do: numbers numerically ("1.21.10" &gt; "1.21.9", and
-    /// "1.21.1-3.16.4" &gt; "1.21.1-3.16"); "+build" text is ignored; a qualifier like "-alpha", "-beta", "-pre" or "-rc"
-    /// sorts before the release ("0.7-alpha" &lt; "0.7"), while other text sorts after it.
-    /// </summary>
-    public static int CompareVersions(string a, string b)
-    {
-        // Sections split by "-" compare in order, like Maven: "1.21.1-3.8.5" > "1.21-3.2.3" because 1.21.1 > 1.21.
-        var ga = Sections(a);
-        var gb = Sections(b);
-        for (var i = 0; i < Math.Max(ga.Count, gb.Count); i++)
-        {
-            if (i >= ga.Count || i >= gb.Count)
-            {
-                var (extra, sign) = i >= ga.Count ? (gb[i], -1) : (ga[i], 1);
-                return extra.Count == 0 || extra.All(t => t == "0") ? 0 : IsPreRelease(extra[0]) ? -sign : sign; // "0.7" > "0.7-alpha"
-            }
-
-            var c = CompareSection(ga[i], gb[i]);
-            if (c != 0)
-            {
-                return c;
-            }
-        }
-
-        return 0;
-    }
-
-    private static List<List<string>> Sections(string v)
-    {
-        var core = v.Split('+')[0].Trim().TrimStart('v', 'V').ToLowerInvariant();
-        return core.Split('-', StringSplitOptions.RemoveEmptyEntries).Select(Tokens).ToList();
-    }
-
-    private static int CompareSection(List<string> ta, List<string> tb)
-    {
-        for (var i = 0; i < Math.Max(ta.Count, tb.Count); i++)
-        {
-            if (i >= ta.Count || i >= tb.Count)
-            {
-                var (rest, sign) = i >= ta.Count ? (tb, -1) : (ta, 1);
-                if (rest.Skip(i).All(t => t == "0"))
-                {
-                    return 0; // "1.21" = "1.21.0"
-                }
-
-                return IsPreRelease(rest[i]) ? -sign : sign; // "0.7" > "0.7-alpha"; "1.21.1" < "1.21.1-3"
-            }
-
-            var (x, y) = (ta[i], tb[i]);
-            var xn = long.TryParse(x, out var xv);
-            var yn = long.TryParse(y, out var yv);
-            var c = (xn, yn) switch
-            {
-                (true, true) => xv.CompareTo(yv),
-                (true, false) => 1, // a number beats a qualifier ("0.7.0" > "0.7-alpha")
-                (false, true) => -1,
-                _ => QualifierRank(x) != QualifierRank(y) ? QualifierRank(x).CompareTo(QualifierRank(y)) : string.CompareOrdinal(x, y),
-            };
-            if (c != 0)
-            {
-                return c;
-            }
-        }
-
-        return 0;
-    }
-
-    /// <summary>"1.21.1-3.16.4+mc1.21" → ["1","21","1","3","16","4"]; letters and digits are split ("beta1" → "beta","1").</summary>
-    private static List<string> Tokens(string section)
-    {
-        var tokens = new List<string>();
-        foreach (Match m in VersionTokenPattern().Matches(section))
-        {
-            tokens.Add(m.Value.TrimStart('0') is { Length: > 0 } trimmed && char.IsAsciiDigit(m.Value[0]) ? trimmed : char.IsAsciiDigit(m.Value[0]) ? "0" : m.Value);
-        }
-
-        return tokens;
-    }
-
-    private static bool IsPreRelease(string token) => QualifierRank(token) < 5;
-
-    /// <summary>alpha &lt; beta &lt; milestone &lt; rc/pre &lt; snapshot &lt; (release and anything else).</summary>
-    private static int QualifierRank(string token) => token switch
-    {
-        "a" or "alpha" => 0,
-        "b" or "beta" => 1,
-        "m" or "milestone" => 2,
-        "rc" or "cr" or "pre" => 3,
-        "snapshot" => 4,
-        _ when long.TryParse(token, out _) => 6,
-        _ => 5,
-    };
-
-    private static List<long> Numbers(string v) =>
-        (Sections(v).FirstOrDefault() ?? []).TakeWhile(t => long.TryParse(t, out _)).Select(long.Parse).ToList();
+    /// <summary>Maven's version order (what NeoForge and Forge use).</summary>
+    public static int CompareVersions(string a, string b) => MavenVersion.Compare(a, b);
 
     private static string Describe(string? range) => string.IsNullOrWhiteSpace(range) ? "any version" : range.Trim();
-
-    [GeneratedRegex(@"(?<open>[\[(])(?<lo>[^,\]\)]*)(,(?<hi>[^\]\)]*))?(?<close>[\])])")]
-    private static partial Regex MavenIntervalPattern();
-
-    [GeneratedRegex(@"\.?[xX*](\..*)?$")]
-    private static partial Regex WildcardPattern();
 
     /// <summary>Where the version starts in a bundled jar's name: a separator, then digits and a dot ("-4.3.0", "_1.21").</summary>
     [GeneratedRegex(@"[-_]v?\d+\.\d")]
     private static partial Regex BundledVersionPattern();
-
-    [GeneratedRegex(@"\d+|[a-z]+")]
-    private static partial Regex VersionTokenPattern();
 
     [GeneratedRegex("[-_](neoforge|forge|fabric|quilt)$")]
     private static partial Regex LoaderSuffix();

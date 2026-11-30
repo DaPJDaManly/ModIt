@@ -32,6 +32,7 @@ public sealed partial class MinecraftGame : GamePlugin
                 AddMode = "folder",
                 Managed = new ManagedGameDto("Minecraft", "Modlist"),
                 GeneratesFiles = true, // no files: it checks the mods (requirements, conflicts, loader, Minecraft version) before each deploy
+                ModInfoFiles = JarMetadata, // read from mod-site files to recommend a version by what is inside the jar
                 Artwork = new GameArtworkDto(Header: "art/game.png", Instance: "art/instance.png", FromGameFiles: true) { ReadFolders = ["assets/indexes", "versions"] },
                 ProfileTerm = "Profile",
                 Views =

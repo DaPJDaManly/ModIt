@@ -44,6 +44,9 @@ public sealed record GameTypeDescriptor(
     /// <summary>The integration can find the game's own official pictures in the files it downloaded (see GameArtwork).</summary>
     public bool ArtworkFromGameFiles { get; init; }
 
+    /// <summary>Files inside a mod archive that identify the mod and its version (read from mod-site files to recommend a version).</summary>
+    public IReadOnlyList<string> ModInfoFiles { get; init; } = [];
+
     /// <summary>Key identifying this game type across plugins ("pluginId:gameType").</summary>
     public string Key => $"{PluginId}:{GameType}";
 }
@@ -131,9 +134,13 @@ public interface IGameIntegrations
     /// </summary>
     GameArtworkFiles? GameArtwork(string pluginId, string gameType, string installRoot, CancellationToken cancellationToken) => null;
 
-    /// <summary>The version (one of <paramref name="candidates"/>, newest first) the game plugin recommends for a version fix; null if none fits.</summary>
-    string? PickVersion(string pluginId, string gameType, string? range, IReadOnlyList<string> candidates, IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) =>
-        range is null ? candidates.FirstOrDefault() : null;
+    /// <summary>
+    /// The version (one of <paramref name="candidates"/>, newest first) the game plugin recommends for a version fix, judged
+    /// from each candidate's own files when <paramref name="metadata"/> has them (Exact), else from its name; null if none fits.
+    /// </summary>
+    VersionPick? PickVersion(string pluginId, string gameType, string? range, string? modId, IReadOnlyList<string> candidates,
+        IReadOnlyList<IReadOnlyDictionary<string, string>?> metadata, IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) =>
+        range is null && candidates.Count > 0 ? new VersionPick(candidates[0], true) : null;
 }
 
 public sealed class NoGameIntegrations : IGameIntegrations
@@ -151,3 +158,6 @@ public sealed class NoGameIntegrations : IGameIntegrations
 
 /// <summary>Local copies of a game's official pictures: a background, and optionally a logo and the line under it.</summary>
 public sealed record GameArtworkFiles(string? Header, string? Logo, string? Subtitle);
+
+/// <summary>A recommended version; Exact when it was judged from the version inside its own files.</summary>
+public sealed record VersionPick(string Version, bool Exact);

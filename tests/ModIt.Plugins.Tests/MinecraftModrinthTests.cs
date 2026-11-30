@@ -165,6 +165,7 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         _web.Projects.Add(new("REESE001", "reeses-sodium-options", "Reese's Sodium Options", "FlashyReese"));
         _web.Versions.Add(new("REESEV01", "REESE001", "1.8.0", ["fabric"], ["1.21.1"], "reeses-sodium-options-1.8.0.jar", FakeModrinth.Jar("fabric", "reeses_sodium_options", "1.8.0"), []));
         _web.Versions.Add(new("SODFAB02", "AANobbMI", "mc1.21.1-0.6.1-fabric", ["fabric"], ["1.21.1"], "sodium-fabric-0.6.1.jar", FakeModrinth.Jar("fabric", "sodium", "0.6.1"), [("P7dR8mSH", null)]));
+        _web.Versions.Add(new("LITHFAB2", "gvQqBUqZ", "latest-build", ["fabric"], ["1.21.1"], "lithium-fabric-latest.jar", FakeModrinth.Jar("fabric", "lithium", "0.15.0"), [])); // a misleading name
         var (core, _, instance) = Start();
         var dir = Path.Combine(_root, "downloads");
         Directory.CreateDirectory(dir);
@@ -199,13 +200,32 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         // Change version: the versions Modrinth has for this instance; a mod added from a file can't be changed.
         var change = new GameDiagnosticAction("change-version", "Change Sodium version", ["sodium"], null, "[0.6.0]");
         Assert.True(core.CanApply("mc", "Main", change));
-        Assert.Equal(["mc1.21.1-0.6.1-fabric", "mc1.21.1-0.6.0-fabric"], core.VersionChoices("mc", "Main", change));
+        Assert.Equal(["mc1.21.1-0.6.1-fabric", "mc1.21.1-0.6.0-fabric"], core.VersionChoices("mc", "Main", change).Choices);
 
-        // Recommended version: the Minecraft plugin reads "mc1.21.1-0.6.0-fabric" as 0.6.0 and picks the newest that fits.
-        var choices = core.VersionChoices("mc", "Main", change);
-        Assert.Equal("mc1.21.1-0.6.0-fabric", core.RecommendedVersion("mc", change with { Range = "<0.6.1" }, choices));
-        Assert.Equal("mc1.21.1-0.6.1-fabric", core.RecommendedVersion("mc", change with { Range = null }, choices));
-        Assert.Null(core.RecommendedVersion("mc", change with { Range = ">=2.0" }, choices));
+        // Recommended version: judged from the version inside each candidate's jar, read with range requests (a few
+        // small parts of each file, never the whole of it).
+        _web.RangeRequests.Clear();
+        _web.Requests.Clear();
+        var fits = core.VersionChoices("mc", "Main", change with { Range = "<0.6.1", ModId = "sodium" });
+        Assert.Equal(("mc1.21.1-0.6.0-fabric", true), (fits.Recommended, fits.Exact));
+        Assert.NotEmpty(_web.RangeRequests);
+        Assert.DoesNotContain(_web.Requests, r => r.Contains("cdn.modrinth.com", StringComparison.Ordinal) && !_web.RangeRequests.Contains(r));
+        Assert.Equal("mc1.21.1-0.6.1-fabric", core.VersionChoices("mc", "Main", change with { Range = null }).Recommended);
+        Assert.Null(core.VersionChoices("mc", "Main", change with { Range = ">=2.0", ModId = "sodium" }).Recommended);
+
+        // A misleading name on the site doesn't matter: Lithium's newest is called "latest-build", but its jar says
+        // 0.15.0, which doesn't fit "<0.15".
+        core.InstallFromSource("mc", "modit.source.modrinth", "lithium", "mc1.21.1-0.14.0", "Main");
+        var lithium = new GameDiagnosticAction("change-version", "Change Lithium version", ["lithium"], "lithium", "<0.15");
+        var misleading = core.VersionChoices("mc", "Main", lithium);
+        Assert.Equal("latest-build", misleading.Choices[0]);
+        Assert.Equal(("mc1.21.1-0.14.0", true), (misleading.Recommended, misleading.Exact));
+
+        // A site that ignores range requests sends small files whole; still exact.
+        _web.SupportRanges = false;
+        var whole = core.VersionChoices("mc", "Main", lithium);
+        Assert.Equal(("mc1.21.1-0.14.0", true), (whole.Recommended, whole.Exact));
+        _web.SupportRanges = true;
         Assert.Equal("mc1.21.1-0.6.1-fabric", core.Library.ListProfileMods(core.ResolveProfile("mc", "Main").Id).Single(m => m.ModName == "sodium").Version);
         core.ApplyDiagnosticAction("mc", "Main", change, "mc1.21.1-0.6.0-fabric");
         Assert.Equal("mc1.21.1-0.6.0-fabric", core.Library.ListProfileMods(core.ResolveProfile("mc", "Main").Id).Single(m => m.ModName == "sodium").Version);

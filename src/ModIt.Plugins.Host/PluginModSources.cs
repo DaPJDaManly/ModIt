@@ -133,9 +133,37 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
         return new PackageRelease(r.PackageId, r.Version, r.Dependencies.Select(d => new PackageDependency(d.PackageId, d.Version) { Source = d.Source }).ToList(), r.FileSize);
     }
 
-    public IReadOnlyList<string> Versions(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
-        Call<SourceVersionsResult>(sourcePluginId, Methods.SourceVersions, new SourceVersionsParams(gameKey, packageId) { Context = context }, SearchTimeout, cancellationToken)
-            .Versions.Where(v => v.Length is > 0 and <= 100).Take(50).ToList();
+    public IReadOnlyList<SourceVersion> Versions(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
+    {
+        var r = Call<SourceVersionsResult>(sourcePluginId, Methods.SourceVersions, new SourceVersionsParams(gameKey, packageId) { Context = context }, SearchTimeout, cancellationToken);
+        return r.Versions.Select((v, i) => new SourceVersion(v, i < r.Files.Count ? HttpsUrl(r.Files[i]) : null))
+            .Where(v => v.Version.Length is > 0 and <= 100).Take(50).ToList();
+    }
+
+    /// <summary>
+    /// Reads small named files from inside an archive on the source's own site, by range requests, within the source's
+    /// allowed hosts (each redirect too). Entries over 256 KiB are skipped.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? PeekArchive(string sourcePluginId, string url, IReadOnlyCollection<string> entries, CancellationToken cancellationToken)
+    {
+        var scope = manager.NetScope(sourcePluginId);
+        if (scope.Count == 0 || HttpsUrl(url) is null || entries.Count is 0 or > 8)
+        {
+            return null;
+        }
+
+        try
+        {
+            var found = RemoteZip.ReadEntriesAsync(manager.Http, new Uri(url), scope, entries, 256 * 1024, cancellationToken).GetAwaiter().GetResult();
+            manager.Audit.Record(sourcePluginId, "peek", found is null ? "unreadable" : "allowed", new Uri(url).Host);
+            return found;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or NetworkDeniedException or IOException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            manager.Audit.Record(sourcePluginId, "peek", "failed", ex.Message);
+            return null;
+        }
+    }
 
     public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
     {

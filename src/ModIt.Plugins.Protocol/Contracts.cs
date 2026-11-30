@@ -71,6 +71,12 @@ public sealed record GameTypeInfo
 {
     public required string GameType { get; init; }
 
+    /// <summary>
+    /// Small files inside a mod archive that say which mod and version it is (e.g. a .jar's fabric.mod.json). ModIt
+    /// reads them from a mod site's candidate files (without downloading them all) when recommending a version. At most 8.
+    /// </summary>
+    public IReadOnlyList<string> ModInfoFiles { get; init; } = [];
+
     public required string DisplayName { get; init; }
 
     public string? Description { get; init; }
@@ -456,7 +462,11 @@ public sealed record SourceVersionsParams(string GameKey, string PackageId)
     public IReadOnlyDictionary<string, string>? Context { get; init; }
 }
 
-public sealed record SourceVersionsResult(IReadOnlyList<string> Versions);
+public sealed record SourceVersionsResult(IReadOnlyList<string> Versions)
+{
+    /// <summary>Optional, same order as Versions: an https link to each version's main file (null when unknown).</summary>
+    public IReadOnlyList<string?> Files { get; init; } = [];
+}
 
 /// <summary>Version is the pinned/minimum version, or "" when any compatible version will do.</summary>
 public sealed record DependencyDto(string PackageId, string Version)
@@ -568,7 +578,17 @@ public sealed record SourcePublishResult(string PackageId, string Version, strin
 public sealed record GamePickVersionParams(string GameType, string? Range, IReadOnlyList<string> Candidates)
 {
     public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Same order as Candidates: the ModInfoFiles read from each candidate's file (null when they couldn't be read).</summary>
+    public IReadOnlyList<IReadOnlyDictionary<string, string>?> Metadata { get; init; } = [];
+
+    /// <summary>The id of the mod whose version Range is about (the files may describe several mods).</summary>
+    public string? ModId { get; init; }
 }
 
 /// <summary>The recommended candidate, or null when none fits.</summary>
-public sealed record GamePickVersionResult(string? Recommended);
+public sealed record GamePickVersionResult(string? Recommended)
+{
+    /// <summary>True when the choice was made from the version inside the candidate's own files, not its name on the site.</summary>
+    public bool Exact { get; init; }
+}

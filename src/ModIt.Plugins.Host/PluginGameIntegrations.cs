@@ -48,6 +48,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         ArtworkHeader = manager.PluginPicture(plugin.Id, g.Artwork?.Header),
                         InstanceArtwork = manager.PluginPicture(plugin.Id, g.Artwork?.Instance),
                         ArtworkFromGameFiles = g.Artwork is { FromGameFiles: true },
+                        ModInfoFiles = g.ModInfoFiles.Where(n => n.Length is > 0 and <= 100 && !n.Contains("..", StringComparison.Ordinal)).Take(8).ToList(),
                     });
                     readFolders[$"{plugin.Id}:{g.GameType}"] = (g.Artwork?.ReadFolders ?? []).Select(f => f.Replace('\\', '/').Trim('/'))
                         .Where(f => f.Length is > 0 and <= 100 && !f.Split('/').Any(s => s is "" or "." or "..") && !f.Contains(':')).Take(5).ToList();
@@ -74,7 +75,8 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
     /// it declared (small files as they are, larger ones as empty placeholders). The host then copies each picture out
     /// (from a file, or an entry in a zip/jar), checks it's a PNG or JPEG, and caches it. Remembered for two minutes.
     /// </summary>
-    public string? PickVersion(string pluginId, string gameType, string? range, IReadOnlyList<string> candidates, IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken)
+    public VersionPick? PickVersion(string pluginId, string gameType, string? range, string? modId, IReadOnlyList<string> candidates,
+        IReadOnlyList<IReadOnlyDictionary<string, string>?> metadata, IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken)
     {
         if (candidates.Count == 0)
         {
@@ -83,14 +85,14 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
 
         try
         {
-            var node = manager.RequestAsync(pluginId, Methods.GamePickVersion, new GamePickVersionParams(gameType, range, candidates.Take(100).ToList()) { Settings = settings },
-                TimeSpan.FromSeconds(10), cancellationToken).GetAwaiter().GetResult();
-            var pick = ProtocolJson.Read<GamePickVersionResult>(node).Recommended;
-            return pick is not null && candidates.Contains(pick, StringComparer.Ordinal) ? pick : null; // only one of the offered versions
+            var request = new GamePickVersionParams(gameType, range, candidates.Take(100).ToList()) { Settings = settings, Metadata = metadata.Take(100).ToList(), ModId = modId };
+            var node = manager.RequestAsync(pluginId, Methods.GamePickVersion, request, TimeSpan.FromSeconds(10), cancellationToken).GetAwaiter().GetResult();
+            var result = ProtocolJson.Read<GamePickVersionResult>(node);
+            return result.Recommended is { } pick && candidates.Contains(pick, StringComparer.Ordinal) ? new VersionPick(pick, result.Exact) : null; // only an offered version
         }
         catch (Exception ex) when (ex is PluginUnavailableException or RemoteRpcException or JsonException or TimeoutException)
         {
-            return range is null ? candidates[0] : null;
+            return range is null ? new VersionPick(candidates[0], true) : null;
         }
     }
 

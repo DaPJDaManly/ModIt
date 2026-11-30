@@ -59,10 +59,63 @@ public sealed class LiveModrinthCheck : IAsyncDisposable
         var bomd = sources.Resolve("modit.source.modrinth", "modit.game.minecraft:instance", "bosses-of-mass-destruction-forge", null, CancellationToken.None, neo);
         Assert.Superset(new HashSet<string> { "geckolib", "cerbons-api", "cloth-config" }, bomd.Dependencies.Select(d => d.PackageId).ToHashSet());
 
-        var log = $"search: {string.Join(", ", found.Select(f => $"{f.PackageId} {f.LatestVersion}"))}\nresolve: {release.PackageId} {release.Version} deps [{string.Join(", ", release.Dependencies.Select(d => $"{d.PackageId} '{d.Version}'"))}] size {release.FileSize}" +
+        // Versions with their files, and a jar's own description read from Modrinth's CDN with range requests.
+        var sodiumVersions = sources.Versions("modit.source.modrinth", "modit.game.minecraft:instance", "sodium", CancellationToken.None, neo);
+        Assert.NotEmpty(sodiumVersions);
+        var file = Assert.IsType<string>(sodiumVersions[0].FileUrl);
+        Assert.StartsWith("https://cdn.modrinth.com/", file);
+        string[] names = ["fabric.mod.json", "quilt.mod.json", "META-INF/neoforge.mods.toml", "META-INF/mods.toml", "META-INF/MANIFEST.MF"];
+        var peekWatch = System.Diagnostics.Stopwatch.StartNew();
+        var inside = sources.PeekArchive("modit.source.modrinth", file, names, CancellationToken.None);
+        peekWatch.Stop();
+        Assert.NotNull(inside);
+        Assert.Contains("META-INF/neoforge.mods.toml", inside!.Keys);
+        Assert.Contains("modId", inside["META-INF/neoforge.mods.toml"], StringComparison.Ordinal);
+
+        var log = $"peek: {sodiumVersions[0].Version} {string.Join(", ", inside.Keys)} in {peekWatch.ElapsedMilliseconds} ms\nsearch: {string.Join(", ", found.Select(f => $"{f.PackageId} {f.LatestVersion}"))}\nresolve: {release.PackageId} {release.Version} deps [{string.Join(", ", release.Dependencies.Select(d => $"{d.PackageId} '{d.Version}'"))}] size {release.FileSize}" +
                   $"\nshader: {shader.PackageId} {shaderRelease.Version} icon {Path.GetFileName(icon)} picture {Path.GetFileName(picture)} ({shader.Images.Count} pictures)" +
                   $"\npacks: {string.Join(", ", packs.Take(5).Select(p => p.PackageId))}";
         await File.WriteAllTextAsync(Path.Combine(Path.GetTempPath(), "modit-live-modrinth.log"), log);
+    }
+
+    /// <summary>
+    /// Opt-in (MODIT_LIVE_MODRINTH=1): the recommended version for a real conflict (Nostalgic Tweaks needs Sodium
+    /// [0.6,0.7-alpha) on NeoForge 1.21.1), judged from the version inside each candidate jar on Modrinth's CDN.
+    /// Downloads one Sodium build (about 1.3 MB) into a temporary instance.
+    /// </summary>
+    [Fact]
+    public async Task RecommendedVersion_FromTheRealJars()
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("MODIT_LIVE_MODRINTH") == "1", "Set MODIT_LIVE_MODRINTH=1 to query the real Modrinth API.");
+        _manager = new PluginManager(new PluginHostOptions
+        {
+            PluginsRoot = Path.Combine(_root, "plugins"),
+            DataRoot = Path.Combine(_root, "plugin-data"),
+            LogsRoot = Path.Combine(_root, "logs"),
+            BundledDirectories = [Path.Combine(AppContext.BaseDirectory, "plugins")],
+            Sandbox = new AppContainerSandbox(),
+        });
+        _manager.InstallBundledAndDiscover();
+        var games = new PluginGameIntegrations(_manager);
+        var sources = new PluginModSources(_manager);
+        await games.RefreshAsync();
+        await sources.RefreshAsync();
+        var core = ModIt.Core.ModItApp.Open(Path.Combine(_root, "home"), PlatformFactory.CreateForCurrentOs(), integrations: games, services: new ModIt.Core.ModItServices { Sources = sources });
+        var type = games.GameTypes.Single(t => t.PluginId == "modit.game.minecraft");
+        var instance = Path.Combine(_root, "instance");
+        Directory.CreateDirectory(instance);
+        core.AddGame(type, "Live", instance, "live", new Dictionary<string, string> { ["loader"] = "neoforge", ["gameVersion"] = "1.21.1" });
+        core.CreateProfile("live", "Main");
+        core.InstallFromSource("live", "modit.source.modrinth", "sodium", null, "Main");
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var options = core.VersionChoices("live", "Main", new ModIt.Core.GameDiagnosticAction("change-version", "Change Sodium version", ["sodium"], "sodium", "[0.6,0.7-alpha)"));
+        watch.Stop();
+        Assert.True(options.Exact);
+        Assert.Matches(@"0\.6\.\d", options.Recommended);
+        await File.WriteAllTextAsync(Path.Combine(Path.GetTempPath(), "modit-live-recommend.log"),
+            $"\nrecommended for [0.6,0.7-alpha): {options.Recommended} (exact {options.Exact}) of {options.Choices.Count} in {watch.ElapsedMilliseconds} ms");
+        ModIt.Storage.SqliteDatabase.ClearAllPools();
     }
 
     public async ValueTask DisposeAsync()

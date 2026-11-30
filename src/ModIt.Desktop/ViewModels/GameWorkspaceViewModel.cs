@@ -836,15 +836,13 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         if (fix.Action.Kind == "change-version")
         {
             var mod = fix.Action.Mods[0];
-            var listed = await Services.Jobs.Run($"Find versions of {mod}", (core, _, ct) =>
-            {
-                var all = core.VersionChoices(_gameId, profile, fix.Action, ct);
-                return (Choices: all, Recommended: core.RecommendedVersion(_gameId, fix.Action, all, ct));
-            });
-            if (!listed.Succeeded || listed.Value.Choices is not { } choices)
+            var listed = await Services.Jobs.Run($"Find versions of {mod}", (core, _, ct) => core.VersionChoices(_gameId, profile, fix.Action, ct));
+            if (!listed.Succeeded || listed.Value is not { } options)
             {
                 return;
             }
+
+            var choices = options.Choices;
 
             if (choices.Count == 0)
             {
@@ -854,7 +852,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             }
 
             var current = Mods.FirstOrDefault(m => string.Equals(m.Name, mod, StringComparison.OrdinalIgnoreCase))?.Version;
-            var recommended = listed.Value.Recommended;
+            var recommended = options.Recommended;
 
             // The recommended version comes first (and is preselected), then the site's versions, newest first.
             var shown = new List<string>();
@@ -873,7 +871,9 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
             var range = fix.Action.Range;
             var advice = recommended is not null
-                ? "The recommended version is the newest one that meets what's needed."
+                ? options.Exact
+                    ? "The recommended version is the newest one that meets what's needed (checked against the version inside the mod's own file)."
+                    : "The recommended version is the newest one that meets what's needed, judging by its name on the mod site (its file couldn't be read to confirm)."
                 : range is not null ? $"None of the site's versions for this instance meets what's needed ({range}); another version may not fix it. Removing a mod may work instead." : "";
             var pick = await Services.Dialogs.ChooseAsync($"Change version of {mod}",
                 (range is not null ? $"Needed: {range}.\n" : "") + (current is null ? "" : $"In the profile now: {current}.\n") + advice,

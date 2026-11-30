@@ -62,8 +62,14 @@ public interface IModSources
     /// <summary>Resolves a package to a release (the given version, or the latest when null).</summary>
     PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null);
 
-    /// <summary>Versions of a package that suit the game (per <paramref name="context"/>), newest first; empty when the source can't list them.</summary>
-    IReadOnlyList<string> Versions(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) => [];
+    /// <summary>Versions of a package that suit the game (per <paramref name="context"/>), newest first, with their file's link when known; empty when the source can't list them.</summary>
+    IReadOnlyList<SourceVersion> Versions(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) => [];
+
+    /// <summary>
+    /// Small named files read from inside an archive on the source's site (<paramref name="url"/>, e.g. from
+    /// <see cref="Versions"/>) without downloading all of it; null when it can't be read.
+    /// </summary>
+    IReadOnlyDictionary<string, string>? PeekArchive(string sourcePluginId, string url, IReadOnlyCollection<string> entries, CancellationToken cancellationToken) => null;
 
     /// <summary>Downloads a release into <paramref name="targetDirectory"/> and returns the file path.</summary>
     string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null);
@@ -173,4 +179,16 @@ public sealed record DependencyReport(int Checked, IReadOnlyList<MissingDependen
     public bool AllPresent => Missing.Count == 0;
 
     public bool AllGood => Missing.Count == 0 && !Problems.Any(p => p.Severity is "error" or "warning");
+}
+
+/// <summary>A version a mod source offers, and an https link to its main file when the source gives one.</summary>
+public sealed record SourceVersion(string Version, string? FileUrl);
+
+/// <summary>
+/// Versions a mod can be switched to (newest first) and the recommended one; Exact when it was judged from the
+/// version inside the file itself rather than from its name on the site.
+/// </summary>
+public sealed record VersionOptions(IReadOnlyList<string> Choices, string? Recommended, bool Exact)
+{
+    public static VersionOptions None { get; } = new([], null, false);
 }

@@ -276,6 +276,82 @@ public sealed class MinecraftCompatibilityTests
         Assert.Equal("mc1.21.1-0.8.13-neoforge", MinecraftGame.Recommend(null, sodium, "neoforge", "1.21.1")); // nothing specific needed: newest
     }
 
+    /// <summary>The orderings from Maven's own ComparableVersion tests: each list is strictly increasing.</summary>
+    [Theory]
+    [InlineData("1-alpha2snapshot", "1-alpha2", "1-alpha-123", "1-beta-2", "1-beta123", "1-m2", "1-m11", "1-rc", "1-cr2", "1-rc123", "1-SNAPSHOT", "1", "1-sp", "1-sp2", "1-sp123", "1-abc", "1-def", "1-pom-1", "1-1-snapshot", "1-1", "1-2", "1-123")]
+    [InlineData("2.0", "2-1", "2.0.a", "2.0.0.a", "2.0.2", "2.0.123", "2.1.0", "2.1-a", "2.1b", "2.1-c", "2.1-1", "2.1.0.1", "2.2", "2.123", "11.a2", "11.a11", "11.b2", "11.b11", "11.m2", "11.m11", "11", "11.a", "11b", "11c", "11m")]
+    public void MavenOrder_MatchesMavensOwnExamples(params string[] increasing)
+    {
+        for (var i = 1; i < increasing.Length; i++)
+        {
+            Assert.True(MavenVersion.Compare(increasing[i - 1], increasing[i]) < 0, $"{increasing[i - 1]} < {increasing[i]}");
+            Assert.True(MavenVersion.Compare(increasing[i], increasing[i - 1]) > 0, $"{increasing[i]} > {increasing[i - 1]}");
+        }
+    }
+
+    [Theory]
+    [InlineData("1", "1.0", "1.0.0", "1-0", "1.0-0", "1-ga", "1.0.0-final", "1-release")]
+    [InlineData("1-cr1", "1-rc1", "1-rc-1")]
+    [InlineData("1a1", "1-alpha-1", "1alpha1")]
+    public void MavenEquality_MatchesMaven(params string[] equal)
+    {
+        foreach (var v in equal)
+        {
+            Assert.Equal(0, MavenVersion.Compare(equal[0], v));
+        }
+    }
+
+    [Theory]
+    [InlineData("1.0", "[1.0,2.0)", true)]
+    [InlineData("2.0", "[1.0,2.0)", false)]
+    [InlineData("2.0", "[1.0,2.0]", true)]
+    [InlineData("0.9", "(,1.0]", true)]
+    [InlineData("1.5", "[1.0]", false)]
+    [InlineData("1.0", "[1.0]", true)]
+    [InlineData("3.5", "[1.0,2.0),[3.0,)", true)]
+    [InlineData("2.5", "[1.0,2.0),[3.0,)", false)]
+    [InlineData("0.1", "1.0", true)] // a bare version is a recommendation, not a limit
+    [InlineData("1.0-SNAPSHOT", "[1.0,)", false)]
+    public void MavenRanges(string version, string range, bool expected) =>
+        Assert.Equal(expected, MavenVersion.InRange(version, range));
+
+    /// <summary>Semantic versioning's own precedence example (which Fabric follows), and Fabric's predicates.</summary>
+    [Fact]
+    public void FabricOrderAndPredicates()
+    {
+        string[] increasing = ["1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0", "1.0.1", "1.2", "1.10"];
+        for (var i = 1; i < increasing.Length; i++)
+        {
+            Assert.True(FabricVersion.Compare(increasing[i - 1], increasing[i]) < 0, $"{increasing[i - 1]} < {increasing[i]}");
+        }
+
+        Assert.Equal(0, FabricVersion.Compare("1.21", "1.21.0"));
+        Assert.Equal(0, FabricVersion.Compare("0.6.0+mc1.21.1", "0.6.0+build.5")); // build data is ignored
+        Assert.True(FabricVersion.Satisfies("1.21.1", "~1.21"));
+        Assert.False(FabricVersion.Satisfies("1.22", "~1.21"));
+        Assert.True(FabricVersion.Satisfies("1.9", "^1.2"));
+        Assert.False(FabricVersion.Satisfies("2.0", "^1.2"));
+        Assert.True(FabricVersion.Satisfies("1.21.10", "1.21.x"));
+        Assert.False(FabricVersion.Satisfies("1.22.0", "1.21.x"));
+        Assert.True(FabricVersion.Satisfies("1.21.1", ">=1.21 <1.22"));
+        Assert.False(FabricVersion.Satisfies("1.21.2-beta.1", "<=1.21.1"));
+        Assert.True(FabricVersion.Satisfies("1.20.1", "1.20.1 || 1.21.1"));
+        Assert.True(FabricVersion.Satisfies("anything", "*"));
+    }
+
+    [Fact]
+    public void JarVersion_ReadsTheRequestedModFromACandidatesFiles()
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["META-INF/neoforge.mods.toml"] = "modLoader=\"javafml\"\n[[mods]]\nmodId=\"sodium\"\nversion=\"${file.jarVersion}\"\n[[mods]]\nmodId=\"sodium_extra\"\nversion=\"2.0\"\n",
+            ["META-INF/MANIFEST.MF"] = "Manifest-Version: 1.0\nImplementation-Version: 0.6.13+mc1.21.1\n",
+        };
+        Assert.Equal("0.6.13+mc1.21.1", MinecraftGame.JarVersion(files, "sodium", "neoforge")); // from the manifest
+        Assert.Equal("2.0", MinecraftGame.JarVersion(files, "sodium_extra", "neoforge"));
+        Assert.Null(MinecraftGame.JarVersion(files, "other", "neoforge"));
+    }
+
     [Fact]
     public void BundledJarNames_GiveTheirModIds()
     {
