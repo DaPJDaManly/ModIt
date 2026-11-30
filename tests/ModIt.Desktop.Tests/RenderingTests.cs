@@ -300,6 +300,14 @@ public sealed class RenderingTests : IDisposable
 
         ws.SelectedSection = ws.Sections.Single(s => s.Id == "get-mods");
         WaitUntil(() => source.LastContentType is null && ws.BrowseResults.Count == 3);
+
+        // The Mods tab of a game with a mod site offers Check dependencies; it must fit beside search and Install at the smallest size.
+        ws.SelectedSection = ws.Sections.Single(s => s.Title == "Mods");
+        Assert.True(ws.CanCheckDependencies);
+        window.Width = 1024;
+        window.Height = 700;
+        Capture(window, "workspace-mods-with-source");
+        AssertInteractiveControlsLabelled(window, "mods with a source");
         window.Close();
         Directory.Delete(pictures, recursive: true);
     });

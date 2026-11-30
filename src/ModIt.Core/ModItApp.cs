@@ -703,6 +703,116 @@ public sealed class ModItApp
     /// A dependency already installed at the pinned version or newer is reused, not downloaded again.
     /// Every archive is downloaded only by the source's permitted method, then installed like a local archive.
     /// </summary>
+    /// <summary>
+    /// Asks each enabled mod's source what that mod requires (at its installed version) and lists required mods the
+    /// profile lacks or has turned off. Mods added from a file, or whose source isn't available, can't be checked.
+    /// </summary>
+    public DependencyReport CheckDependencies(string gameId, string profileName, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var gameKey = GameKey(gameId) ?? throw new ModItException("This game wasn't added through a game plugin, so it has no mod sources to check with.");
+        var profile = ResolveProfile(gameId, profileName);
+        var context = SourceContext(gameId);
+        var available = Sources.SourcesFor(gameKey).Select(s => s.PluginId).ToHashSet(StringComparer.Ordinal);
+        var rows = Library.ListProfileMods(profile.Id);
+        var enabledByName = rows.GroupBy(r => r.ModName, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Any(r => r.Enabled), StringComparer.OrdinalIgnoreCase);
+
+        var work = new List<(ProfileModRow Row, string Source, string Package)>();
+        var unchecked_ = new List<string>();
+        foreach (var row in rows.Where(r => r.Enabled))
+        {
+            var provenance = Library.GetLatestProvenance(Library.GetStaging(row.StagingId).ArchiveId);
+            string? package = null;
+            if (provenance is { } p && available.Contains(p.Source))
+            {
+                try
+                {
+                    package = JsonDocument.Parse(p.SourceRef).RootElement is { ValueKind: JsonValueKind.Object } o
+                              && o.TryGetProperty("package", out var pkg) && pkg.ValueKind == JsonValueKind.String ? pkg.GetString() : null;
+                }
+                catch (JsonException)
+                {
+                }
+            }
+
+            if (package is { Length: > 0 })
+            {
+                work.Add((row, provenance!.Value.Source, package));
+            }
+            else
+            {
+                unchecked_.Add(row.ModName);
+            }
+        }
+
+        var missing = new Dictionary<string, (string Source, List<string> NeededBy)>(StringComparer.OrdinalIgnoreCase);
+        var failed = new List<(string, string)>();
+        var done = 0;
+        Parallel.ForEach(work, new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = cancellationToken }, item =>
+        {
+            try
+            {
+                var release = Sources.Resolve(item.Source, gameKey, item.Package, item.Row.Version, cancellationToken, context);
+                foreach (var dep in release.Dependencies)
+                {
+                    if (enabledByName.GetValueOrDefault(dep.PackageId))
+                    {
+                        continue;
+                    }
+
+                    lock (missing)
+                    {
+                        if (!missing.TryGetValue(dep.PackageId, out var entry))
+                        {
+                            missing[dep.PackageId] = entry = (dep.Source ?? item.Source, []);
+                        }
+
+                        entry.NeededBy.Add(item.Row.ModName);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                lock (failed)
+                {
+                    failed.Add((item.Row.ModName, ex.Message));
+                }
+            }
+
+            progress?.Report(new JobProgress("check", Interlocked.Increment(ref done), work.Count, item.Row.ModName));
+        });
+
+        return new DependencyReport(
+            work.Count,
+            missing.OrderBy(m => m.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(m => new MissingDependency(m.Key, m.Value.Source, m.Value.NeededBy.Order(StringComparer.OrdinalIgnoreCase).ToList(), enabledByName.ContainsKey(m.Key)))
+                .ToList(),
+            unchecked_,
+            failed.OrderBy(f => f.Item1, StringComparer.OrdinalIgnoreCase).ToList());
+    }
+
+    /// <summary>Turns on required mods that are turned off, and installs the rest (with their own dependencies) into the profile.</summary>
+    public SourceInstallResult AddMissingDependencies(string gameId, string profileName, IReadOnlyList<MissingDependency> missing,
+        IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var steps = new List<SourceInstallStep>();
+        foreach (var m in missing)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (m.Disabled)
+            {
+                SetModEnabled(gameId, profileName, m.PackageId, true);
+                steps.Add(new SourceInstallStep(m.PackageId, "", AlreadyInstalled: true, Dependency: true));
+            }
+            else
+            {
+                steps.AddRange(InstallFromSource(gameId, m.Source, m.PackageId, null, profileName, progress, cancellationToken).Steps);
+            }
+        }
+
+        return new SourceInstallResult(steps);
+    }
+
     public SourceInstallResult InstallFromSource(string gameId, string sourcePluginId, string packageId, string? version = null,
         string? addToProfile = null, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default, string? contentType = null)
     {

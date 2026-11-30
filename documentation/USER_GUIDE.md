@@ -74,6 +74,8 @@ it or finish it. Nothing is left half-done.
 **Restore game folder** removes everything ModIt deployed and restores the originals it backed up.
 **Verify** checks that deployed files still match; **Verify and repair** fixes them.
 
+**Check dependencies** (on the Mods tab of games with a mod site) asks the site what each mod in the profile requires, at the version you have, and lists required mods the profile lacks or has turned off, with which mods need them. **Add them** turns on the ones that are off and downloads the rest, along with anything they need in turn. Mods added from a file can't be checked. With hundreds of mods it takes a minute or two, because Modrinth limits how fast it can be asked.
+
 If files ModIt deployed have been removed from the game folder since (by hand or by another program), **Play** says so and offers to put them back from the library before starting. Otherwise mods would be missing the libraries they need.
 
 ## 4. Sharing setups (modlists)

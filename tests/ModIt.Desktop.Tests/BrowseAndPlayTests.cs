@@ -100,6 +100,42 @@ public sealed class BrowseAndPlayTests : IDisposable
     }
 
     [Fact]
+    public async Task CheckDependencies_FindsRequiredModsTurnedOffOrRemoved_AndAddsThem()
+    {
+        var ws = new GameWorkspaceViewModel(_services, "tg");
+        await ws.LoadAsync();
+        Assert.True(ws.CanCheckDependencies);
+        ws.SelectedSection = Assert.Single(ws.Sections, s => s.Id == "browse");
+        await WaitUntil(() => ws.BrowseResults.Count == 2);
+        await ws.InstallPackageCommand.ExecuteAsync(ws.BrowseResults[0]); // Test-Main, which needs Test-Lib
+
+        // Everything there.
+        await ws.CheckDependenciesCommand.ExecuteAsync(null);
+        Assert.Empty(_dialogs.ConfirmTitles);
+        Assert.Equal(2, _core.CheckDependencies("tg", "Default").Checked); // both came from the source
+        Assert.True(_core.CheckDependencies("tg", "Default").AllPresent);
+
+        // The library turned off: found, and turned back on.
+        _core.SetModEnabled("tg", "Default", "Test-Lib", false);
+        var report = _core.CheckDependencies("tg", "Default");
+        var missing = Assert.Single(report.Missing);
+        Assert.Equal(("Test-Lib", true), (missing.PackageId, missing.Disabled));
+        Assert.Equal(["Test-Main"], missing.NeededBy);
+        _dialogs.Confirms.Enqueue(true);
+        await ws.CheckDependenciesCommand.ExecuteAsync(null);
+        Assert.Equal("1 required mod(s) missing", Assert.Single(_dialogs.ConfirmTitles));
+        Assert.All(ws.Mods, m => Assert.True(m.Enabled));
+
+        // The library removed from the profile: found, and added back.
+        _core.RemoveModFromProfile("tg", "Default", "Test-Lib");
+        Assert.False(Assert.Single(_core.CheckDependencies("tg", "Default").Missing).Disabled);
+        _dialogs.Confirms.Enqueue(true);
+        await ws.CheckDependenciesCommand.ExecuteAsync(null);
+        Assert.Equal(["Test-Lib", "Test-Main"], ws.Mods.Select(m => m.Name).Order());
+        Assert.True(_core.CheckDependencies("tg", "Default").AllPresent);
+    }
+
+    [Fact]
     public async Task Search_FiltersByQuery_AndHidesNsfw()
     {
         var ws = new GameWorkspaceViewModel(_services, "tg");

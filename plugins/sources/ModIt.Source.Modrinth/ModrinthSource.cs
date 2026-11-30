@@ -472,6 +472,14 @@ public sealed partial class ModrinthSource : SourcePlugin
         else
         {
             var result = await Host.NetFetchAsync(url, null, 4 * 1024 * 1024, cancellationToken);
+
+            // Modrinth allows 300 requests a minute; checking a big modlist can hit that. Wait for the window to reset.
+            for (var attempt = 0; result.Status == 429 && attempt < 4; attempt++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(15), cancellationToken);
+                result = await Host.NetFetchAsync(url, null, 4 * 1024 * 1024, cancellationToken);
+            }
+
             if (result.Status == 404)
             {
                 throw new RpcErrorException(RpcErrorCodes.ApplicationError, notFound ?? "Not found on Modrinth.", "MIT-SOURCE-NOT-FOUND");

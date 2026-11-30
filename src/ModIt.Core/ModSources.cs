@@ -147,3 +147,15 @@ public static class LooseVersion
 public sealed record SourceInstallStep(string PackageId, string Version, bool AlreadyInstalled, bool Dependency);
 
 public sealed record SourceInstallResult(IReadOnlyList<SourceInstallStep> Steps);
+
+/// <summary>A mod the profile's mods require that isn't in the profile (or is turned off there).</summary>
+public sealed record MissingDependency(string PackageId, string Source, IReadOnlyList<string> NeededBy, bool Disabled);
+
+/// <summary>
+/// Result of checking a profile's dependencies: how many mods were checked with their source, what's missing,
+/// mods that couldn't be checked (added from a file, or their source isn't available) and lookups that failed.
+/// </summary>
+public sealed record DependencyReport(int Checked, IReadOnlyList<MissingDependency> Missing, IReadOnlyList<string> Unchecked, IReadOnlyList<(string Mod, string Error)> Failed)
+{
+    public bool AllPresent => Missing.Count == 0;
+}

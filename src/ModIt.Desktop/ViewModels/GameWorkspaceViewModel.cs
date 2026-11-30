@@ -791,6 +791,64 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
     }
 
+    /// <summary>The game has mod sources, so mods installed from them can be checked for what they require.</summary>
+    public bool CanCheckDependencies => _allSources.Count > 0;
+
+    /// <summary>Asks each mod's source what it requires, lists what the profile lacks, and offers to add it.</summary>
+    [RelayCommand]
+    private async Task CheckDependencies()
+    {
+        if (SelectedProfile is not { } selected)
+        {
+            return;
+        }
+
+        var profile = selected.Name;
+        var outcome = await Services.Jobs.Run("Check dependencies", (core, progress, ct) => core.CheckDependencies(_gameId, profile, progress, ct));
+        if (!outcome.Succeeded || outcome.Value is not { } report)
+        {
+            return;
+        }
+
+        var caveats = new List<string>();
+        if (report.Unchecked.Count > 0)
+        {
+            caveats.Add($"{report.Unchecked.Count:N0} mod(s) added from a file couldn't be checked.");
+        }
+
+        if (report.Failed.Count > 0)
+        {
+            caveats.Add($"{report.Failed.Count:N0} couldn't be looked up ({string.Join(", ", report.Failed.Take(3).Select(f => f.Mod))}{(report.Failed.Count > 3 ? ", …" : "")}); try again later.");
+        }
+
+        if (report.AllPresent)
+        {
+            Services.Notifications.Show(report.Failed.Count > 0 ? NotificationLevel.Warning : NotificationLevel.Success, "No missing dependencies",
+                string.Join(" ", new[] { $"Checked {report.Checked:N0} mod(s): each has the mods it requires." }.Concat(caveats)));
+            return;
+        }
+
+        static string Needed(IReadOnlyList<string> by) => string.Join(", ", by.Take(3)) + (by.Count > 3 ? $" and {by.Count - 3} more" : "");
+        var lines = report.Missing.Take(15).Select(m => $"• {m.PackageId}{(m.Disabled ? " (turned off)" : "")} — needed by {Needed(m.NeededBy)}");
+        var message = $"Checked {report.Checked:N0} mod(s). These required mods aren't in \"{profile}\":\n\n{string.Join("\n", lines)}"
+                      + (report.Missing.Count > 15 ? $"\n• and {report.Missing.Count - 15} more" : "")
+                      + (caveats.Count > 0 ? "\n\n" + string.Join(" ", caveats) : "")
+                      + "\n\nModIt can turn on the ones that are off and download the rest (with anything they need in turn).";
+        if (!await Services.Dialogs.ConfirmAsync($"{report.Missing.Count} required mod(s) missing", message, "Add them"))
+        {
+            return;
+        }
+
+        var added = await Services.Jobs.Run("Add missing dependencies", (core, progress, ct) => core.AddMissingDependencies(_gameId, profile, report.Missing, progress, ct));
+        if (added.Succeeded && added.Value is { } result)
+        {
+            var downloaded = result.Steps.Count(s => !s.AlreadyInstalled);
+            Services.Notifications.Show(NotificationLevel.Success, "Missing dependencies added",
+                $"{report.Missing.Count} added to \"{profile}\"{(downloaded > 0 ? $" ({downloaded} download(s))" : "")} — deploy to apply.");
+            await RefreshProfileAsync();
+        }
+    }
+
     public ObservableCollection<ProfileRow> Profiles { get; } = [];
 
     [ObservableProperty]
@@ -897,6 +955,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             ? Services.Core.Sources.SourcesFor(key).OrderBy(s => s.GameKey == "*").ThenBy(s => s.DisplayName, StringComparer.OrdinalIgnoreCase).ToList()
             : [];
         RefreshBrowseSources();
+        OnPropertyChanged(nameof(CanCheckDependencies));
 
         // The layout comes from the game plugin; artwork from the store client's own cache.
         var type = GameType();
