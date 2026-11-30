@@ -151,6 +151,30 @@ public sealed class LibraryRepository(SqliteDatabase db)
 
     // ---------------------------------------------------------------- archives
 
+    /// <summary>The newest archive's id (0 when there are none), to tell later which archives a job added.</summary>
+    public long LatestArchiveId()
+    {
+        using var c = Database.Open();
+        using var tx = c.BeginTransaction();
+        return c.Scalar<long?>("SELECT MAX(id) FROM archives;", tx) ?? 0;
+    }
+
+    /// <summary>
+    /// Removes the records of archives added after <paramref name="afterId"/> that nothing uses any more (no mod version
+    /// or staged copy), e.g. what a cancelled import downloaded. Returns their SHA-256 hashes, for deleting the files.
+    /// </summary>
+    public List<byte[]> DeleteUnusedArchivesAfter(long afterId)
+    {
+        using var c = Database.Open();
+        using var tx = c.BeginTransaction();
+        const string unused = "id > $a AND id NOT IN (SELECT archive_id FROM stagings) AND id NOT IN (SELECT archive_id FROM mod_version_archives)";
+        var hashes = c.Query($"SELECT sha256 FROM archives WHERE {unused};", r => (byte[])r.GetValue(0), tx, ("$a", afterId));
+        c.Execute($"DELETE FROM archive_provenance WHERE archive_id IN (SELECT id FROM archives WHERE {unused});", tx, ("$a", afterId));
+        c.Execute($"DELETE FROM archives WHERE {unused};", tx, ("$a", afterId));
+        tx.Commit();
+        return hashes;
+    }
+
     public ArchiveRow? FindArchive(byte[] sha256)
     {
         using var c = Database.Open();

@@ -260,15 +260,18 @@ public sealed class BrowseAndPlayTests : IDisposable
         await page.LoadAsync();
         Assert.Equal(["Main"], page.Instances.Select(i => i.Name));
 
+        // Import… asks what is being imported; a modlist file imports straight away (no questions), as a tile with its
+        // progress while it runs.
+        _dialogs.Choices.Enqueue(0);
         _dialogs.Files.Enqueue(file);
-        _dialogs.Confirms.Enqueue(true);
-        await page.ImportModlistFileCommand.ExecuteAsync(null);
-        Assert.Equal("Import \"Shared setup\"?", _dialogs.ConfirmTitles[^1]);
+        var importing = page.ImportCommand.ExecuteAsync(null);
+        await WaitUntil(() => page.Instances.Any(i => i.IsImporting) || importing.IsCompleted);
+        await importing;
+        Assert.DoesNotContain(page.Instances, i => i.IsImporting); // done: the real modlist replaces the tile
         Assert.Equal(["Test-Lib", "Test-Main"], _core.Library.ListProfileMods(_core.ResolveProfile("tg", "Shared setup").Id).Select(m => m.ModName));
 
         // The same list again gets a name of its own.
         _dialogs.Files.Enqueue(file);
-        _dialogs.Confirms.Enqueue(true);
         await page.ImportModlistFileCommand.ExecuteAsync(null);
         Assert.NotNull(_core.Library.FindProfile(_core.ResolveInstallation("tg").Id, "Shared setup 2"));
 

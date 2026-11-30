@@ -52,7 +52,8 @@ public sealed class ModlistService(ModItApp app)
     private const string LocalSource = "local";
 
     /// <summary>Builds a modlist describing a profile, without saving anything.</summary>
-    public Modlist Build(string gameId, string profileName, string? listName = null, string? summary = null, string? author = null, string mode = "exact")
+    public Modlist Build(string gameId, string profileName, string? listName = null, string? summary = null, string? author = null, string mode = "exact",
+        IReadOnlyDictionary<string, string>? recommended = null)
     {
         var game = app.ResolveGame(gameId);
         var profile = app.ResolveProfile(gameId, profileName);
@@ -118,7 +119,7 @@ public sealed class ModlistService(ModItApp app)
             Mode = mode,
             Mods = mods,
             Order = new ModlistOrder { AssetPriority = mods.OrderBy(m => m.Priority).Select(m => m.Key).ToList() },
-            Extensions = SettingsExtension(gameId),
+            Extensions = SettingsExtension(gameId, recommended),
         };
     }
 
@@ -126,7 +127,7 @@ public sealed class ModlistService(ModItApp app)
     /// The game's settings that make the setup what it is (e.g. its mod loader and game version), so a friend's import can
     /// create a matching one: { "modit": { "settings": { … } } }. Personal ones (memory) are left out. Null when there are none.
     /// </summary>
-    private JsonObject? SettingsExtension(string gameId)
+    private JsonObject? SettingsExtension(string gameId, IReadOnlyDictionary<string, string>? recommended)
     {
         var game = app.ResolveGame(gameId);
         var definition = GameDefinition.FromJson(game.DefinitionJson);
@@ -135,6 +136,15 @@ public sealed class ModlistService(ModItApp app)
         foreach (var (key, value) in definition.Settings.Where(s => type?.Settings.FirstOrDefault(d => d.Key == s.Key) is { Kind: not "memory" }))
         {
             settings[key] = value;
+        }
+
+        // Recommended values the sharer chose (e.g. memory), applied for whoever imports it.
+        foreach (var (key, value) in recommended ?? new Dictionary<string, string>())
+        {
+            if (type?.Settings.Any(d => d.Key == key) == true && value.Length is > 0 and <= 60)
+            {
+                settings[key] = value;
+            }
         }
 
         return settings.Count == 0 ? null : new JsonObject { ["modit"] = new JsonObject { ["settings"] = settings } };
@@ -171,11 +181,120 @@ public sealed class ModlistService(ModItApp app)
         return result;
     }
 
-    /// <summary>Builds the modlist, records it as the profile's next revision, and writes it to <paramref name="path"/>.</summary>
-    public Modlist Export(string gameId, string profileName, string path, string? listName = null, string? summary = null, string? author = null)
+    /// <summary>A shareable file or folder of a game (as its game type declares), whether it's there now, and its size.</summary>
+    public sealed record ShareableChoice(GameShareableFile Entry, bool Exists, long Size, int FileCount);
+
+    private (GameTypeDescriptor? Type, IReadOnlyDictionary<string, string> Roots) TypeAndRoots(string gameId)
     {
-        var list = Build(gameId, profileName, listName, summary, author);
-        ModlistFile.Write(list, path);
+        var game = app.ResolveGame(gameId);
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        var type = app.Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType);
+        return (type, ModItApp.RootsOf(app.ResolveInstallation(gameId)));
+    }
+
+    private static IEnumerable<FileInfo> FilesOf(string full) =>
+        File.Exists(full) ? [new FileInfo(full)]
+        : Directory.Exists(full) ? new DirectoryInfo(full).EnumerateFiles("*", SearchOption.AllDirectories).Where(f => (f.Attributes & FileAttributes.ReparsePoint) == 0)
+        : [];
+
+    /// <summary>The small files or folders that can go with this game's modlists when shared (e.g. game options, mod configs).</summary>
+    public IReadOnlyList<ShareableChoice> ShareableFiles(string gameId)
+    {
+        var (type, roots) = TypeAndRoots(gameId);
+        return (type?.ShareableFiles ?? []).Where(e => roots.ContainsKey(e.Root)).Select(e =>
+        {
+            var files = FilesOf(Path.Combine(roots[e.Root], e.Path)).Take(ModlistFile.MaxSharedFiles + 1).ToList();
+            return new ShareableChoice(e, files.Count > 0, files.Sum(f => f.Length), files.Count);
+        }).ToList();
+    }
+
+    /// <summary>
+    /// The chosen shareable files, as "root/relative/path" and their contents. Files over the per-file limit are skipped;
+    /// more than the total limit is refused, saying how much there is.
+    /// </summary>
+    private List<(string Name, byte[] Bytes)> CollectSharedFiles(string gameId, IReadOnlyList<GameShareableFile> chosen)
+    {
+        var (type, roots) = TypeAndRoots(gameId);
+        var result = new List<(string, byte[])>();
+        long total = 0;
+        foreach (var entry in chosen.Where(c => type?.ShareableFiles.Contains(c) == true && roots.ContainsKey(c.Root)))
+        {
+            var root = Path.GetFullPath(roots[entry.Root]);
+            foreach (var file in FilesOf(Path.Combine(root, entry.Path)).Where(f => f.Length <= ModlistFile.MaxSharedFileBytes))
+            {
+                var full = Path.GetFullPath(file.FullName);
+                if (!full.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                total += file.Length;
+                if (total > ModlistFile.MaxSharedTotalBytes || result.Count >= ModlistFile.MaxSharedFiles)
+                {
+                    throw new ModItException($"The files chosen to share are too big together (more than {ModlistFile.MaxSharedTotalBytes / (1024 * 1024)} MB or {ModlistFile.MaxSharedFiles} files). Share fewer of them.");
+                }
+
+                result.Add(($"{entry.Root}/{Path.GetRelativePath(root, full).Replace('\\', '/')}", File.ReadAllBytes(full)));
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Puts the files a shared modlist carries (see Export) into the game's folder, only where the game type allows
+    /// sharing files (e.g. options.txt, config/). Returns how many were written.
+    /// </summary>
+    public int ApplySharedFiles(string gameId, string modlistPath)
+    {
+        var (type, roots) = TypeAndRoots(gameId);
+        var written = 0;
+        foreach (var (name, bytes) in ModlistFile.ReadFiles(modlistPath))
+        {
+            var slash = name.IndexOf('/');
+            if (slash <= 0 || type is null)
+            {
+                continue;
+            }
+
+            var (rootId, rel) = (name[..slash], name[(slash + 1)..]);
+            if (!roots.TryGetValue(rootId, out var rootPath)
+                || !type.ShareableFiles.Any(e => e.Root == rootId && (string.Equals(rel, e.Path, StringComparison.OrdinalIgnoreCase) || rel.StartsWith(e.Path + "/", StringComparison.OrdinalIgnoreCase))))
+            {
+                continue; // not something this game shares
+            }
+
+            var root = Path.GetFullPath(rootPath);
+            var target = Path.GetFullPath(Path.Combine(root, rel));
+            if (!target.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            var temp = target + ".modit-tmp";
+            File.WriteAllBytes(temp, bytes);
+            File.Move(temp, target, overwrite: true);
+            written++;
+        }
+
+        return written;
+    }
+
+    /// <summary>Builds the modlist, records it as the profile's next revision, and writes it to <paramref name="path"/>.</summary>
+    public Modlist Export(string gameId, string profileName, string path, string? listName = null, string? summary = null, string? author = null,
+        IReadOnlyList<GameShareableFile>? files = null, IReadOnlyDictionary<string, string>? recommended = null)
+    {
+        var list = Build(gameId, profileName, listName, summary, author, recommended: recommended);
+        var shared = files is { Count: > 0 } ? CollectSharedFiles(gameId, files) : [];
+        if (shared.Count > 0)
+        {
+            ModlistFile.WriteContainer(list, path, shared);
+        }
+        else
+        {
+            ModlistFile.Write(list, path);
+        }
         Remember(list, "authored");
         app.Library.LinkProfileToModlist(app.ResolveProfile(gameId, profileName).Id, list.Id, list.Revision);
         return list;
@@ -285,6 +404,25 @@ public sealed class ModlistService(ModItApp app)
                     {
                         release = app.Sources.Resolve(item.SourcePluginId!, gameKey, package, null, cancellationToken, app.SettingsOf(gameId));
                         note = $"version {mod.Version} is no longer available; installed {release.Version}";
+                    }
+
+                    // The listed version isn't made for this modlist's loader or game version (e.g. a Fabric build): when the site
+                    // has one that is, that's installed instead, without asking.
+                    if (release.Fits == false)
+                    {
+                        try
+                        {
+                            var fitting = app.Sources.Resolve(item.SourcePluginId!, gameKey, package, null, cancellationToken, app.SettingsOf(gameId));
+                            if (fitting.Fits != false)
+                            {
+                                note = $"version {mod.Version} isn't made for this modlist's loader or game version; installed {fitting.Version}, which is";
+                                release = fitting;
+                            }
+                        }
+                        catch (ModItException)
+                        {
+                            // no fitting version on the site: the listed one is installed
+                        }
                     }
 
                     archivePath = app.Sources.Download(item.SourcePluginId!, gameKey, release, downloadDir, null, cancellationToken, app.SettingsOf(gameId));

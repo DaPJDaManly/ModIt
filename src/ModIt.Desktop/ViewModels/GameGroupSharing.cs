@@ -73,6 +73,11 @@ public sealed partial class GameGroupViewModel
     [RelayCommand]
     private async Task ShareModlist(GameSummary modlist)
     {
+        if (modlist.IsImporting)
+        {
+            return; // still being imported
+        }
+
         try
         {
             await ShareAsync(modlist);
@@ -95,7 +100,7 @@ public sealed partial class GameGroupViewModel
         if (ModlistUploader.Find(Services) is not { Repositories.Count: > 0 } uploader)
         {
             Services.Notifications.Show(NotificationLevel.Warning, "Add a repository first",
-                "Modlists are shared through a GitHub repository. Add one (and a token) on the Upload Files page.");
+                "Modlists are shared through a GitHub repository. Add one (and a token) on the Repositories page.");
             return;
         }
 
@@ -134,8 +139,28 @@ public sealed partial class GameGroupViewModel
                 previous is null ? "Share it again later to update it." : $"The shared version now is {previous.Version}."), null, lockedNow: false),
             new(new GameSetting("notes", "What's new", [], "", "Optional, shown on GitHub."), null, lockedNow: false),
         };
+
+        // Recommended memory: set for whoever imports it (within what their PC has).
+        if (Type?.Settings.FirstOrDefault(s => s.Kind == "memory") is { } memorySetting)
+        {
+            fields.Add(new SettingFieldViewModel(memorySetting with { Description = "Set automatically for whoever imports it." },
+                Services.Core.SettingsOf(modlist.GameId).GetValueOrDefault(memorySetting.Key), lockedNow: false, SettingFieldViewModel.MachineMemoryBytes()));
+        }
+
+        // Small files to include (e.g. game options, mod configs), as the game declares them; only ones that are there.
+        var shareable = Services.Core.Modlists.ShareableFiles(modlist.GameId).Where(c => c.Exists).ToList();
+        for (var i = 0; i < shareable.Count; i++)
+        {
+            var c = shareable[i];
+            fields.Add(new SettingFieldViewModel(new GameSetting($"file:{i}", i == 0 ? "Include files" : "", [], "", null), null, lockedNow: false)
+            {
+                IsCheck = true,
+                CheckText = $"{c.Entry.Label} · {SizeText(c.Size)}{(c.FileCount > 1 ? $", {c.FileCount} files" : "")}",
+                IsChecked = c.Size <= 1024 * 1024,
+            });
+        }
         if (!await Services.Dialogs.EditSettingsAsync($"{verb} \"{modlist.Name}\"",
-                "Uploads the list of mods, their versions and where to get them (no mod files). Friends import it from Shared modlists on this game's page.", fields))
+                "Uploads the list of mods, their versions and where to get them (no mod files). Friends import it from Community Modlists on this game's page.", fields))
         {
             return;
         }
@@ -149,6 +174,8 @@ public sealed partial class GameGroupViewModel
         }
 
         string Field(string key) => fields.Single(f => f.Key == key).Value.Trim();
+        var files = shareable.Where((_, i) => fields.Single(f => f.Key == $"file:{i}").IsChecked).Select(c => c.Entry).ToList();
+        var recommended = fields.Where(f => Type?.Settings.FirstOrDefault(s => s.Kind == "memory")?.Key == f.Key).ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal);
         var (repo, name, version, notes) = (Field("repository"), Field("name"), Field("version"), Field("notes"));
         if (name.Length == 0 || version.Length == 0)
         {
@@ -158,7 +185,7 @@ public sealed partial class GameGroupViewModel
 
         if (!uploader.CanUploadTo(Services, repo))
         {
-            Services.Notifications.Show(NotificationLevel.Warning, "Add a token first", "Sharing needs a GitHub token that can upload to " + repo + ". Save one on the Upload Files page.");
+            Services.Notifications.Show(NotificationLevel.Warning, "Add a token first", "Sharing needs a GitHub token that can upload to " + repo + ". Save one on the Repositories page.");
             return;
         }
 
@@ -170,7 +197,7 @@ public sealed partial class GameGroupViewModel
             try
             {
                 var file = Path.Combine(dir, string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)) + ModlistFile.Extension);
-                var list = core.Modlists.Export(gameId, profile, file, name);
+                var list = core.Modlists.Export(gameId, profile, file, name, files: files, recommended: recommended);
                 var posted = core.Sources.Publish(uploader.PluginId, gameKey,
                     new ModToPublish(file, name, version, notes.Length == 0 ? null : notes) { Target = repo, FileType = ModlistFileType, Replaces = previous?.PackageId }, progress, ct);
                 core.RecordShared(gameId, profile, new SharedModlist(uploader.PluginId, repo, posted.PackageId, name, posted.Version));
@@ -190,7 +217,7 @@ public sealed partial class GameGroupViewModel
         if (outcome.Succeeded)
         {
             Services.Notifications.Show(NotificationLevel.Success, previous is null ? $"\"{name}\" shared" : $"\"{name}\" updated",
-                $"{outcome.Value.Count} mod(s), on {repo}" + (previous is null ? "" : $", replacing version {previous.Version}") + ". Friends see it under Shared modlists on this game's page.");
+                $"{outcome.Value.Count} mod(s), on {repo}" + (previous is null ? "" : $", replacing version {previous.Version}") + ". Friends find it under Community Modlists on this game's page.");
             await LoadAsync(); // it now offers Update Modlist
             if (IsShowingShared)
             {
@@ -225,7 +252,7 @@ public sealed partial class GameGroupViewModel
         SharedModlists.Clear();
         if (ModlistUploader.Find(Services) is not { } uploader || uploader.Repositories.Count == 0 || GameKey is not { } gameKey)
         {
-            SharedStatus = "Add your group's GitHub repository on the Upload Files page to see the modlists shared there.";
+            SharedStatus = "Add your group's repository on the Repositories page to see the modlists shared there.";
             return;
         }
 
@@ -251,33 +278,51 @@ public sealed partial class GameGroupViewModel
             return;
         }
 
-        var read = await Services.Jobs.Run($"Get {row.Name}", (core, progress, ct) =>
+        IsShowingShared = false;
+        var dir = Path.Combine(Services.Core.Paths.TempDir, "shared-" + ModIt.Storage.Ids.New());
+        Directory.CreateDirectory(dir);
+        try
         {
-            var dir = Path.Combine(core.Paths.TempDir, "shared-" + ModIt.Storage.Ids.New());
-            Directory.CreateDirectory(dir);
-            try
+            var read = await Services.Jobs.Run($"Get {row.Name}", (core, progress, ct) =>
             {
                 var release = core.Sources.Resolve(row.SourcePluginId, gameKey, row.PackageId, row.Version, ct);
-                return ModlistFile.Read(core.Sources.Download(row.SourcePluginId, gameKey, release, dir, progress, ct));
-            }
-            finally
+                var file = core.Sources.Download(row.SourcePluginId, gameKey, release, dir, progress, ct);
+                return (List: ModlistFile.Read(file), File: file);
+            });
+            if (read.Succeeded)
             {
-                try
-                {
-                    Directory.Delete(dir, recursive: true);
-                }
-                catch (IOException)
-                {
-                }
+                await ImportListAsync(read.Value.List, read.Value.File);
             }
-        });
-        if (read.Succeeded && read.Value is { } list)
+        }
+        finally
         {
-            await ImportListAsync(list);
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
         }
     }
 
-    // ------------------------------------------------------------------ import a modlist file
+    // ------------------------------------------------------------------ import
+
+    /// <summary>Import: a modlist (.mwlist) or, where the game has one, another mod manager's pack or profile.</summary>
+    [RelayCommand]
+    private async Task Import()
+    {
+        string[] choices = CanImport ? ["A modlist (.mwlist)", $"A {ImportLabel}"] : ["A modlist (.mwlist)"];
+        var choice = choices.Length == 1 ? 0 : await Services.Dialogs.ChooseAsync("Import", "What are you importing?", choices);
+        if (choice == 0)
+        {
+            await ImportModlistFile();
+        }
+        else if (choice == 1)
+        {
+            await ImportPackCommand.ExecuteAsync(null);
+        }
+    }
 
     [RelayCommand]
     private async Task ImportModlistFile()
@@ -291,16 +336,19 @@ public sealed partial class GameGroupViewModel
         var read = await Services.Jobs.Run("Read modlist", (_, _, _) => ModlistFile.Read(path));
         if (read.Succeeded && read.Value is { } list)
         {
-            await ImportListAsync(list);
+            await ImportListAsync(list, path);
         }
     }
 
     /// <summary>
-    /// Makes a modlist document a new modlist of this game: for a game whose modlists are separate setups, a new one with
-    /// the settings it was made with (shown to confirm); for a game with one folder, a new profile. Mods already in the
-    /// library are reused, the rest downloaded; ones the sharer added from files are reported to install by hand.
+    /// Makes a modlist document a new modlist of this game, straight away: it shows as a tile with its progress (hover it
+    /// to cancel; cancelling removes everything the import made and downloaded). For a game whose modlists are separate
+    /// setups, it gets the settings the list was made with (mod loader, its version, game version, recommended memory),
+    /// asked only when the list doesn't say. Mods are reused from the library or downloaded, versions made for another
+    /// loader or game version are swapped for fitting ones when their site has them, and files shared with the list
+    /// (e.g. options.txt, configs) are put in place.
     /// </summary>
-    private async Task ImportListAsync(Modlist list)
+    private async Task ImportListAsync(Modlist list, string? path)
     {
         if (GameKey is not { } gameKey || list.Game.Id != gameKey)
         {
@@ -315,91 +363,201 @@ public sealed partial class GameGroupViewModel
             return;
         }
 
-        var have = p.Items.Count(i => i.Availability == ImportAvailability.InLibrary);
-        var download = p.Items.Count(i => i.Availability == ImportAvailability.Download);
-        var byHand = p.Items.Where(i => i.Availability == ImportAvailability.NeedsFile).Select(i => i.Mod.Name).ToList();
-        var summary = $"{list.Mods.Count} mod(s): {have} already installed, {download} to download." +
-                      (byHand.Count == 0 ? "" : $"\n\n{byHand.Count} were added from files on the sharer's PC, so they can't be downloaded; install them from a file afterwards: {string.Join(", ", byHand.Take(10))}{(byHand.Count > 10 ? ", …" : "")}.");
-
-        if (SingleGameId is { } gameId)
+        // A copy of the file (with its shared files) that lives as long as the import.
+        string? kept = null;
+        if (path is not null)
         {
-            var existing = Services.Core.Library.ListProfiles(Services.Core.ResolveInstallation(gameId).Id).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var name = list.Name;
-            for (var i = 2; existing.Contains(name); i++)
-            {
-                name = $"{list.Name} {i}";
-            }
+            kept = Path.Combine(Services.Core.Paths.TempDir, "import-" + ModIt.Storage.Ids.New() + ModlistFile.Extension);
+            File.Copy(path, kept);
+        }
 
-            if (!await Services.Dialogs.ConfirmAsync($"Import \"{name}\"?", summary + "\n\nIt becomes a new modlist; deploy it to use it.", "Import"))
+        try
+        {
+            if (SingleGameId is { } gameId)
+            {
+                await ImportIntoSingleGameAsync(list, p, gameId, kept);
+            }
+            else if (Type is { } type)
+            {
+                await ImportAsNewSetupAsync(list, p, type, kept);
+            }
+        }
+        finally
+        {
+            if (kept is not null)
+            {
+                try
+                {
+                    File.Delete(kept);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        }
+    }
+
+    private async Task ImportIntoSingleGameAsync(Modlist list, ImportPreview preview, string gameId, string? file)
+    {
+        var existing = Services.Core.Library.ListProfiles(Services.Core.ResolveInstallation(gameId).Id).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var name = list.Name;
+        for (var i = 2; existing.Contains(name); i++)
+        {
+            name = $"{list.Name} {i}";
+        }
+
+        var outcome = await Services.Jobs.Run($"Import {name}", (core, progress, ct) =>
+        {
+            var mark = core.Library.LatestArchiveId();
+            try
+            {
+                var result = core.Modlists.Import(preview with { TargetGameId = gameId, GameProblem = null }, name, null, progress, ct);
+                var fitted = core.FitModVersions(gameId, name, progress, ct);
+                return (Result: result, Fitted: fitted);
+            }
+            catch (OperationCanceledException)
+            {
+                if (core.Library.FindProfile(core.ResolveInstallation(gameId).Id, name) is not null)
+                {
+                    core.DeleteProfile(gameId, name);
+                }
+
+                core.ForgetUnusedArchivesAfter(mark);
+                throw;
+            }
+        }, started: job => ShowImporting(name, gameId, job));
+        await LoadAsync();
+        if (outcome.Succeeded)
+        {
+            Report(outcome.Value.Result, outcome.Value.Fitted, list);
+        }
+    }
+
+    private async Task ImportAsNewSetupAsync(Modlist list, ImportPreview preview, GameTypeDescriptor type, string? file)
+    {
+        // The settings it was made with, as they are; asked only for what the list doesn't say.
+        var made = ModlistService.SettingsIn(list);
+        var needed = type.Settings.Where(s => s.Kind != "memory" && !made.ContainsKey(s.Key)).ToList();
+        IReadOnlyDictionary<string, string> settings = new Dictionary<string, string>(made, StringComparer.Ordinal);
+        if (needed.Count > 0)
+        {
+            if (await GamesViewModel.AskSettingsAsync(Services, type, made) is not { } asked)
             {
                 return;
             }
 
-            var target = p with { TargetGameId = gameId, GameProblem = null };
-            var outcome = await Services.Jobs.Run($"Import {name}", (core, progress, ct) => core.Modlists.Import(target, name, null, progress, ct));
-            if (outcome.Value is { } result)
-            {
-                Report(result);
-                Services.Navigator.OpenGame(gameId, name);
-            }
-
-            return;
+            settings = asked;
         }
 
-        if (Type is not { } type)
+        settings = FitMemory(type, settings);
+        var taken = Services.Core.Library.ListGames().Select(g => g.DisplayName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var name = list.Name;
+        for (var i = 2; taken.Contains(name); i++)
         {
-            return;
+            name = $"{list.Name} {i}";
         }
 
-        // A separate setup: made with the settings the modlist was made with (confirmed, or chosen when it didn't say).
-        var settings = await GamesViewModel.AskSettingsAsync(Services, type, ModlistService.SettingsIn(list));
-        if (settings is null)
+        var newId = GamesViewModel.UniqueGameId(Services.Core, name);
+        var outcome = await Services.Jobs.Run($"Import {name}", (core, progress, ct) =>
         {
-            return;
-        }
-
-        var listName = await Services.Dialogs.PromptAsync($"Name the new {type.InstanceTerm.ToLowerInvariant()}", "Name", list.Name);
-        if (string.IsNullOrWhiteSpace(listName) || !await Services.Dialogs.ConfirmAsync($"Import \"{listName}\"?",
-                summary + $"\n\nModIt creates it, sets it up, installs the mods and deploys them.", "Import"))
-        {
-            return;
-        }
-
-        string? newId = null;
-        var made = await Services.Jobs.Run($"Import {listName}", (core, progress, ct) =>
-        {
-            newId = GamesViewModel.UniqueGameId(core, listName);
-            core.CreateManagedGame(type, listName.Trim(), newId, settings);
-            var result = core.Modlists.Import(p with { TargetGameId = newId, GameProblem = null }, "Main", null, progress, ct);
+            var mark = core.Library.LatestArchiveId();
             try
             {
-                core.SetUpManagedGame(newId, progress, ct);
-                core.Deploy(newId, "Main");
+                core.CreateManagedGame(type, name, newId, settings);
+                var result = core.Modlists.Import(preview with { TargetGameId = newId, GameProblem = null }, "Main", null, progress, ct);
+                var fitted = core.FitModVersions(newId, "Main", progress, ct);
+                try
+                {
+                    core.SetUpManagedGame(newId, progress, ct);
+                    core.Deploy(newId, "Main", progress, ct);
+                }
+                catch (ModItException)
+                {
+                    // the modlist is there; Set up now on its page tries again
+                }
+
+                if (file is not null)
+                {
+                    core.Modlists.ApplySharedFiles(newId, file);
+                }
+
+                return (Result: result, Fitted: fitted);
             }
-            catch (ModItException)
+            catch (OperationCanceledException)
             {
-                // the modlist is there; Set up now on its page tries again
+                // Cancelled: nothing of it stays (its folder, its record, and the files it downloaded).
+                if (core.Library.FindGame(newId) is not null)
+                {
+                    core.RemoveGame(newId, deleteFolder: true);
+                }
+
+                core.ForgetUnusedArchivesAfter(mark);
+                throw;
             }
-
-            return result;
-        });
-        if (made.Value is { } done)
+        }, started: job => ShowImporting(name, newId, job));
+        await LoadAsync();
+        if (outcome.Succeeded)
         {
-            Report(done);
-        }
-
-        if (newId is not null && Services.Core.Library.FindGame(newId) is not null)
-        {
-            Services.Navigator.OpenGame(newId);
+            Report(outcome.Value.Result, outcome.Value.Fitted, list);
         }
     }
 
-    private void Report(ModlistImportResult result)
+    /// <summary>The memory the list recommends, limited to what this PC can give (leaving 2 GB for Windows).</summary>
+    private static IReadOnlyDictionary<string, string> FitMemory(GameTypeDescriptor type, IReadOnlyDictionary<string, string> settings)
     {
-        var failed = result.Items.Count(i => i.Outcome != ImportOutcome.Installed);
-        Services.Notifications.Show(failed == 0 ? NotificationLevel.Success : NotificationLevel.Warning,
-            failed == 0 ? "Modlist imported" : "Modlist partly imported",
-            $"{result.Items.Count - failed} of {result.Items.Count} mod(s) installed." +
-            (failed == 0 ? "" : " " + string.Join("; ", result.Items.Where(i => i.Outcome != ImportOutcome.Installed).Take(4).Select(i => $"{i.Key}: {i.Detail}"))));
+        if (type.Settings.FirstOrDefault(s => s.Kind == "memory") is not { } memory || !settings.TryGetValue(memory.Key, out var wanted)
+            || !double.TryParse(wanted, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var gb)
+            || SettingFieldViewModel.MachineMemoryBytes() is not long total)
+        {
+            return settings;
+        }
+
+        var room = total / (1024.0 * 1024 * 1024) - 2;
+        if (gb <= room)
+        {
+            return settings;
+        }
+
+        var fits = memory.Options
+            .Select(o => (Option: o, Gb: double.TryParse(o, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : double.NaN))
+            .Where(x => x.Gb <= room).OrderByDescending(x => x.Gb).Select(x => x.Option).FirstOrDefault();
+        var result = new Dictionary<string, string>(settings, StringComparer.Ordinal);
+        if (fits is null)
+        {
+            result.Remove(memory.Key);
+        }
+        else
+        {
+            result[memory.Key] = fits;
+        }
+
+        return result;
+    }
+
+    private static string SizeText(long bytes) => bytes < 1024 * 1024 ? $"{Math.Max(1, bytes / 1024)} KB" : $"{bytes / (1024.0 * 1024):0.#} MB";
+
+    /// <summary>The import's tile, shown at once with the job's progress (and Cancel on hover).</summary>
+    private void ShowImporting(string name, string gameId, Services.JobItem job)
+    {
+        Instances.Insert(0, new GameSummary(gameId, name, "", "", 0, 0) { Importing = job, StatusOverride = "Importing…", TypeName = "Importing" });
+        HasInstances = true;
+    }
+
+    private void Report(ModlistImportResult result, IReadOnlyList<string> fitted, Modlist list)
+    {
+        var failed = result.Items.Where(i => i.Outcome != ImportOutcome.Installed).ToList();
+        var parts = new List<string> { $"{result.Items.Count - failed.Count} of {result.Items.Count} mod(s) installed." };
+        if (fitted.Count > 0)
+        {
+            parts.Add($"{fitted.Count} swapped for the version made for this loader and game version.");
+        }
+
+        if (failed.Count > 0)
+        {
+            parts.Add(string.Join("; ", failed.Take(4).Select(i => $"{i.Key}: {i.Detail}")));
+        }
+
+        Services.Notifications.Show(failed.Count == 0 ? NotificationLevel.Success : NotificationLevel.Warning,
+            failed.Count == 0 ? $"\"{list.Name}\" imported" : $"\"{list.Name}\" partly imported", string.Join(" ", parts));
     }
 }

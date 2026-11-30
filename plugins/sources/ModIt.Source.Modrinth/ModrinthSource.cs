@@ -70,7 +70,7 @@ public sealed partial class ModrinthSource : SourcePlugin
     public override async Task<SourceReleaseDto> ResolveAsync(SourceResolveParams request, CancellationToken cancellationToken)
     {
         Require(request.GameKey);
-        var version = await FindVersionAsync(request.PackageId, request.Version, request.Context, cancellationToken);
+        var (version, fits) = await FindVersionFitAsync(request.PackageId, request.Version, request.Context, cancellationToken);
 
         // Required dependencies, named by slug. Some name only a version; look up its project.
         var required = version.Dependencies.Where(d => d.DependencyType == "required").ToList();
@@ -95,7 +95,7 @@ public sealed partial class ModrinthSource : SourcePlugin
             deps.Add(new DependencyDto(slugs.GetValueOrDefault(projectId, projectId), pinnedNumber ?? ""));
         }
 
-        return new SourceReleaseDto(slugs.GetValueOrDefault(version.ProjectId, request.PackageId), version.VersionNumber, deps, Primary(version)?.Size);
+        return new SourceReleaseDto(slugs.GetValueOrDefault(version.ProjectId, request.PackageId), version.VersionNumber, deps, Primary(version)?.Size) { Fits = fits };
     }
 
     /// <summary>Details of projects by id or slug (one request for up to 100), for mods already installed.</summary>
@@ -426,7 +426,11 @@ public sealed partial class ModrinthSource : SourcePlugin
     /// else among all builds (a modpack may pin a specific build), else by id. With no version: the newest compatible
     /// release (or newest compatible pre-release when there is no release).
     /// </summary>
-    private async Task<MrVersion> FindVersionAsync(string project, string? version, IReadOnlyDictionary<string, string>? context, CancellationToken cancellationToken)
+    private async Task<MrVersion> FindVersionAsync(string project, string? version, IReadOnlyDictionary<string, string>? context, CancellationToken cancellationToken) =>
+        (await FindVersionFitAsync(project, version, context, cancellationToken)).Version;
+
+    /// <summary>The version asked for (or the newest that suits the instance), and whether it suits the instance's loader and game version.</summary>
+    private async Task<(MrVersion Version, bool Fits)> FindVersionFitAsync(string project, string? version, IReadOnlyDictionary<string, string>? context, CancellationToken cancellationToken)
     {
         var (loaders, gameVersion) = Filters(context);
         var query = new List<string>();
@@ -444,26 +448,27 @@ public sealed partial class ModrinthSource : SourcePlugin
         var compatible = await GetAsync<List<MrVersion>>(query.Count == 0 ? baseUrl : baseUrl + "?" + string.Join('&', query), cancellationToken, notFound: $"'{project}' was not found on Modrinth.");
         if (version is null)
         {
-            return compatible.FirstOrDefault(v => v.VersionType == "release") ?? compatible.FirstOrDefault()
+            return (compatible.FirstOrDefault(v => v.VersionType == "release") ?? compatible.FirstOrDefault()
                 ?? throw new RpcErrorException(RpcErrorCodes.ApplicationError,
-                    $"{project} has no version on Modrinth for {DescribeFilter(loaders, gameVersion)}.", "MIT-SOURCE-NOT-FOUND");
+                    $"{project} has no version on Modrinth for {DescribeFilter(loaders, gameVersion)}.", "MIT-SOURCE-NOT-FOUND"), true);
         }
 
         bool Matches(MrVersion v) => v.Id == version || v.VersionNumber == version;
         if (compatible.FirstOrDefault(Matches) is { } exact)
         {
-            return exact;
+            return (exact, true);
         }
 
+        // That version exists, but not for this loader or game version (e.g. only a Fabric build).
         if (query.Count > 0 && (await GetAsync<List<MrVersion>>(baseUrl, cancellationToken)).FirstOrDefault(Matches) is { } any)
         {
-            return any;
+            return (any, false);
         }
 
         if (IdPattern().IsMatch(version))
         {
             var byId = await GetAsync<MrVersion>($"{Api}/version/{version}", cancellationToken, notFound: $"{project} has no version {version} on Modrinth.");
-            return byId;
+            return (byId, query.Count == 0);
         }
 
         throw new RpcErrorException(RpcErrorCodes.ApplicationError, $"{project} has no version {version} on Modrinth.", "MIT-SOURCE-NOT-FOUND");

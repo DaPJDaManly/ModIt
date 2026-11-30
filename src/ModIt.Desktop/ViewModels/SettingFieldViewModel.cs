@@ -56,9 +56,18 @@ public sealed partial class SettingFieldViewModel : ObservableObject
     /// <summary>Shown, not editable (e.g. a modlist's mod loader after it was made).</summary>
     public bool IsLocked { get; }
 
-    public bool IsChoice => !IsLocked && (_values.Count > 0 || IsDynamic);
+    public bool IsChoice => !IsLocked && !IsCheck && (_values.Count > 0 || IsDynamic);
 
-    public bool IsText => !IsLocked && _values.Count == 0 && !IsDynamic;
+    public bool IsText => !IsLocked && !IsCheck && _values.Count == 0 && !IsDynamic;
+
+    /// <summary>A yes/no choice (only ModIt's own forms use it), e.g. a file to include when sharing.</summary>
+    public bool IsCheck { get; init; }
+
+    /// <summary>Shown beside the checkbox (e.g. the file's size).</summary>
+    public string? CheckText { get; init; }
+
+    [ObservableProperty]
+    public partial bool IsChecked { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsChoice), nameof(IsText))]
@@ -149,7 +158,7 @@ public sealed partial class SettingFieldViewModel : ObservableObject
     public partial string Text { get; set; }
 
     /// <summary>The value to save.</summary>
-    public string Value => _values.Count > 0 ? _values[Math.Clamp(SelectedIndex, 0, _values.Count - 1)] : (Text ?? "").Trim();
+    public string Value => IsCheck ? (IsChecked ? "true" : "false") : _values.Count > 0 ? _values[Math.Clamp(SelectedIndex, 0, _values.Count - 1)] : (Text ?? "").Trim();
 
     /// <summary>The PC's total memory, for limiting memory choices.</summary>
     public static long? MachineMemoryBytes()

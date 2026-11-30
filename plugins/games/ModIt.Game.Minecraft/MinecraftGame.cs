@@ -45,6 +45,14 @@ public sealed partial class MinecraftGame : GamePlugin
                 ModInfoFiles = JarMetadata, // read from mod-site files to recommend a version by what is inside the jar
                 Documents = Documents, // the server list and options.txt, editable on the Overview
                 FileTypes = FileTypes, // what an uploaded file is, so it lands in the right folder for friends
+                ShareableFiles =
+                [
+                    new ShareableFileDto("instance", "options.txt", "Game options (options.txt)"),
+                    new ShareableFileDto("instance", "servers.dat", "Server list"),
+                    new ShareableFileDto("instance", "config", "Mod config files (config)"),
+                    new ShareableFileDto("instance", "defaultconfigs", "Default configs (defaultconfigs)"),
+                    new ShareableFileDto("instance", "kubejs", "KubeJS scripts (kubejs)"),
+                ],
                 Artwork = new GameArtworkDto(Header: "art/game.png", Instance: "art/instance.png", FromGameFiles: true) { ReadFolders = ["assets/indexes", "versions"] },
                 ProfileTerm = "Profile",
                 Views =

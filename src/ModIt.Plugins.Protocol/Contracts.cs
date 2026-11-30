@@ -91,6 +91,12 @@ public sealed record GameTypeInfo
     /// </summary>
     public IReadOnlyList<FileTypeDto> FileTypes { get; init; } = [];
 
+    /// <summary>
+    /// Small files or folders worth sharing with a modlist (e.g. game options, mod configs), relative to a root. People pick
+    /// which to include when sharing; ModIt copies them (size-limited) and recreates them for whoever imports it.
+    /// </summary>
+    public IReadOnlyList<ShareableFileDto> ShareableFiles { get; init; } = [];
+
     public required string DisplayName { get; init; }
 
     public string? Description { get; init; }
@@ -293,6 +299,9 @@ public sealed record GameSettingDto(string Key, string Label, IReadOnlyList<stri
     public bool NeedsSetup { get; init; }
 }
 
+/// <summary>A file or folder (Path, relative to Root) that can be shared with a modlist; see GameTypeInfo.ShareableFiles.</summary>
+public sealed record ShareableFileDto(string Root, string Path, string Label);
+
 /// <summary>A kind of file for a game (see GameTypeInfo.FileTypes). Id: lowercase letters, digits and '-'.</summary>
 public sealed record FileTypeDto(string Id, string Label, string? Description = null);
 
@@ -352,6 +361,12 @@ public sealed record DiagnosticActionDto(string Kind, string Label)
     public string? ModId { get; init; }
 
     public string? Range { get; init; }
+
+    /// <summary>
+    /// For "change-version": any version made for the game's settings (its mod loader and game version) fixes it, so ModIt
+    /// may switch to one without asking when the mod's site has one (e.g. after importing a modlist).
+    /// </summary>
+    public bool AnyFittingVersion { get; init; }
 }
 
 /// <summary>
@@ -541,6 +556,9 @@ public sealed record SourceReleaseDto(string PackageId, string Version, IReadOnl
 {
     /// <summary>The kind of file (a game's FileTypes id), when the uploader said; passed on to the game plugin when installing.</summary>
     public string? FileType { get; init; }
+
+    /// <summary>Whether this version is made for the game's settings in the request context (e.g. its mod loader and game version); null: unknown.</summary>
+    public bool? Fits { get; init; }
 }
 
 public sealed record SourceDownloadParams(string GameKey, string PackageId, string Version)

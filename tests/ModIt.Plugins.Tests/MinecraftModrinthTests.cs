@@ -1,5 +1,6 @@
 using System.Runtime.Versioning;
 using ModIt.Core;
+using ModIt.Modlists;
 using ModIt.Platform.Windows;
 using ModIt.Plugins.Host;
 
@@ -345,6 +346,51 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         core.UpdateGameSettings("mc", new Dictionary<string, string>(core.SettingsOf("mc")) { ["loaderVersion"] = "0.16.10" });
         core.PreviewDeploy("mc", "Main");
         Assert.Equal("0.16.10", core.SettingsOf("mc")["loaderVersion"]);
+    }
+
+    /// <summary>
+    /// After importing a modlist: a mod built for another loader is swapped for the build made for this one when the site
+    /// has it (no asking); a missing mod is found even when its id drops the spaces of its name ("kotlinforforge");
+    /// and a shared modlist carries the small files and recommended memory chosen when it was shared.
+    /// </summary>
+    [Fact]
+    public void WrongLoaderMods_AreSwapped_MissingModsFoundByName_AndSharedFilesTravel()
+    {
+        var (core, type, instance) = Start("neoforge");
+        _web.Projects.Add(new("NOISIUM1", "noisium", "Noisium", "Steveplays"));
+        _web.Versions.Add(new("NOISNEO1", "NOISIUM1", "2.3.0+mc1.21.1-neoforge", ["neoforge"], ["1.21.1"], "noisium-neoforge-2.3.0.jar", FakeModrinth.Jar("neoforge", "noisium", "2.3.0"), []));
+        _web.Versions.Add(new("NOISFAB1", "NOISIUM1", "2.3.0+mc1.21.1-fabric", ["fabric"], ["1.21.1"], "noisium-fabric-2.3.0.jar", FakeModrinth.Jar("fabric", "noisium", "2.3.0"), []));
+        core.InstallFromSource("mc", "modit.source.modrinth", "noisium", "2.3.0+mc1.21.1-fabric", "Main"); // the Fabric build, as a list might name it
+        var fitted = core.FitModVersions("mc", "Main");
+        Assert.Equal(["noisium → 2.3.0+mc1.21.1-neoforge"], fitted);
+        Assert.Equal("2.3.0+mc1.21.1-neoforge", core.Library.ListProfileMods(core.ResolveProfile("mc", "Main").Id).Single(m => m.ModName == "noisium").Version);
+
+        _web.Projects.Add(new("ordsPcFz", "kotlin-for-forge", "Kotlin for Forge", "thedarkcolour"));
+        _web.Versions.Add(new("KFFNEO01", "ordsPcFz", "5.13.0", ["forge", "neoforge"], ["1.21.1"], "kotlinforforge-5.13.0-all.jar", FakeModrinth.Jar("neoforge", "kotlinforforge", "5.13.0"), []));
+        core.ApplyDiagnosticAction("mc", "Main", new GameDiagnosticAction("install", "Download it", [], "kotlinforforge", null));
+        Assert.Contains(core.Library.ListProfileMods(core.ResolveProfile("mc", "Main").Id), m => m.ModName == "kotlin-for-forge");
+
+        // Sharing with game options and a recommended memory; importing elsewhere recreates the options.
+        File.WriteAllText(Path.Combine(instance, "options.txt"), "fov:0.5\n");
+        Directory.CreateDirectory(Path.Combine(instance, "config"));
+        File.WriteAllText(Path.Combine(instance, "config", "sodium.json"), "{}");
+        var choices = core.Modlists.ShareableFiles("mc");
+        Assert.True(choices.Single(c => c.Entry.Path == "options.txt").Exists);
+        Assert.False(choices.Single(c => c.Entry.Path == "servers.dat").Exists);
+        var file = Path.Combine(_root, "shared.mwlist");
+        var list = core.Modlists.Export("mc", "Main", file, "Shared", files: [choices.Single(c => c.Entry.Path == "options.txt").Entry],
+            recommended: new Dictionary<string, string> { ["memory"] = "8" });
+        Assert.Equal(["instance/options.txt"], ModlistFile.ReadFiles(file).Select(f => f.Name));
+        var settings = ModlistService.SettingsIn(ModlistFile.Read(file));
+        Assert.Equal(("neoforge", "1.21.1", "8"), (settings["loader"], settings["gameVersion"], settings["memory"]));
+
+        var other = Path.Combine(_root, "instances", "Copy");
+        Directory.CreateDirectory(other);
+        core.AddGame(type, "Copy", other, "copy", new Dictionary<string, string> { ["loader"] = "neoforge", ["gameVersion"] = "1.21.1" });
+        Assert.Equal(1, core.Modlists.ApplySharedFiles("copy", file));
+        Assert.Equal("fov:0.5\n", File.ReadAllText(Path.Combine(other, "options.txt")));
+        Assert.False(File.Exists(Path.Combine(other, "config", "sodium.json"))); // not chosen, not shared
+        Assert.Equal(list.Mods.Count, ModlistFile.Read(file).Mods.Count);
     }
 
     [Fact]

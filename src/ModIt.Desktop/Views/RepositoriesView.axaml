@@ -1,0 +1,85 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ModIt.Desktop.ViewModels"
+             x:Class="ModIt.Desktop.Views.RepositoriesView"
+             x:DataType="vm:RepositoriesViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PagePadding}" Spacing="24" MaxWidth="{StaticResource PageMaxWidth}">
+      <StackPanel Spacing="4">
+        <TextBlock Classes="title" Text="Repositories" />
+        <TextBlock Classes="muted" TextWrapping="Wrap"
+                   Text="Where your group shares files and modlists. Add the same repository as your friends to see what they share; a token is only needed to upload." />
+      </StackPanel>
+
+      <Border Classes="callout warning" IsVisible="{Binding NoProviders}">
+        <TextBlock TextWrapping="Wrap" Text="No sharing plugin is turned on. Turn on Group mods (GitHub) in Plugins." />
+      </Border>
+
+      <!-- One section per storage provider (GitHub today; others are plugins like it). -->
+      <ItemsControl ItemsSource="{Binding Providers}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:StorageProviderViewModel">
+            <StackPanel Spacing="16" Margin="0,0,0,24">
+              <TextBlock Classes="heading" Text="{Binding Name}" />
+
+              <Border Classes="card">
+                <StackPanel Spacing="12">
+                  <TextBlock Classes="subheading" Text="Repositories" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !HasRepositories}" Text="None yet. Add yours, or one a friend shares in." />
+                  <ItemsControl ItemsSource="{Binding Repositories}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:RepositoryRowViewModel">
+                        <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+                          <StackPanel Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Classes="caption" Text="{Binding TokenText}" />
+                          </StackPanel>
+                          <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                            <Button Classes="subtle" Content="Open"
+                                    Command="{Binding $parent[ItemsControl].((vm:StorageProviderViewModel)DataContext).OpenUrlCommand}" CommandParameter="{Binding Url}"
+                                    AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}" />
+                            <Button Classes="subtle" Content="Token…"
+                                    Command="{Binding $parent[ItemsControl].((vm:StorageProviderViewModel)DataContext).SetRepositoryTokenCommand}" CommandParameter="{Binding}"
+                                    AutomationProperties.Name="{Binding Name, StringFormat='Separate token for {0}'}" ToolTip.Tip="A token just for this repository" />
+                            <Button Classes="subtle" Content="Remove"
+                                    Command="{Binding $parent[ItemsControl].((vm:StorageProviderViewModel)DataContext).RemoveRepositoryCommand}" CommandParameter="{Binding}"
+                                    AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}" />
+                          </WrapPanel>
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <WrapPanel>
+                    <TextBox MinWidth="280" Margin="0,0,8,8" Text="{Binding NewRepository}" PlaceholderText="owner/name or a link" AutomationProperties.Name="New repository">
+                      <TextBox.KeyBindings>
+                        <KeyBinding Gesture="Enter" Command="{Binding AddRepositoryCommand}" />
+                      </TextBox.KeyBindings>
+                    </TextBox>
+                    <Button Content="Add" Command="{Binding AddRepositoryCommand}" Margin="0,0,0,8" AutomationProperties.Name="Add repository" />
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+
+              <Border Classes="card">
+                <StackPanel Spacing="10">
+                  <TextBlock Classes="subheading" Text="Token" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap"
+                             Text="Only needed to upload. Give it write access to your repositories' contents. ModIt keeps it in Windows Credential Manager and never shows it again." />
+                  <TextBlock Text="{Binding TokenStatus}" FontWeight="SemiBold" />
+                  <WrapPanel>
+                    <TextBox MinWidth="280" Margin="0,0,8,8" Text="{Binding NewToken}" PasswordChar="•" PlaceholderText="Paste a token" AutomationProperties.Name="Token" />
+                    <Button Content="Save" Command="{Binding SaveTokenCommand}" Margin="0,0,8,8" AutomationProperties.Name="Save token" />
+                    <Button Classes="subtle" Content="Remove" Command="{Binding RemoveTokenCommand}" IsVisible="{Binding HasGeneralToken}" Margin="0,0,0,8"
+                            AutomationProperties.Name="Remove token" />
+                  </WrapPanel>
+                  <Button Classes="subtle" Content="Create a token…" HorizontalAlignment="Left" IsVisible="{Binding HasTokenHelp}"
+                          Command="{Binding OpenUrlCommand}" CommandParameter="{Binding TokenHelpUrl}" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

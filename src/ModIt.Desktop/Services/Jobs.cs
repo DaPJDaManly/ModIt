@@ -206,9 +206,11 @@ public sealed partial class JobsViewModel(ModItApp core, NotificationsViewModel 
         OnPropertyChanged(nameof(ProblemCount));
     }
 
-    public async Task<JobOutcome<T>> Run<T>(string title, Func<ModItApp, IProgress<JobProgress>, CancellationToken, T> work, bool notifySuccess = false, string? source = null)
+    public async Task<JobOutcome<T>> Run<T>(string title, Func<ModItApp, IProgress<JobProgress>, CancellationToken, T> work, bool notifySuccess = false, string? source = null,
+        Action<JobItem>? started = null)
     {
         var job = new JobItem(title, source);
+        started?.Invoke(job); // e.g. a page showing the job's progress and a way to cancel it where it happens
         job.RetryAction = async () =>
         {
             History.Remove(job);

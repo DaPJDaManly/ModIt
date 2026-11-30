@@ -265,6 +265,8 @@ public sealed partial class MinecraftGame
         DiagnosticActionDto? ChangeVersion(JarInfo jar, DeclaredMod? mod, string label, string? range = null, string? modId = null) =>
             ModOf(jar) is { } m ? new DiagnosticActionDto("change-version", Clip(label, 60)) { Mods = [m], Range = range, ModId = modId ?? mod?.Id } : null; // ModId: whose version Range is about
         static IReadOnlyList<DiagnosticActionDto> Actions(params DiagnosticActionDto?[] actions) => actions.OfType<DiagnosticActionDto>().ToList();
+        // Any version made for this loader and Minecraft version fixes it, so ModIt may switch without asking.
+        static DiagnosticActionDto? Fitting(DiagnosticActionDto? action) => action is null ? null : action with { AnyFittingVersion = true };
 
         // Jars bundled inside others, and jars with no mod description of their own (language providers and
         // bootstrappers such as Kotlin for Forge or Sinytra Connector), count by their file names.
@@ -296,7 +298,7 @@ public sealed partial class MinecraftGame
                 {
                     Details = $"{name} has a {Display(usable[0])} mod description that the loader can't use (it has no modLoader line). This usually means the file is made for a different Minecraft version. " +
                               $"Get a version made for Minecraft {gameVersion}, or remove it.",
-                    Actions = Actions(ChangeVersion(jar, jar.Mods[0], $"Get a version for {gameVersion}"), Remove(jar, jar.Mods[0])),
+                    Actions = Actions(Fitting(ChangeVersion(jar, jar.Mods[0], $"Get a version for {gameVersion}")), Remove(jar, jar.Mods[0])),
                 });
                 continue;
             }
@@ -310,7 +312,7 @@ public sealed partial class MinecraftGame
                 {
                     Details = $"{name} only has a mod description for {madeFor}, and this modlist runs {Display(loader)}{(forgeOnOldNeo ? ". NeoForge for 1.20.1 runs most Forge mods, but not all" : ", so the game won't load it")}. " +
                               $"Get its {Display(loader)} version, or remove it.",
-                    Actions = Actions(ChangeVersion(jar, jar.Mods[0], $"Get the {Display(loader)} version"), Remove(jar, jar.Mods[0])),
+                    Actions = Actions(Fitting(ChangeVersion(jar, jar.Mods[0], $"Get the {Display(loader)} version")), Remove(jar, jar.Mods[0])),
                 });
                 if (!forgeOnOldNeo)
                 {
@@ -416,7 +418,7 @@ public sealed partial class MinecraftGame
                         {
                             Details = $"{name} works with Minecraft {InWords(dep.Range, declared.Loader)} ({Describe(dep.Range)}), but this modlist is Minecraft {gameVersion}, so the game won't load it. " +
                                       $"Get a version made for {gameVersion}, or remove it.",
-                            Actions = Actions(ChangeVersion(jar, mod, $"Get a version for {gameVersion}"), Remove(jar, mod)),
+                            Actions = Actions(Fitting(ChangeVersion(jar, mod, $"Get a version for {gameVersion}")), Remove(jar, mod)),
                         });
                     }
 

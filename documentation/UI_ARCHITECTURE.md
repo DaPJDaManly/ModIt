@@ -178,7 +178,8 @@ Wizards are view documents returned by `game/planInstall` (`wizard` field): step
 - **Shell:** a collapsible sidebar (main pages on top, Plugins and Settings at the bottom, an active-jobs count on Downloads). It collapses to icons on its own below 1120 px.
 - **Home:** recent games, recent activity (from the library's own timestamps), quick actions, and an empty state for a first run.
 - **My Games:** grid or list with search, sorting, Steam artwork, and an add panel listing games found through Steam.
-- **A game's page (its modlists):** every game, Minecraft or not, opens a page of its modlists with Create new modlist, Import a modpack / another manager's profile, Import modlist… (`.mwlist`), Share Modlist (a mode: pick a modlist, then a form uploads it to the group's GitHub repository) and Shared modlists (what the group shared, to import). There is no separate Modlists page.
+- **A game's page (its modlists):** every game opens a page of its modlists with New modlist, Import… (a modlist file or another manager's pack), Community Modlists (what the group shared, to import) and Share Modlist (a mode: pick a modlist; Update Modlist for one shared before). Imports appear at once as a tile with progress and Cancel on hover.
+- **Repositories:** where the group shares (a section per storage provider plugin; GitHub today), with each provider's repositories and token.
 - **Downloads:** install from a file (choose or drop, then confirm the game), plus Active, Completed and Failed tabs. Running jobs show size and speed while downloading; failed or cancelled jobs can be retried.
 - **Upload Files:** see USER_GUIDE.md.
 - **Community:** honest cards for what works now (shared modlists, group mods) and what's planned.

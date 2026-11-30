@@ -26,9 +26,6 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
 
     public bool IsSingleGame => SingleGameId is not null;
 
-    /// <summary>Several setups can use folders that already exist; a game with one folder already has it.</summary>
-    public bool CanUseFolder => !IsSingleGame;
-
     private GameTypeDescriptor? Type => SingleGameId is { } id
         ? Services.Core.Library.FindGame(id) is { } game && GameDefinition.FromJson(game.DefinitionJson).GameType is { } gameType
             ? Services.Core.Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == gameType)
@@ -42,7 +39,7 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
 
     public string Heading => $"Your {TermPlural}";
 
-    public string CreateText => $"Create new {TermPlural[..^1]}";
+    public string CreateText => $"New {TermPlural[..^1]}";
 
     public string CreateTip => IsSingleGame ? "A new, empty modlist for this game" : "ModIt creates it in its own folder and sets it up for you";
 
@@ -157,15 +154,6 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
         }
 
         if (Type is { } type && await GameAdding.ImportPackAsync(Services, type))
-        {
-            await LoadAsync();
-        }
-    }
-
-    [RelayCommand]
-    private async Task UseFolder()
-    {
-        if (Type is { } type && await GameAdding.AddFolderAsync(Services, type, null, null))
         {
             await LoadAsync();
         }

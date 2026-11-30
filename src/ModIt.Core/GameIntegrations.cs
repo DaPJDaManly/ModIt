@@ -53,6 +53,9 @@ public sealed record GameTypeDescriptor(
     /// <summary>The kinds of files a mod for this game can be (e.g. mods, resource packs), the first being the default. Empty: just mods.</summary>
     public IReadOnlyList<GameFileType> FileTypes { get; init; } = [];
 
+    /// <summary>Small files or folders that can be shared with a modlist (e.g. game options, mod configs).</summary>
+    public IReadOnlyList<GameShareableFile> ShareableFiles { get; init; } = [];
+
     /// <summary>Key identifying this game type across plugins ("pluginId:gameType").</summary>
     public string Key => $"{PluginId}:{GameType}";
 }
@@ -78,6 +81,9 @@ public sealed record GameSetting(string Key, string Label, IReadOnlyList<string>
     /// <summary>Changing it means setting the game up again (e.g. a different mod loader version to install).</summary>
     public bool NeedsSetup { get; init; }
 }
+
+/// <summary>A file or folder (Path, '/'-separated, relative to Root) that can be shared with a modlist.</summary>
+public sealed record GameShareableFile(string Root, string Path, string Label);
 
 /// <summary>A kind of file for a game (e.g. "resourcepack", "Resource packs"), see GameTypeDescriptor.FileTypes.</summary>
 public sealed record GameFileType(string Id, string Label, string? Description);
@@ -111,7 +117,11 @@ public sealed record GameDiagnostic(string Severity, string Code, string Message
 /// A suggested fix: "remove" Mods from the profile; "install" ModId from a mod source; "change-version" of Mods[0]
 /// (the user picks a version from its source; Range says what's needed); "settings" opens the game's settings.
 /// </summary>
-public sealed record GameDiagnosticAction(string Kind, string Label, IReadOnlyList<string> Mods, string? ModId, string? Range);
+public sealed record GameDiagnosticAction(string Kind, string Label, IReadOnlyList<string> Mods, string? ModId, string? Range)
+{
+    /// <summary>"change-version": any version made for the game's settings fixes it (ModIt may switch to one without asking).</summary>
+    public bool AnyFittingVersion { get; init; }
+}
 
 public sealed record GeneratedFile(string RootId, string RelPath, string Content);
 

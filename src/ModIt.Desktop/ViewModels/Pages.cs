@@ -67,6 +67,11 @@ public sealed record GameSummary(string GameId, string Name, string Path, string
     /// <summary>Where this modlist was shared before (sharing it again updates that one); null if never.</summary>
     public SharedModlist? SharedAs { get; init; }
 
+    /// <summary>Being imported (a placeholder tile): the job, for its progress and to cancel it.</summary>
+    public Services.JobItem? Importing { get; init; }
+
+    public bool IsImporting => Importing is not null;
+
     /// <summary>The button share mode shows on the modlist.</summary>
     public string ShareText => SharedAs is null ? "Share Modlist" : "Update Modlist";
 

@@ -51,6 +51,8 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         ModInfoFiles = g.ModInfoFiles.Where(n => n.Length is > 0 and <= 100 && !n.Contains("..", StringComparison.Ordinal)).Take(8).ToList(),
                         Documents = g.Documents.Where(d => d.Id.Length is > 0 and <= 60 && d.Files.Count is > 0 and <= 4 && d.Files.All(SafeRelative))
                             .Take(8).Select(d => new GameDocument(d.Id, Clip(d.Label, 60), Clip(d.ColumnA, 40), Clip(d.ColumnB, 40), d.Files.ToList(), d.Description is null ? null : Clip(d.Description, 300))).ToList(),
+                        ShareableFiles = g.ShareableFiles.Where(s => g.Roots.ContainsKey(s.Root) && SafeRelative(s.Path) && s.Label.Length > 0).Take(16)
+                            .Select(s => new GameShareableFile(s.Root, s.Path.Replace('\\', '/').Trim('/'), Clip(s.Label, 60))).ToList(),
                         FileTypes = g.FileTypes.Where(t => System.Text.RegularExpressions.Regex.IsMatch(t.Id, "^[a-z][a-z0-9-]{0,23}$") && t.Label.Length > 0).DistinctBy(t => t.Id).Take(12)
                             .Select(t => new GameFileType(t.Id, Clip(t.Label, 40), t.Description is null ? null : Clip(t.Description, 200))).ToList(),
                     });
@@ -468,7 +470,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                     _ => a.Mods.Count is > 0 and <= 20 && a.Mods.All(m => m.Length is > 0 and <= 200),
                 })
                 .Take(6)
-                .Select(a => new GameDiagnosticAction(a.Kind, a.Label, a.Mods.ToList(), a.ModId, a.Range is { Length: <= 100 } r ? r : null))
+                .Select(a => new GameDiagnosticAction(a.Kind, a.Label, a.Mods.ToList(), a.ModId, a.Range is { Length: <= 100 } r ? r : null) { AnyFittingVersion = a.Kind == "change-version" && a.AnyFittingVersion })
                 .ToList(),
         };
 

@@ -51,6 +51,9 @@ public sealed record PackageRelease(string PackageId, string Version, IReadOnlyL
 {
     /// <summary>The kind of file (a game type's FileTypes id) when the source knows it, e.g. chosen by whoever uploaded it.</summary>
     public string? FileType { get; init; }
+
+    /// <summary>Whether this version is made for the game's settings it was asked for (mod loader, game version); null: the source doesn't say.</summary>
+    public bool? Fits { get; init; }
 }
 
 /// <summary>

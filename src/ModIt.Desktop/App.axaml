@@ -18,6 +18,7 @@
     <DataTemplate DataType="vm:SettingsViewModel"><views:SettingsView /></DataTemplate>
     <DataTemplate DataType="vm:PluginsViewModel"><views:PluginsView /></DataTemplate>
     <DataTemplate DataType="vm:UploadViewModel"><views:UploadView /></DataTemplate>
+    <DataTemplate DataType="vm:RepositoriesViewModel"><views:RepositoriesView /></DataTemplate>
     <DataTemplate DataType="vm:CommunityViewModel"><views:CommunityView /></DataTemplate>
     <DataTemplate DataType="vm:GameGroupViewModel"><views:GameGroupView /></DataTemplate>
 
@@ -31,6 +32,7 @@
           <ComboBox ItemsSource="{Binding Choices}" SelectedIndex="{Binding SelectedIndex}" IsVisible="{Binding IsChoice}"
                     MinWidth="220" AutomationProperties.Name="{Binding Label}" />
           <TextBox Text="{Binding Text}" IsVisible="{Binding IsText}" MinWidth="220" HorizontalAlignment="Left" AutomationProperties.Name="{Binding Label}" />
+          <CheckBox IsChecked="{Binding IsChecked}" IsVisible="{Binding IsCheck}" Content="{Binding CheckText}" AutomationProperties.Name="{Binding Label}" />
           <Border Classes="well" Padding="10,7" IsVisible="{Binding IsLocked}" HorizontalAlignment="Left" MinWidth="220">
             <TextBlock Text="{Binding ValueText}" AutomationProperties.Name="{Binding Label}" />
           </Border>

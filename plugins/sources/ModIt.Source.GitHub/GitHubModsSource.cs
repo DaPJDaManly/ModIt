@@ -266,7 +266,7 @@ public sealed partial class GitHubModsSource : SourcePlugin
         var repos = Repositories();
         if (repos.Count == 0)
         {
-            throw Fail("Add a repository on the Upload Files page first.");
+            throw Fail("Add a repository on the Repositories page first.");
         }
 
         if (requested is null)
@@ -276,7 +276,7 @@ public sealed partial class GitHubModsSource : SourcePlugin
 
         var wanted = NormalizeRepository(requested);
         return repos.FirstOrDefault(r => string.Equals(r, wanted, StringComparison.OrdinalIgnoreCase))
-               ?? throw Fail($"'{requested}' isn't one of your repositories. Add it on the Upload Files page first.");
+               ?? throw Fail($"'{requested}' isn't one of your repositories. Add it on the Repositories page first.");
     }
 
     /// <summary>The repository's own token if one is saved, otherwise the general one (the host decides; this only names it).</summary>
@@ -298,7 +298,7 @@ public sealed partial class GitHubModsSource : SourcePlugin
         var repos = Repositories();
         if (repos.Count == 0)
         {
-            throw Fail("No repositories yet. Add one on the Upload Files page (yours, or one a friend shared).");
+            throw Fail("No repositories yet. Add one on the Repositories page (yours, or one a friend shared).");
         }
 
         var result = new List<ModRelease>();
@@ -340,7 +340,7 @@ public sealed partial class GitHubModsSource : SourcePlugin
                 throw Fail(response.Status switch
                 {
                     404 => $"Repository '{repo}' wasn't found. Check the name, and that the repository is public.",
-                    403 or 429 => "GitHub's limit for anonymous requests was reached. Wait a while, or save a token on the Upload Files page.",
+                    403 or 429 => "GitHub's limit for anonymous requests was reached. Wait a while, or save a token on the Repositories page.",
                     _ => $"GitHub answered {response.Status} for {repo}.",
                 });
             }

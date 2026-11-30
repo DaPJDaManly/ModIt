@@ -68,6 +68,24 @@ public sealed class EngineTests : IDisposable
         Assert.Throws<ModItException>(() => App.ResolveProfile(TestEnv.GameId, "deployed"));
     }
 
+    /// <summary>A cancelled import's downloads are removed: only files added after the mark that nothing uses any more.</summary>
+    [Fact]
+    public void ForgettingUnusedArchives_RemovesOnlyNewOnesNothingUses()
+    {
+        _env.InstallMod("Old", Files.Of(("Data/old.txt", "old")));
+        var mark = App.Library.LatestArchiveId();
+        _env.InstallMod("New", Files.Of(("Data/new.txt", "new")));
+        Assert.Equal(0, App.ForgetUnusedArchivesAfter(mark)); // still used by its mod
+
+        var game = App.ResolveGame(TestEnv.GameId);
+        var newArchive = App.Library.ListMods(game.Id).Single(m => m.Name == "New");
+        App.RemoveGame(TestEnv.GameId, deleteFolder: false); // nothing uses either archive now
+        Assert.Equal(1, App.ForgetUnusedArchivesAfter(mark));
+        Assert.Equal(0, App.ForgetUnusedArchivesAfter(mark));
+        Assert.Equal(1, App.ForgetUnusedArchivesAfter(0)); // the older one was left alone until asked
+        Assert.NotNull(newArchive);
+    }
+
     [Fact]
     public void HigherPriorityWins_AndReorderingSwapsWinner()
     {

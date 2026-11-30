@@ -9,13 +9,13 @@ using ModIt.Desktop.Services;
 
 namespace ModIt.Desktop.ViewModels;
 
-public sealed partial class RepositoryRowViewModel(UploadViewModel owner, string name, bool ownToken) : ObservableObject
+public sealed partial class RepositoryRowViewModel(string name, bool ownToken, bool generalToken) : ObservableObject
 {
     public string Name { get; } = name;
 
     public bool OwnToken { get; } = ownToken;
 
-    public string TokenText => OwnToken ? "Has its own token" : owner.HasGeneralToken ? "Uses your GitHub token" : "No token yet (needed to upload, not to download)";
+    public string TokenText => OwnToken ? "Has its own token" : generalToken ? "Uses your general token" : "No token yet (needed to upload, not to download)";
 
     public string Url => $"https://github.com/{Name}";
 }
@@ -64,16 +64,7 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
     public bool HasRepositories => Repositories.Count > 0;
 
     [ObservableProperty]
-    public partial string NewRepository { get; set; } = "";
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(TokenStatus))]
     public partial bool HasGeneralToken { get; set; }
-
-    public string TokenStatus => HasGeneralToken ? "Saved in Windows Credential Manager" : "Not set. You only need one to upload.";
-
-    [ObservableProperty]
-    public partial string NewToken { get; set; } = "";
 
     // ------------------------------------------------------------------ upload form
 
@@ -202,7 +193,7 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
             HasGeneralToken = plugins.HasSecret(_pluginId, _tokenKey!);
             foreach (var repo in ReadRepositories())
             {
-                Repositories.Add(new RepositoryRowViewModel(this, repo, plugins.HasSecret(_pluginId, $"{_tokenKey}:{repo.ToLowerInvariant()}")));
+                Repositories.Add(new RepositoryRowViewModel(repo, plugins.HasSecret(_pluginId, $"{_tokenKey}:{repo.ToLowerInvariant()}"), HasGeneralToken));
             }
         }
 
@@ -243,104 +234,6 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
             : null;
     }
 
-    private async Task SaveRepositoriesAsync(IEnumerable<string> repos)
-    {
-        var manager = Services.Plugins!;
-        var values = new Dictionary<string, string>(StringComparer.Ordinal) { [_listKey!] = string.Join('\n', repos) };
-        foreach (var other in manager.Get(_pluginId!)!.Settings.Where(s => !s.Secret && s.Key != _listKey))
-        {
-            values[other.Key] = ""; // the older single-repository setting is folded into the list
-        }
-
-        await Services.Jobs.Run("Save repositories", (_, _, _) => manager.SetSettingsAsync(_pluginId!, values).GetAwaiter().GetResult());
-        await Services.RefreshGameTypesAsync();
-        Refresh();
-    }
-
-    [RelayCommand]
-    private async Task AddRepository()
-    {
-        if (!Available)
-        {
-            return;
-        }
-
-        var repo = NormalizeRepository(NewRepository);
-        if (repo is null)
-        {
-            Services.Notifications.Show(NotificationLevel.Warning, "That isn't a repository", "Enter it as owner/name (e.g. alex/our-mods) or paste its GitHub link.");
-            return;
-        }
-
-        var repos = ReadRepositories();
-        if (!repos.Contains(repo, StringComparer.OrdinalIgnoreCase))
-        {
-            repos.Add(repo);
-            await SaveRepositoriesAsync(repos);
-        }
-
-        NewRepository = "";
-        SelectedRepository = Repositories.FirstOrDefault(r => r.Name.Equals(repo, StringComparison.OrdinalIgnoreCase));
-    }
-
-    [RelayCommand]
-    private async Task RemoveRepository(RepositoryRowViewModel row)
-    {
-        if (!await Services.Dialogs.ConfirmAsync($"Remove {row.Name}?",
-                "Its mods stop appearing under Browse. Nothing on GitHub is changed, and mods you already installed stay installed.", "Remove"))
-        {
-            return;
-        }
-
-        await SaveRepositoriesAsync(ReadRepositories().Where(r => !r.Equals(row.Name, StringComparison.OrdinalIgnoreCase)));
-        if (row.OwnToken)
-        {
-            Services.Plugins!.SetSecret(_pluginId!, $"{_tokenKey}:{row.Name.ToLowerInvariant()}", null);
-            Refresh();
-        }
-    }
-
-    [RelayCommand]
-    private async Task SaveToken()
-    {
-        if (!Available || string.IsNullOrWhiteSpace(NewToken))
-        {
-            return;
-        }
-
-        var token = NewToken.Trim();
-        NewToken = "";
-        await Services.Jobs.Run("Save token", (_, _, _) => Services.Plugins!.SetSecret(_pluginId!, _tokenKey!, token));
-        Refresh();
-        Services.Notifications.Show(NotificationLevel.Success, "Token saved", "It's kept in Windows Credential Manager and only used to upload.");
-    }
-
-    [RelayCommand]
-    private async Task RemoveToken()
-    {
-        if (Available)
-        {
-            await Services.Jobs.Run("Remove token", (_, _, _) => Services.Plugins!.SetSecret(_pluginId!, _tokenKey!, null));
-            Refresh();
-        }
-    }
-
-    /// <summary>A separate token for one repository (e.g. one owned by a friend who gave you upload access).</summary>
-    [RelayCommand]
-    private async Task SetRepositoryToken(RepositoryRowViewModel row)
-    {
-        var token = await Services.Dialogs.PromptAsync($"Token for {row.Name}",
-            "Paste a token that can upload to this repository (leave empty to use your general token)", "");
-        if (token is null)
-        {
-            return;
-        }
-
-        await Services.Jobs.Run("Save token", (_, _, _) =>
-            Services.Plugins!.SetSecret(_pluginId!, $"{_tokenKey}:{row.Name.ToLowerInvariant()}", string.IsNullOrWhiteSpace(token) ? null : token.Trim()));
-        Refresh();
-    }
-
     [RelayCommand]
     private static void OpenUrl(string url)
     {
@@ -349,6 +242,9 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         }
     }
+
+    [RelayCommand]
+    private void OpenRepositories() => Services.Navigator.Navigate("repositories");
 
     [RelayCommand]
     private async Task ChooseFile()

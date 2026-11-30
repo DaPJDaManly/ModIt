@@ -223,7 +223,7 @@ public sealed class RenderingTests : IDisposable
         var group = Assert.IsType<GameGroupViewModel>(shell.CurrentPage);
         Ui.Wait(group.LoadAsync());
         Assert.Equal(["Create Pack", "Plain", "Speedy Fabric"], group.Instances.Select(i => i.Name).Order(StringComparer.Ordinal));
-        Assert.Equal("Create new modlist", group.CreateText);
+        Assert.Equal("New modlist", group.CreateText);
         Capture(window, "group-page");
         AssertInteractiveControlsLabelled(window, "group page");
 
@@ -242,8 +242,8 @@ public sealed class RenderingTests : IDisposable
         games.OpenGameCommand.Execute(games.Games.Single(g => g.Name == "Other Game"));
         var other = Assert.IsType<GameGroupViewModel>(shell.CurrentPage);
         Ui.Wait(other.LoadAsync());
-        Assert.True(other is { IsSingleGame: true, CanUseFolder: false, IsEmpty: true });
-        Assert.Equal(("Other Game", "Create new modlist"), (other.Title, other.CreateText));
+        Assert.True(other is { IsSingleGame: true, IsEmpty: true });
+        Assert.Equal(("Other Game", "New modlist"), (other.Title, other.CreateText));
         env.Dialogs.Prompts.Enqueue("Vanilla plus");
         Ui.Wait(other.CreateCommand.ExecuteAsync(null));
         var single = Assert.IsType<GameWorkspaceViewModel>(shell.CurrentPage); // the new modlist opens
@@ -263,7 +263,7 @@ public sealed class RenderingTests : IDisposable
         AssertInteractiveControlsLabelled(window, "share mode");
         other.ToggleSharingCommand.Execute(null);
         Ui.Wait(other.ToggleSharedCommand.ExecuteAsync(null));
-        Assert.Contains("Upload Files", other.SharedStatus, StringComparison.Ordinal); // no repository added in this test
+        Assert.Contains("Repositories page", other.SharedStatus, StringComparison.Ordinal); // no repository added in this test
         Capture(window, "shared-modlists");
         Ui.Wait(other.ToggleSharedCommand.ExecuteAsync(null));
         other.OpenInstanceCommand.Execute(other.Instances[0]);
@@ -704,6 +704,17 @@ public sealed class RenderingTests : IDisposable
         Capture(window, "page-upload-filled");
         AssertInteractiveControlsLabelled(window, "upload page");
         window.Close();
+
+        // Repositories and the token have their own page, a section per storage provider.
+        var repos = new RepositoriesViewModel(env.Services);
+        Ui.Wait(repos.LoadAsync());
+        var provider = Assert.Single(repos.Providers);
+        Assert.Equal(["alex/our-mods", "sam/sam-mods"], provider.Repositories.Select(r => r.Name));
+        var reposWindow = new Window { Content = new RepositoriesView { DataContext = repos }, Width = 900, Height = 900 };
+        reposWindow.Show();
+        Capture(reposWindow, "page-repositories-filled");
+        AssertInteractiveControlsLabelled(reposWindow, "repositories page");
+        reposWindow.Close();
     });
 
     private static void Capture(Window window, string name)

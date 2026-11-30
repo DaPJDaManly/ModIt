@@ -124,30 +124,35 @@ If files ModIt deployed have been removed from the game folder since (by hand or
 
 ## 4. Sharing setups (modlists)
 
-Everything about sharing a modlist is on the game's own page (click the game in **My Games**):
+Everything about sharing a modlist is on the game's own page (click the game in **My Games**). Its buttons are
+**New modlist**, **Import…**, **Community Modlists** and **Share Modlist**.
 
-- **Share Modlist** highlights itself; then point at a modlist and click its **Share Modlist** button (or just click
-  the modlist). A small form asks which of your group's GitHub repositories to put it in (added on **Upload Files**,
-  with a token), its name, a version and optional notes. ModIt uploads a `.mwlist`: mod names, exact versions, file
-  hashes and where each mod came from, never the mod files themselves. For Minecraft it also records the mod loader,
-  Minecraft version and loader version (not the memory). The page goes back to normal afterwards.
-- Before sharing, ModIt checks that friends can download every mod in it, from your group's repositories or the game's
-  mod sites. Mods you added from files on your PC can't be: ModIt lists them (with **Copy list**) and doesn't share until
-  you upload them on **Upload Files** or remove them.
-- A modlist you shared before shows **Update Modlist** instead. Updating replaces the shared version in the same
-  repository: the old version is deleted from GitHub and can't be brought back, and what you upload is final for that
-  version (to change it, update again). ModIt warns you about this before uploading. Friends who already imported it
-  keep their copy.
-- **Shared modlists** lists the modlists shared for this game in the repositories you added. **Import** makes one a
-  new modlist of yours.
-- **Import modlist…** does the same from a `.mwlist` file someone sent you.
-- **Import a …** (where the game has one, e.g. a CurseForge modpack for Minecraft or an r2modman profile for R.E.P.O.)
-  makes a new modlist from another mod manager's export.
+**Share Modlist** highlights itself; then point at a modlist and click its **Share Modlist** button (or click the
+modlist). A form asks:
+- which of your **repositories** to put it in (added on the **Repositories** page, with a token), its name, a version
+  and optional notes;
+- the **recommended memory (RAM)**: set automatically for whoever imports it (lowered if their PC has less);
+- which **files** to include, for games that have some worth sharing. For Minecraft: game options (`options.txt`), the
+  server list, mod configs (`config`, `defaultconfigs`) and KubeJS scripts. Only small files go (up to 4 MB each, 24 MB
+  in all); their sizes are shown.
 
-When importing, ModIt says how many mods are already in your library and how many it will download, then checks every
-file against the list's hashes. For Minecraft it creates a new modlist with the settings the list was made with (shown
-so you can confirm), sets it up and deploys it; for other games it adds a new modlist to deploy when you want. Mods the
-sharer added from files on their own PC can't be downloaded; ModIt names them so you can install them from a file.
+ModIt uploads the list of mods, exact versions, file hashes and where each mod came from (never the mod files), plus
+the loader, its version and the game version. Before uploading it checks that friends can download every mod; mods
+added from files on your PC are listed (**Copy list**) and nothing is shared until you upload them on **Upload Files**
+or remove them. A modlist you shared before shows **Update Modlist**: updating replaces the shared version in the same
+repository, after a warning that this can't be undone and that what you upload is final for that version.
+
+**Community Modlists** lists what was shared for this game in your repositories; **Import** gets one. **Import…** asks
+what you're importing: a modlist file (`.mwlist`) someone sent you, or another manager's pack (a CurseForge modpack for
+Minecraft, an r2modman profile for R.E.P.O.).
+
+Importing starts at once: the new modlist appears as a tile with a progress bar. Point at it and click **Cancel import**
+to stop; everything it made is removed, including the files it downloaded (files you already had stay). For Minecraft
+it gets the loader, loader version, Minecraft version and recommended memory the list was made with (ModIt asks only
+for what the list doesn't say), then it's set up and deployed with the shared files in place. Mods already in your
+library are reused; the rest are downloaded and checked against the list's hashes. When a mod's listed version is made
+for another loader or Minecraft version and its site has one made for this modlist, ModIt installs that one instead
+without asking; only mods with no fitting version are left for you to decide on the Overview.
 
 ## 5. Plugins
 
@@ -163,16 +168,16 @@ can also see what each plugin did recently.
 
 ### Sharing your own files (Upload Files)
 
-Your own mods, resource packs and other files can live in GitHub repositories that your group uses as a mod shelf. Everything happens on the
-**Upload Files** page in the sidebar. It's free. The repositories are public, so follow GitHub's rules: upload only your
+Your own mods, resource packs and other files can live in GitHub repositories that your group uses as a mod shelf. You
+add repositories and your token on the **Repositories** page and upload on **Upload Files** (both in the sidebar). It's free. The repositories are public, so follow GitHub's rules: upload only your
 own work, or mods you have permission to share.
 
 **First time (once):**
 1. **Create the repository.** On github.com, create a public repository (e.g. `our-mods`) and tick **Add a README file**.
-2. **Add it in ModIt.** On **Upload Files → Repositories**, paste its link or `owner/name` and click **Add repository**. Friends who only want to download add the same repository; they don't need a GitHub account.
-3. **Save a token.** Click **Create a token on GitHub…**:
+2. **Add it in ModIt.** On the **Repositories** page, paste its link or `owner/name` and click **Add**. Friends who only want to download add the same repository; they don't need a GitHub account.
+3. **Save a token.** On the **Repositories** page click **Create a token…**:
    - Choose **Only select repositories**, pick your repositories, and set **Contents: Read and write**.
-   - Paste the token into **GitHub token** and click **Save token**. ModIt keeps it in Windows Credential Manager and never shows it again.
+   - Paste the token into **Token** on the **Repositories** page and click **Save**. ModIt keeps it in Windows Credential Manager and never shows it again.
    - Repositories owned by someone else (a friend who gave you access) can have their own token, under **Separate token…**.
 
 **Each upload:** on **Upload Files → Upload a file**:
@@ -181,7 +186,7 @@ own work, or mods you have permission to share.
 3. **Choose file…**. ModIt fills in the name and version from the mod itself when it can, and shows what friends will also get (e.g. BepInEx or REPOLib from Thunderstore).
 4. Add notes if you like, and click **Upload**. To update a mod, upload it again with a higher version.
 
-**Friends install** from the game's **Browse** section by picking **Group mods (GitHub)** in the source list. Requirements come along automatically.
+**Friends install** from the game's **Get mods** tab by picking **Group mods (GitHub)** in the source list. Requirements come along automatically.
 
 ## 6. When something goes wrong
 

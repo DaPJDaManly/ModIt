@@ -127,6 +127,95 @@ public static partial class ModlistFile
 
     public static byte[] ToBytes(Modlist list) => JsonSerializer.SerializeToUtf8Bytes(list, Json);
 
+    /// <summary>Limits for files shared inside a modlist container (small settings files, not mods).</summary>
+    public const long MaxSharedFileBytes = 4L * 1024 * 1024;
+
+    public const long MaxSharedTotalBytes = 24L * 1024 * 1024;
+
+    public const int MaxSharedFiles = 2000;
+
+    /// <summary>
+    /// Writes the modlist as a zip container: modlist.json plus small files to recreate with it (e.g. game options and
+    /// mod configs), each stored as "files/&lt;name&gt;" with a relative, '/'-separated name.
+    /// </summary>
+    public static void WriteContainer(Modlist list, string path, IReadOnlyList<(string Name, byte[] Bytes)> files)
+    {
+        var problems = Validate(list);
+        if (problems.Count > 0)
+        {
+            throw new ModlistFormatException("Refusing to write an invalid modlist: " + string.Join("; ", problems));
+        }
+
+        if (files.Count > MaxSharedFiles || files.Sum(f => (long)f.Bytes.Length) > MaxSharedTotalBytes || files.Any(f => f.Bytes.Length > MaxSharedFileBytes || !SafeName(f.Name)))
+        {
+            throw new ModlistFormatException("The files to share are too many, too large, or have unsafe names.");
+        }
+
+        var temp = path + ".tmp";
+        using (var zip = ZipFile.Open(temp, ZipArchiveMode.Create))
+        {
+            using (var s = zip.CreateEntry("modlist.json", CompressionLevel.Optimal).Open())
+            {
+                s.Write(ToBytes(list));
+            }
+
+            foreach (var (name, bytes) in files)
+            {
+                using var s = zip.CreateEntry("files/" + name, CompressionLevel.Optimal).Open();
+                s.Write(bytes);
+            }
+        }
+
+        File.Move(temp, path, overwrite: true);
+    }
+
+    /// <summary>The files shared in a modlist container (none for a plain modlist), checked against the limits and for safe names.</summary>
+    public static IReadOnlyList<(string Name, byte[] Bytes)> ReadFiles(string path)
+    {
+        var result = new List<(string, byte[])>();
+        using var stream = File.OpenRead(path);
+        if (stream.ReadByte() != 'P' || stream.ReadByte() != 'K')
+        {
+            return result;
+        }
+
+        stream.Position = 0;
+        try
+        {
+            using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+            long total = 0;
+            foreach (var entry in zip.Entries.Where(e => e.FullName.StartsWith("files/", StringComparison.Ordinal) && !e.FullName.EndsWith('/')))
+            {
+                var name = entry.FullName["files/".Length..];
+                total += entry.Length;
+                if (!SafeName(name) || entry.Length > MaxSharedFileBytes || total > MaxSharedTotalBytes || result.Count >= MaxSharedFiles)
+                {
+                    throw new ModlistFormatException($"The modlist's shared files are too large or have unsafe names ({name}).");
+                }
+
+                using var s = entry.Open();
+                using var ms = new MemoryStream();
+                s.CopyTo(ms);
+                if (ms.Length > MaxSharedFileBytes)
+                {
+                    throw new ModlistFormatException($"A shared file is larger than it says ({name}).");
+                }
+
+                result.Add((name, ms.ToArray()));
+            }
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new ModlistFormatException("The modlist container is not a valid zip: " + ex.Message);
+        }
+
+        return result;
+    }
+
+    private static bool SafeName(string name) =>
+        name.Length is > 0 and <= 260 && !name.Contains('\\') && !name.Contains(':') && !name.StartsWith('/')
+        && name.Split('/').All(part => part.Length > 0 && part is not "." and not ".." && part.All(c => !char.IsControl(c)));
+
     /// <summary>"sha256:&lt;hex&gt;" over the compact serialization; used for the revision chain.</summary>
     public static string Hash(Modlist list) =>
         "sha256:" + Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(list, Canonical)));

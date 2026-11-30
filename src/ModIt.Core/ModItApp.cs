@@ -1343,6 +1343,88 @@ public sealed class ModItApp
         string.Equals(a.Replace('_', '-'), b.Replace('_', '-'), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A mod id from a mod's own files, looked up on the game's sources (sites usually name mods the same way).</summary>
+    /// <summary>
+    /// Deletes the mod files added to the library after <paramref name="afterArchiveId"/> (see Library.LatestArchiveId) that
+    /// nothing uses any more, e.g. what a cancelled import downloaded. Files already there before are never touched.
+    /// </summary>
+    public int ForgetUnusedArchivesAfter(long afterArchiveId)
+    {
+        var removed = 0;
+        foreach (var sha in Library.DeleteUnusedArchivesAfter(afterArchiveId))
+        {
+            var path = Paths.ArchivePath(Hashing.Hex(sha));
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.SetAttributes(path, FileAttributes.Normal);
+                    File.Delete(path);
+                    removed++;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // in use: it stays, unreferenced
+            }
+        }
+
+        return removed;
+    }
+
+    /// <summary>
+    /// Swaps mods the game integration says are made for another mod loader or game version for a version that is, when
+    /// their mod site has one (no asking: there is nothing to choose). Mods with no fitting version stay, and keep being
+    /// reported so the user decides. Returns what changed ("name → version").
+    /// </summary>
+    public IReadOnlyList<string> FitModVersions(string gameId, string profileName, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var changed = new List<string>();
+        if (GameKey(gameId) is not { } gameKey)
+        {
+            return changed;
+        }
+
+        var context = SourceContext(gameId);
+        var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var problems = PreviewDeploy(gameId, profileName).Generated?.Diagnostics ?? [];
+        foreach (var action in problems.SelectMany(d => d.Actions).Where(a => a.Kind == "change-version" && a.AnyFittingVersion && a.Mods.Count > 0))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var mod = action.Mods[0];
+            if (!tried.Add(mod) || SourceOf(gameId, profileName, mod) is not { } origin)
+            {
+                continue;
+            }
+
+            try
+            {
+                var fitting = Sources.Resolve(origin.Source, gameKey, origin.Package, null, cancellationToken, context);
+                if (fitting.Fits == false)
+                {
+                    continue;
+                }
+
+                var installed = InstallFromSource(gameId, origin.Source, origin.Package, fitting.Version, profileName, progress, cancellationToken);
+                var main = installed.Steps.LastOrDefault(s => !s.Dependency)?.PackageId;
+                if (main is not null && !string.Equals(main, mod, StringComparison.OrdinalIgnoreCase))
+                {
+                    RemoveModFromProfile(gameId, profileName, mod); // the fitting one came in under its site name
+                }
+
+                changed.Add($"{mod} → {fitting.Version}");
+            }
+            catch (ModItException)
+            {
+                // no version for this loader and game version on its site: left as it is
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>A name or id with only its letters and digits, lowercase ("Kotlin for Forge" and "kotlin_for-forge" both "kotlinforforge").</summary>
+    public static string Squash(string text) => new(text.ToLowerInvariant().Where(char.IsAsciiLetterOrDigit).ToArray());
+
     private (string PackageId, string Source)? FindOnSources(string gameKey, IReadOnlySet<string> sources, string modId, IReadOnlyDictionary<string, string> context, CancellationToken cancellationToken)
     {
         foreach (var source in sources)
@@ -1357,6 +1439,35 @@ public sealed class ModItApp
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     // not on this source under that name
+                }
+            }
+        }
+
+        // Ids often drop the spaces and dashes of the site's name ("kotlinforforge" is "Kotlin for Forge",
+        // kotlin-for-forge): search by name and accept a result whose name or id is the same once those are ignored.
+        var wanted = Squash(modId);
+        if (wanted.Length < 3)
+        {
+            return null;
+        }
+
+        var queries = new[] { modId.Replace('_', ' ').Replace('-', ' '), wanted[..Math.Min(wanted.Length, Math.Max(4, wanted.Length / 2))], wanted[..Math.Min(wanted.Length, 6)] }
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (var source in sources)
+        {
+            foreach (var query in queries)
+            {
+                try
+                {
+                    if (Sources.Search(source, gameKey, query, 50, cancellationToken, context)
+                            .FirstOrDefault(p => Squash(p.PackageId) == wanted || Squash(p.Name) == wanted) is { } match)
+                    {
+                        return (match.PackageId, source);
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // the site couldn't search right now: try the next
                 }
             }
         }

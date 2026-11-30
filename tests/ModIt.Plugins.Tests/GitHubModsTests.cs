@@ -88,7 +88,7 @@ public sealed class GitHubModsTests : IAsyncDisposable
 
         // Not configured yet: clear message.
         var unset = Assert.Throws<ModItException>(() => core.Sources.Search(Source, key, "", 10, CancellationToken.None));
-        Assert.Contains("Upload Files page", unset.Message, StringComparison.Ordinal);
+        Assert.Contains("Repositories page", unset.Message, StringComparison.Ordinal);
 
         await manager.SetSettingsAsync(Source, new Dictionary<string, string> { ["repository"] = "https://github.com/alex/our-mods" });
         Assert.Empty(core.Sources.Search(Source, key, "", 10, CancellationToken.None));
