@@ -82,7 +82,13 @@ public sealed partial class MinecraftGame
         var modOfFile = request.Files.Where(x => x.RootId == "instance" && x.RelPath.Replace('\\', '/').StartsWith("mods/", StringComparison.OrdinalIgnoreCase))
             .GroupBy(x => Path.GetFileName(x.RelPath), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Last().ModName, StringComparer.OrdinalIgnoreCase);
-        return new GenerateFilesResult { Diagnostics = Check(infos, loader, gameVersion, modOfFile) };
+        var problems = Check(infos, loader, gameVersion, modOfFile);
+        if (await CheckCrashAsync(root.Handle, infos, modOfFile, cancellationToken) is { } crash)
+        {
+            problems.Insert(0, crash); // the game's own word on what broke comes first
+        }
+
+        return new GenerateFilesResult { Diagnostics = problems };
     }
 
     /// <summary>

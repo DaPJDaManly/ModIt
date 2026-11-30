@@ -88,6 +88,8 @@ The same problems show on the **Overview** before you deploy, each with buttons 
 - **Keep …** keeps one copy of a mod that's in the profile twice (the newest is suggested) and takes the others out.
 - **Remove …** takes a mod out of the profile. It stays in your library, so you can add it back from the Mods tab.
 
+**When Minecraft crashed:** the Overview also reads the instance's newest crash report (in its `crash-reports` folder) and, when the report shows which mod caused the crash, puts that first: *Minecraft crashed on 30 Nov at 03:17 because of Upcycle 2.0.0*, with the error and the **Change … version** and **Remove …** fixes. It goes away by itself once that mod is removed or changed to another version, once you start the game again, or after a week. Some crashes don't point at one mod (for example running out of memory); those aren't shown. Nothing is sent anywhere.
+
 After a fix, the Overview checks again. Deploy (or press Play) to apply the changes to the game folder. Mods added from a file can't be checked with the site, but their jars are still read. With hundreds of mods it takes a minute or two, because Modrinth limits how fast it can be asked.
 
 If files ModIt deployed have been removed from the game folder since (by hand or by another program), **Play** says so and offers to put them back from the library before starting. Otherwise mods would be missing the libraries they need.
