@@ -28,7 +28,18 @@ public interface IUriLauncher
     /// <summary>Starts a program ModIt set up itself (the core checks it lies in ModIt's own folder for that game).</summary>
     void Start(string program, IReadOnlyList<string> args, string? workingDirectory) =>
         throw new PlatformNotSupportedException("Starting programs isn't available on this platform.");
+
+    /// <summary>The current user's running programs whose executable lies inside <paramref name="folder"/>.</summary>
+    IReadOnlyList<RunningProgram> ProgramsUnder(string folder) => [];
+
+    /// <summary>Ends a program found by <see cref="ProgramsUnder"/>, if it's still the same executable.</summary>
+    void End(RunningProgram program)
+    {
+    }
 }
+
+/// <summary>A running program: its process id, executable, whether it shows a window, and the CPU time it has used.</summary>
+public sealed record RunningProgram(int Id, string Path, bool HasWindow, TimeSpan CpuTime);
 
 public static class SteamLibraryParser
 {

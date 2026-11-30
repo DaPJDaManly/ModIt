@@ -19,6 +19,18 @@ public sealed record ModItServices
 
     /// <summary>Test hook: known folders ("LocalAppData", "Documents") used when resolving deploy roots.</summary>
     public IReadOnlyDictionary<string, string>? KnownFolderOverrides { get; init; }
+
+    /// <summary>Test hook: the clock used to decide when a windowless launcher is left over.</summary>
+    public TimeProvider? Time { get; init; }
+}
+
+/// <summary>
+/// Whether a managed installation's programs are running. <see cref="EndedLeftovers"/>: ModIt just closed programs
+/// that kept running with no window after the person closed them.
+/// </summary>
+public sealed record GameRunState(bool Running, bool EndedLeftovers = false)
+{
+    public static GameRunState NotRunning { get; } = new(false);
 }
 
 public sealed class RecoveryRequiredException(IReadOnlyList<TxnRow> interrupted)
@@ -73,6 +85,7 @@ public sealed class ModItApp
         Sources = services.Sources ?? NoModSources.Instance;
         Stores = services.Stores ?? NoGameStores.Instance;
         _launcher = services.Launcher;
+        _time = services.Time ?? TimeProvider.System;
         _knownFolderOverrides = services.KnownFolderOverrides;
         paths.EnsureCreated();
 
@@ -111,6 +124,13 @@ public sealed class ModItApp
     public IGameStoreLocator Stores { get; }
 
     private readonly IUriLauncher? _launcher;
+    private readonly TimeProvider _time;
+
+    /// <summary>Per managed folder: since when none of its programs has shown a window, and their CPU time then.</summary>
+    private readonly Dictionary<string, (DateTimeOffset Since, TimeSpan Cpu)> _windowless = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How long a managed folder's programs may run with no window (and nearly idle) before they count as left over.</summary>
+    public static readonly TimeSpan LeftoverAfter = TimeSpan.FromSeconds(20);
     private readonly IReadOnlyDictionary<string, string>? _knownFolderOverrides;
 
     public static ModItApp Open(string home, IPlatform platform, ICrashInjector? crash = null, IGameIntegrations? integrations = null, ModItServices? services = null) =>
@@ -408,7 +428,22 @@ public sealed class ModItApp
                 throw new ModItException($"{Path.GetFileName(program)} is missing. Use Repair to set {game.DisplayName} up again.");
             }
 
+            if (type is not null && RunState(gameId).Running)
+            {
+                throw new ModItException($"{game.DisplayName}'s launcher or game is still running. Close it first.");
+            }
+
             var now = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
+            var settings = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var s in type?.Settings ?? [])
+            {
+                var value = definition.Settings.GetValueOrDefault(s.Key) is { Length: > 0 } v ? v : s.Default;
+                if (!string.IsNullOrEmpty(value))
+                {
+                    settings[s.Key] = value; // an instance made before a setting existed gets its default
+                }
+            }
+
             foreach (var edit in command.Before)
             {
                 if (!Path.GetFullPath(edit.File).StartsWith(allowed, StringComparison.OrdinalIgnoreCase))
@@ -416,7 +451,7 @@ public sealed class ModItApp
                     continue;
                 }
 
-                var value = JsonFileEdit.Replace(System.Text.Json.Nodes.JsonNode.Parse(edit.ValueJson), s => s.Replace("${now}", now, StringComparison.Ordinal));
+                var value = JsonFileEdit.Replace(System.Text.Json.Nodes.JsonNode.Parse(edit.ValueJson), s => FillSettings(s.Replace("${now}", now, StringComparison.Ordinal), settings));
                 JsonFileEdit.Set(edit.File, edit.Pointer, value);
             }
 
@@ -426,6 +461,77 @@ public sealed class ModItApp
 
         var uri = definition.LaunchUri ?? throw new ModItException("This game has no launch method.");
         launcher.Open(new Uri(uri));
+    }
+
+    /// <summary>"${setting:key}" in a start-time edit becomes that setting's current value.</summary>
+    private static string FillSettings(string s, IReadOnlyDictionary<string, string> settings)
+    {
+        foreach (var (key, value) in settings)
+        {
+            s = s.Replace("${setting:" + key + "}", value, StringComparison.Ordinal);
+        }
+
+        return s;
+    }
+
+    /// <summary>The managed installation's start-time edits use this setting, so changing it needs no new setup.</summary>
+    public bool AppliesWhenStarting(string gameId, string settingKey) =>
+        GameDefinition.FromJson(ResolveGame(gameId).DefinitionJson).Launch?.Before.Any(b => b.ValueJson.Contains("${setting:" + settingKey + "}", StringComparison.Ordinal)) == true;
+
+    /// <summary>
+    /// Whether programs from ModIt's folder for this managed game type (its launcher, its game) are running. Programs
+    /// that have shown no window and stayed nearly idle for <see cref="LeftoverAfter"/> are what's left after the
+    /// person closed them (some launchers keep running in the background); they're ended, so the game can start again.
+    /// Games started through a store aren't tracked.
+    /// </summary>
+    public GameRunState RunState(string gameId)
+    {
+        var game = ResolveGame(gameId);
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        var type = Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType);
+        if (_launcher is null || !definition.Managed || definition.Launch is null || type?.ManagedFolder is null)
+        {
+            return GameRunState.NotRunning;
+        }
+
+        var root = ManagedRoot(type);
+        var programs = _launcher.ProgramsUnder(root);
+        lock (_windowless)
+        {
+            if (programs.Count == 0 || programs.Any(p => p.HasWindow))
+            {
+                _windowless.Remove(root);
+                return new GameRunState(programs.Count > 0);
+            }
+
+            var now = _time.GetUtcNow();
+            var cpu = programs.Aggregate(TimeSpan.Zero, (sum, p) => sum + p.CpuTime);
+            if (!_windowless.TryGetValue(root, out var since))
+            {
+                _windowless[root] = (now, cpu);
+                return new GameRunState(true);
+            }
+
+            if (now - since.Since < LeftoverAfter)
+            {
+                return new GameRunState(true);
+            }
+
+            // Busy (more than a tenth of one core on average) means a game is still loading: keep waiting.
+            if (cpu - since.Cpu > (now - since.Since) / 10)
+            {
+                _windowless[root] = (now, cpu);
+                return new GameRunState(true);
+            }
+
+            foreach (var p in programs)
+            {
+                _launcher.End(p);
+            }
+
+            _windowless.Remove(root);
+            return new GameRunState(_launcher.ProgramsUnder(root).Count > 0, EndedLeftovers: true);
+        }
     }
 
     // ================================================================ games

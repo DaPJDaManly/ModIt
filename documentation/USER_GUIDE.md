@@ -27,11 +27,16 @@ Like the CurseForge app, ModIt keeps a **Minecraft** folder in its data folder (
 **Create new instance** asks for the loader, the Minecraft version and a name. ModIt then downloads, from the official sites only:
 - the Minecraft launcher, checked by Mojang's signature;
 - the Java version Minecraft needs, every file checked against Mojang's checksums;
+- the game itself (its libraries, sounds and textures), 8 files at a time and each checked against Mojang's checksums. The official launcher would fetch them one by one, which can take minutes or stall; it now finds them in place;
 - the mod loader. Fabric and Quilt are small version files. NeoForge and Forge use their official installer, checked against their checksum and run with that Java.
 
 **Import a modpack** (`.mrpack` or a CurseForge export `.zip`) does the same with the pack's loader and version, then installs its mods and deploys them.
 
 **Play** opens the official launcher with your instance selected. The first time, the launcher asks you to sign in with your Microsoft account and downloads the game; ModIt never sees your account. Your normal `.minecraft` folder isn't touched.
+
+While the launcher or the game is running, **Play** shows **Running…** and is greyed out. The launcher sometimes keeps running in the background after you close its window; when it has had no window and sat idle for about 20 seconds, ModIt ends it so you can press Play again. It leaves programs alone while they're busy, such as a game that's still loading.
+
+**Memory (GB)** in an instance's settings sets how much RAM the game may use (4 GB unless you change it). Most mod packs want 6 to 8 GB; leave at least 4 GB for Windows. A change is used the next time you press Play, with no new setup. Instances made before this setting existed need **Repair** once.
 
 To **delete** a modlist, right-click its tile and choose **Delete…**, or use **⋯ → Delete this modlist…** on its page. You can delete its folder too (worlds and configs included, which can't be undone), or remove it from ModIt and keep the folder, with ModIt's files taken out. Its entry in the launcher is removed as well.
 

@@ -55,7 +55,7 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         var type = games.GameTypes.Single(t => t.PluginId == "modit.game.minecraft");
         Assert.EndsWith(Path.Combine("art", "game.png"), type.ArtworkHeader); // pictures shipped in the plugin's own folder
         Assert.True(File.Exists(type.InstanceArtwork));
-        Assert.Equal(["loader", "gameVersion"], type.Settings.Select(s => s.Key));
+        Assert.Equal(["loader", "gameVersion", "memory"], type.Settings.Select(s => s.Key));
         Assert.Single(sources.SourcesFor(type.Key), s => s.PluginId == "modit.source.modrinth");
         core.AddGame(type, "Fabric 1.21.1", instance, "mc", new Dictionary<string, string> { ["loader"] = loader, ["gameVersion"] = gameVersion });
         core.CreateProfile("mc", "Main");
@@ -282,6 +282,11 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         _web.Versions.Add(new("NEOONLV1", "NEOONLY1", "1.0", ["neoforge"], ["1.21.1"], "neo-only-1.0.jar", FakeModrinth.Jar("neoforge", "neo_only", "1.0"), []));
         _web.Projects.Add(new("IMPOSTR1", "jei", "Totally Different Mod", "someone")); // same slug as a CurseForge mod, different mod
         _web.Versions.Add(new("IMPOSTV1", "IMPOSTR1", "1.0", ["fabric"], ["1.21.1"], "impostor.jar", FakeModrinth.Jar("fabric", "impostor", "1.0"), []));
+        // Names the plain title match missed: nested loader tags, and loaders named after the title.
+        _web.Projects.Add(new("FERRITE1", "ferrite-core", "FerriteCore", "malte0811"));
+        _web.Versions.Add(new("FERRITV1", "FERRITE1", "7.0.2", ["fabric", "neoforge"], ["1.21.1"], "ferritecore-7.0.2.jar", FakeModrinth.Jar("fabric", "ferritecore", "7.0.2"), []));
+        _web.Projects.Add(new("CULLING1", "entityculling", "Entity Culling", "tr7zw"));
+        _web.Versions.Add(new("CULLINV1", "CULLING1", "1.7.2", ["fabric"], ["1.21.1"], "entityculling-1.7.2.jar", FakeModrinth.Jar("fabric", "entityculling", "1.7.2"), []));
         var (core, _, instance) = Start();
 
         var manifest = """
@@ -289,7 +294,8 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
              "manifestType":"minecraftModpack","manifestVersion":1,"name":"Friday Pack","version":"2.0","author":"pat",
              "files":[{"projectID":1,"fileID":11,"required":true},{"projectID":2,"fileID":22,"required":true},
                       {"projectID":3,"fileID":33,"required":true},{"projectID":4,"fileID":44,"required":true},
-                      {"projectID":5,"fileID":55,"required":true},{"projectID":6,"fileID":66,"required":true}],
+                      {"projectID":5,"fileID":55,"required":true},{"projectID":6,"fileID":66,"required":true},
+                      {"projectID":7,"fileID":77,"required":true},{"projectID":8,"fileID":88,"required":true}],
              "overrides":"overrides"}
             """;
         var modlist = """
@@ -298,6 +304,8 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
             <li><a href="https://www.curseforge.com/minecraft/mc-mods/lithium-cf">Lithium (by CaffeineMC)</a></li>
             <li><a href="https://www.curseforge.com/minecraft/mc-mods/jei">Just Enough Items (JEI) (by mezz)</a></li>
             <li><a href="https://www.curseforge.com/minecraft/mc-mods/neo-only">Neo Only (by someone)</a></li>
+            <li><a href="https://www.curseforge.com/minecraft/mc-mods/ferritecore">FerriteCore ((Neo)Forge) (by malte0811)</a></li>
+            <li><a href="https://www.curseforge.com/minecraft/mc-mods/entityculling">Entity Culling Fabric/Forge (by tr7zw)</a></li>
             <li><a href="https://www.curseforge.com/minecraft/texture-packs/faithful-32x">Faithful 32x (by xMrVizzy)</a></li>
             </ul>
             """;
@@ -309,9 +317,9 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         var profile = core.Modlists.ReadForeignProfile("mc", Source, zip);
         Assert.Equal("Friday Pack", profile.Name);
         Assert.Equal("CurseForge modpack (.zip)", profile.Format);
-        Assert.Equal(["sodium", "lithium"], profile.Mods.Select(m => m.PackageId)); // jei's Modrinth namesake is a different mod
+        Assert.Equal(["sodium", "lithium", "ferrite-core", "entityculling"], profile.Mods.Select(m => m.PackageId)); // jei's Modrinth namesake is a different mod
         Assert.All(profile.Mods, m => Assert.Equal("", m.Version));
-        Assert.Contains(profile.Notes, n => n.Contains("found 2 of 4", StringComparison.Ordinal));
+        Assert.Contains(profile.Notes, n => n.Contains("found 4 of 6", StringComparison.Ordinal));
         Assert.Equal(
             [
                 ("Just Enough Items (JEI)", "Not on Modrinth; download it from CurseForge", "https://www.curseforge.com/minecraft/mc-mods/jei"),
@@ -320,17 +328,17 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
             ],
             profile.Unavailable.Select(u => (u.Name, u.Reason, u.Url)));
         Assert.Contains(profile.Notes, n => n.Contains("3 can't be downloaded automatically", StringComparison.Ordinal));
-        Assert.Contains(profile.Notes, n => n.Contains("6 files but modlist.html names only 5", StringComparison.Ordinal));
+        Assert.Contains(profile.Notes, n => n.Contains("8 files but modlist.html names only 7", StringComparison.Ordinal));
         Assert.Contains(profile.Notes, n => n.Contains("overrides", StringComparison.Ordinal));
         Assert.DoesNotContain(_web.Requests, r => r.Contains("curseforge", StringComparison.OrdinalIgnoreCase));
 
         var result = core.Modlists.ImportForeignProfile("mc", Source, profile, "Friday");
-        Assert.Equal(2, result.Items.Count(i => i.Outcome == ModIt.Core.ImportOutcome.Installed));
+        Assert.Equal(4, result.Items.Count(i => i.Outcome == ModIt.Core.ImportOutcome.Installed));
         Assert.Equal(["Just Enough Items (JEI)", "Neo Only", "Faithful 32x"],
             result.Items.Where(i => i.Outcome == ModIt.Core.ImportOutcome.Skipped).Select(i => i.Key)); // the results list them too
         Assert.False(result.Complete);
         var mods = core.Library.ListProfileMods(core.ResolveProfile("mc", "Friday").Id).Select(m => m.ModName).Order().ToList();
-        Assert.Equal(["fabric-api", "lithium", "sodium"], mods);
+        Assert.Equal(["entityculling", "fabric-api", "ferrite-core", "lithium", "sodium"], mods);
         core.Deploy("mc", "Friday");
         Assert.True(File.Exists(Path.Combine(instance, "mods", "lithium-fabric-0.14.0.jar")));
     }

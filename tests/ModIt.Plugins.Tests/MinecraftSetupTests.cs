@@ -19,6 +19,7 @@ public sealed class MinecraftSetupTests : IAsyncDisposable
     private readonly FakeModrinth _modrinth = new();
     private readonly FakeMinecraftWeb _web;
     private readonly FakeLauncher _launcher = new();
+    private readonly FakeTime _time = new();
     private readonly string _root = Path.Combine(Path.GetTempPath(), "modit-tests", "mcsetup-" + Guid.NewGuid().ToString("N")[..10]);
     private PluginManager? _manager;
 
@@ -48,7 +49,7 @@ public sealed class MinecraftSetupTests : IAsyncDisposable
         var sources = new PluginModSources(_manager);
         games.RefreshAsync().GetAwaiter().GetResult();
         sources.RefreshAsync().GetAwaiter().GetResult();
-        var core = ModItApp.Open(Home, PlatformFactory.CreateForCurrentOs(), integrations: games, services: new ModItServices { Sources = sources, Launcher = _launcher });
+        var core = ModItApp.Open(Home, PlatformFactory.CreateForCurrentOs(), integrations: games, services: new ModItServices { Sources = sources, Launcher = _launcher, Time = _time });
         return (core, games.GameTypes.Single(t => t.PluginId == Plugin));
     }
 
@@ -80,12 +81,28 @@ public sealed class MinecraftSetupTests : IAsyncDisposable
         Assert.Contains(outcome.Notes, n => n.Contains("sign in", StringComparison.Ordinal));
         Assert.DoesNotContain(_web.Requests, r => r.Contains("minecraftforge", StringComparison.Ordinal));
 
+        // The game's own files are already in place, where the launcher looks, so it doesn't fetch them one by one.
+        Assert.Equal(FakeMinecraftWeb.ClientJar, File.ReadAllBytes(Path.Combine(Install, "versions", "1.21.1", "1.21.1.jar")));
+        Assert.Equal(FakeMinecraftWeb.WindowsLibrary, File.ReadAllBytes(Path.Combine(Install, "libraries", "org", "lwjgl", "lwjgl", "3.3.3", "lwjgl-3.3.3.jar")));
+        Assert.False(File.Exists(Path.Combine(Install, "libraries", "org", "mac", "only", "1.0", "only-1.0.jar")));
+        Assert.Equal(FakeMinecraftWeb.LogConfig, File.ReadAllBytes(Path.Combine(Install, "assets", "log_configs", "client-1.21.2.xml")));
+        Assert.Equal(FakeMinecraftWeb.AssetIndex, File.ReadAllText(Path.Combine(Install, "assets", "indexes", "17.json")));
+        foreach (var asset in new[] { FakeMinecraftWeb.Asset1, FakeMinecraftWeb.Asset2 })
+        {
+            var hash = FakeMinecraftWeb.Sha1(asset);
+            Assert.Equal(asset, File.ReadAllBytes(Path.Combine(Install, "assets", "objects", hash[..2], hash)));
+        }
+
+        Assert.Equal(2, _web.Count("resources.download.minecraft.net")); // the asset listed twice is fetched once
+
         // Setting up again downloads nothing that's already there and verified.
         var javaDownloads = _web.Count("piston-data.mojang.com");
         var launcherDownloads = _web.Count("/download/Minecraft.exe");
         core.SetUpManagedGame("speedy");
         Assert.Equal(javaDownloads, _web.Count("piston-data.mojang.com"));
         Assert.Equal(launcherDownloads, _web.Count("/download/Minecraft.exe"));
+        Assert.Equal(2, _web.Count("resources.download.minecraft.net"));
+        Assert.Equal(1, _web.Count("libraries.minecraft.net"));
 
         // Play: the launcher opens on ModIt's Install folder with this instance's profile marked most recent.
         File.WriteAllText(Path.Combine(Install, "launcher_profiles.json"),
@@ -97,6 +114,62 @@ public sealed class MinecraftSetupTests : IAsyncDisposable
         Assert.Equal(["--workDir", Install], args);
         var lastUsed = (string?)JsonNode.Parse(File.ReadAllText(Path.Combine(Install, "launcher_profiles.json")))!["profiles"]![id]!["lastUsed"];
         Assert.True(DateTimeOffset.TryParse(lastUsed, out var at) && DateTimeOffset.UtcNow - at < TimeSpan.FromMinutes(1), lastUsed);
+    }
+
+    [Fact]
+    public void Memory_IsSetAtCreation_AndAChangeAppliesAtTheNextPlay_WithoutSettingUpAgain()
+    {
+        var (core, type) = Start();
+        core.CreateManagedGame(type, "Big Pack", "big", new Dictionary<string, string> { ["loader"] = "fabric", ["gameVersion"] = "1.21.1", ["memory"] = "8" });
+        core.SetUpManagedGame("big");
+        var id = ModItApp.ManagedInstanceId("big");
+        string JavaArgs() => (string)JsonNode.Parse(File.ReadAllText(Path.Combine(Install, "launcher_profiles.json")))!["profiles"]![id]!["javaArgs"]!;
+        Assert.StartsWith("-Xmx8G ", JavaArgs());
+
+        Assert.True(core.AppliesWhenStarting("big", "memory"));
+        Assert.False(core.AppliesWhenStarting("big", "loader"));
+        core.UpdateGameSettings("big", new Dictionary<string, string>(core.SettingsOf("big")) { ["memory"] = "6" });
+        core.Launch("big");
+        Assert.StartsWith("-Xmx6G ", JavaArgs());
+        Assert.Throws<ModItException>(() => core.UpdateGameSettings("big", new Dictionary<string, string>(core.SettingsOf("big")) { ["memory"] = "6G -XX:Evil" }));
+    }
+
+    [Fact]
+    public void Running_LauncherBlocksPlay_UntilItCloses_AndAWindowlessIdleLeftoverIsEnded()
+    {
+        var (core, type) = Start();
+        core.CreateManagedGame(type, "Run Test", "run", new Dictionary<string, string> { ["loader"] = "fabric", ["gameVersion"] = "1.21.1" });
+        core.SetUpManagedGame("run");
+        Assert.False(core.RunState("run").Running);
+
+        // The launcher is open (it has a window): Play waits.
+        var launcherPath = Path.Combine(Install, "game", "MinecraftLauncher.exe");
+        _launcher.Running.Add(new RunningProgram(100, launcherPath, HasWindow: true, TimeSpan.FromSeconds(3)));
+        _launcher.Running.Add(new RunningProgram(200, @"C:\Elsewhere\Other.exe", HasWindow: false, TimeSpan.Zero)); // not ours
+        Assert.True(core.RunState("run").Running);
+        Assert.Throws<ModItException>(() => core.Launch("run"));
+        _time.Now += TimeSpan.FromMinutes(5);
+        Assert.True(core.RunState("run").Running);
+        Assert.Empty(_launcher.Ended);
+
+        // The game is loading (no window yet, busy): never ended.
+        _launcher.Running[0] = _launcher.Running[0] with { HasWindow = false };
+        Assert.True(core.RunState("run").Running);
+        _time.Now += TimeSpan.FromSeconds(25);
+        _launcher.Running[0] = _launcher.Running[0] with { CpuTime = TimeSpan.FromSeconds(13) };
+        Assert.True(core.RunState("run").Running);
+        Assert.Empty(_launcher.Ended);
+
+        // The person closed the window but it kept running, idle: ended after the grace period, then Play works.
+        _time.Now += TimeSpan.FromSeconds(10);
+        Assert.False(core.RunState("run").EndedLeftovers); // still inside the grace period
+        _time.Now += TimeSpan.FromSeconds(15);
+        var state = core.RunState("run");
+        Assert.True(state.EndedLeftovers);
+        Assert.False(state.Running);
+        Assert.Equal(100, Assert.Single(_launcher.Ended).Id);
+        core.Launch("run");
+        Assert.Single(_launcher.Started);
     }
 
     [Fact]
@@ -350,8 +423,29 @@ public sealed class MinecraftSetupTests : IAsyncDisposable
     {
         public List<(string Program, IReadOnlyList<string> Args)> Started { get; } = [];
 
+        /// <summary>What "is running" on this fake PC.</summary>
+        public List<RunningProgram> Running { get; } = [];
+
+        public List<RunningProgram> Ended { get; } = [];
+
         public void Open(Uri uri) => throw new InvalidOperationException("not used");
 
         public void Start(string program, IReadOnlyList<string> args, string? workingDirectory) => Started.Add((program, args));
+
+        public IReadOnlyList<RunningProgram> ProgramsUnder(string folder) =>
+            Running.Where(p => p.Path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        public void End(RunningProgram program)
+        {
+            Ended.Add(program);
+            Running.RemoveAll(p => p.Id == program.Id);
+        }
+    }
+
+    private sealed class FakeTime : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 }

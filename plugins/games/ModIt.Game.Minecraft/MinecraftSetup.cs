@@ -27,8 +27,10 @@ public sealed partial class MinecraftGame
 
     private static readonly string[] LauncherSigners = ["Mojang AB", "Microsoft Corporation"];
 
-    /// <summary>The launcher's default memory flags with more memory, since mod packs need it.</summary>
-    private const string ModdedJavaArgs = "-Xmx4G -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M";
+    /// <summary>The launcher's default Java flags, with the instance's memory setting ("{0}" GB) in place of its 2 GB.</summary>
+    private const string JavaArgsFormat = "-Xmx{0}G -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M";
+
+    private static string JavaArgs(string memory) => string.Format(System.Globalization.CultureInfo.InvariantCulture, JavaArgsFormat, memory);
 
     public override async Task<GameSetupResult> SetupAsync(GameSetupParams request, CancellationToken cancellationToken)
     {
@@ -53,6 +55,10 @@ public sealed partial class MinecraftGame
         var component = (string?)version["javaVersion"]?["component"] is { } c && ComponentPattern().IsMatch(c) ? c : "jre-legacy";
         var java = await JavaStepsAsync(component, cancellationToken);
         steps.AddRange(java);
+
+        // The game's own files, fetched by ModIt 8 at a time: the official launcher downloads them one by one (minutes,
+        // and it sometimes stalls), then finds them already in place and skips them.
+        steps.AddRange(await GameFilesStepsAsync(mc, version, cancellationToken));
         var javaw = $"${{install}}/java/{component}/bin/javaw.exe";
 
         // 2. The mod loader's version, so the launcher can start it.
@@ -119,11 +125,8 @@ public sealed partial class MinecraftGame
             ["lastVersionId"] = versionId,
             ["gameDir"] = "${instance}",
             ["javaDir"] = javaw,
+            ["javaArgs"] = JavaArgs(request.Settings.GetValueOrDefault("memory") is { } m && MemoryChoices.Contains(m) ? m : "4"),
         };
-        if (loader != "vanilla")
-        {
-            profile["javaArgs"] = ModdedJavaArgs;
-        }
 
         steps.Add(new SetupStepDto { Kind = "setJson", Label = "Launcher profile", Target = Install("launcher_profiles.json"), Pointer = ["profiles", request.InstanceId], Value = profile });
         notes.Add("The first time you press Play, the Minecraft launcher asks you to sign in with your Microsoft account and downloads the game. ModIt never sees your account.");
@@ -135,8 +138,13 @@ public sealed partial class MinecraftGame
             {
                 Program = Install("minecraft.exe"),
                 Args = [new SetupArgDto(Text: "--workDir"), new SetupArgDto(Text: "${install}")],
-                // Mark this instance's profile as the most recent, so the launcher opens with it selected.
-                Before = [new SetupStepDto { Kind = "setJson", Target = Install("launcher_profiles.json"), Pointer = ["profiles", request.InstanceId, "lastUsed"], Value = JsonValue.Create("${now}") }],
+                // Mark this instance's profile as the most recent, so the launcher opens with it selected, and give it
+                // the memory currently chosen in its settings.
+                Before =
+                [
+                    new SetupStepDto { Kind = "setJson", Target = Install("launcher_profiles.json"), Pointer = ["profiles", request.InstanceId, "lastUsed"], Value = JsonValue.Create("${now}") },
+                    new SetupStepDto { Kind = "setJson", Target = Install("launcher_profiles.json"), Pointer = ["profiles", request.InstanceId, "javaArgs"], Value = JsonValue.Create(JavaArgs("${setting:memory}")) },
+                ],
                 OnRemove = [new SetupStepDto { Kind = "setJson", Target = Install("launcher_profiles.json"), Pointer = ["profiles", request.InstanceId] }],
             },
             Notes = notes,
@@ -228,6 +236,97 @@ public sealed partial class MinecraftGame
         return steps.Count > 0 ? steps : throw Fail("Mojang's Java runtime list is empty.");
     }
 
+    public const string AssetsUrl = "https://resources.download.minecraft.net";
+
+    /// <summary>
+    /// The client jar, the libraries this PC needs, the logging config, the asset index and every asset object, each with
+    /// Mojang's published SHA-1, at the paths the official launcher uses in its work folder.
+    /// </summary>
+    private async Task<List<SetupStepDto>> GameFilesStepsAsync(string mc, JsonNode version, CancellationToken cancellationToken)
+    {
+        var label = $"Minecraft {mc} game files";
+        var steps = new List<SetupStepDto>();
+
+        void Add(JsonNode? download, string path)
+        {
+            if (download is JsonObject d && (string?)d["url"] is { } url && (string?)d["sha1"] is { } sha1 && Sha1Pattern().IsMatch(sha1) && SafePathPattern().IsMatch(path))
+            {
+                steps.Add(new SetupStepDto { Kind = "download", Label = label, Url = url, Target = Install(path), Sha1 = sha1, Size = (long?)d["size"] });
+            }
+        }
+
+        Add(version["downloads"]?["client"], $"versions/{mc}/{mc}.jar");
+        foreach (var library in (version["libraries"] as JsonArray)?.OfType<JsonObject>() ?? [])
+        {
+            if (!AllowedOnWindows(library["rules"] as JsonArray))
+            {
+                continue;
+            }
+
+            if (library["downloads"]?["artifact"] is JsonObject artifact && (string?)artifact["path"] is { } path)
+            {
+                Add(artifact, $"libraries/{path}");
+            }
+
+            // Older versions keep their native code in a separate "classifier" download.
+            if ((string?)library["natives"]?["windows"] is { } classifier
+                && library["downloads"]?["classifiers"]?[classifier.Replace("${arch}", "64", StringComparison.Ordinal)] is JsonObject native
+                && (string?)native["path"] is { } nativePath)
+            {
+                Add(native, $"libraries/{nativePath}");
+            }
+        }
+
+        if (version["logging"]?["client"]?["file"] is JsonObject log && (string?)log["id"] is { } logId)
+        {
+            Add(log, $"assets/log_configs/{logId}");
+        }
+
+        if (version["assetIndex"] is JsonObject index && (string?)index["id"] is { } indexId && (string?)index["url"] is { } indexUrl)
+        {
+            Add(index, $"assets/indexes/{indexId}.json");
+            var objects = JsonNode.Parse(await TextAsync(indexUrl, cancellationToken))?["objects"] as JsonObject;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (_, item) in objects ?? [])
+            {
+                if ((string?)item?["hash"] is { } raw && Sha1Pattern().IsMatch(raw) && seen.Add(raw.ToLowerInvariant()))
+                {
+                    var hash = raw.ToLowerInvariant();
+                    steps.Add(new SetupStepDto { Kind = "download", Label = label, Url = $"{AssetsUrl}/{hash[..2]}/{hash}", Target = Install($"assets/objects/{hash[..2]}/{hash}"), Sha1 = hash, Size = (long?)item!["size"] });
+                }
+            }
+        }
+
+        return steps;
+    }
+
+    /// <summary>Mojang's library rules: no rules means allowed; otherwise the last matching rule wins.</summary>
+    private static bool AllowedOnWindows(JsonArray? rules)
+    {
+        if (rules is null || rules.Count == 0)
+        {
+            return true;
+        }
+
+        var allowed = false;
+        foreach (var rule in rules.OfType<JsonObject>())
+        {
+            if (rule["features"] is not null)
+            {
+                continue; // launcher features (demo mode, custom resolution) never apply to libraries we need
+            }
+
+            var os = rule["os"] as JsonObject;
+            var matches = os is null || ((string?)os["name"] is null or "windows" && (string?)os["arch"] is null or "x64" or "amd64");
+            if (matches)
+            {
+                allowed = (string?)rule["action"] == "allow";
+            }
+        }
+
+        return allowed;
+    }
+
     private async Task<(string Url, string VersionId, string Name)> ForgeAsync(string mc, CancellationToken cancellationToken)
     {
         var promos = (await JsonAsync("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json", cancellationToken))["promos"];
@@ -308,6 +407,9 @@ public sealed partial class MinecraftGame
 
     [GeneratedRegex("^[0-9a-fA-F]{40}$")]
     private static partial Regex Sha1Pattern();
+
+    [GeneratedRegex(@"^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_.+\-/]{0,299}$")]
+    private static partial Regex SafePathPattern();
 
     [GeneratedRegex("(?i)beta|alpha|-pre|-rc|snapshot")]
     private static partial Regex UnstablePattern();

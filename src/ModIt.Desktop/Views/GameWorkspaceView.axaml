@@ -75,10 +75,10 @@
               </StackPanel>
             </Button>
             <Button Classes="hero" Command="{Binding PlayCommand}" IsVisible="{Binding CanPlay}" Padding="28,10"
-                    ToolTip.Tip="Start the game (offers to deploy first if needed)">
+                    ToolTip.Tip="Start the game (offers to deploy first if needed). Greyed out while its launcher or the game is still running.">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <PathIcon Data="{StaticResource IconPlay}" />
-                <TextBlock Text="Play" />
+                <TextBlock Text="{Binding PlayLabel}" />
               </StackPanel>
             </Button>
           </StackPanel>

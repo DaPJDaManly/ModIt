@@ -159,7 +159,6 @@ public sealed partial class ModrinthSource : SourcePlugin
         var (loaders, gameVersion) = Filters(context);
         bool Fits(MrProject p) =>
             (loaders.Count == 0 || (p.Loaders ?? []).Intersect(loaders).Any()) && (gameVersion is null || (p.GameVersions ?? []).Contains(gameVersion));
-        bool SameTitle(string? title, string name) => title is not null && CurseForgePack.Normalize(title) == CurseForgePack.Normalize(name);
 
         // 1. The same slug on Modrinth, confirmed by its title (one request per 100 mods).
         var slugs = listed.Where(e => e.Slug is not null).Select(e => e.Slug!).Distinct().ToList();
@@ -182,7 +181,7 @@ public sealed partial class ModrinthSource : SourcePlugin
         for (var i = 0; i < listed.Count; i++)
         {
             var e = listed[i];
-            if (e.Slug is not null && bySlug.TryGetValue(e.Slug, out var p) && p.ProjectType is null or "mod" && SameTitle(p.Title, e.Name) && Fits(p))
+            if (e.Slug is not null && bySlug.TryGetValue(e.Slug, out var p) && p.ProjectType is null or "mod" && CurseForgePack.SameMod(p.Title, p.Slug, e) && Fits(p))
             {
                 matched[i] = p.Slug!;
             }
@@ -205,29 +204,57 @@ public sealed partial class ModrinthSource : SourcePlugin
         }
 
         var facetText = Uri.EscapeDataString(JsonSerializer.Serialize(facets));
+        var anyModFacet = Uri.EscapeDataString(JsonSerializer.Serialize(new List<string[]> { new[] { "project_type:mod" } }));
         using var gate = new SemaphoreSlim(6);
+
+        // Searches by the mod's name, then by its CurseForge page name (often the Modrinth slug), until one matches.
+        async Task<MrHit?> FindAsync(CurseForgePack.Entry entry, string facetsParam)
+        {
+            var queries = new List<string> { CurseForgePack.SearchText(entry.Name) };
+            if (entry.Slug is { } slug && !queries.Contains(slug.Replace('-', ' '), StringComparer.OrdinalIgnoreCase))
+            {
+                queries.Add(slug.Replace('-', ' '));
+            }
+
+            foreach (var query in queries.Where(q => q.Length > 0))
+            {
+                await gate.WaitAsync(cancellationToken);
+                try
+                {
+                    var url = $"{Api}/search?query={Uri.EscapeDataString(query)}&limit=10&index=relevance&facets={facetsParam}";
+                    var hits = (await GetAsync<SearchResponse>(url, cancellationToken)).Hits ?? [];
+                    if (hits.FirstOrDefault(h => CurseForgePack.SameMod(h.Title, h.Slug, entry)) is { } hit)
+                    {
+                        return hit;
+                    }
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            }
+
+            return null;
+        }
+
         var searches = needSearch.Select(async i =>
         {
-            await gate.WaitAsync(cancellationToken);
-            try
-            {
-                var url = $"{Api}/search?query={Uri.EscapeDataString(listed[i].Name)}&limit=5&index=relevance&facets={facetText}";
-                var hits = (await GetAsync<SearchResponse>(url, cancellationToken)).Hits ?? [];
-                return (Index: i, Hit: hits.FirstOrDefault(h => SameTitle(h.Title, listed[i].Name)));
-            }
-            finally
-            {
-                gate.Release();
-            }
+            var hit = await FindAsync(listed[i], facetText);
+
+            // Not found for this loader and version: is it on Modrinth at all? (Tells "not for this version" apart.)
+            var elsewhere = hit is null && (loaders.Count > 0 || gameVersion is not null)
+                ? (listed[i].Slug is { } s && bySlug.TryGetValue(s, out var sameSlug) && CurseForgePack.SameMod(sameSlug.Title, sameSlug.Slug, listed[i])) || await FindAsync(listed[i], anyModFacet) is not null
+                : false;
+            return (Index: i, Hit: hit, Elsewhere: elsewhere);
         }).ToList();
 
-        foreach (var (i, hit) in await Task.WhenAll(searches))
+        foreach (var (i, hit, elsewhere) in await Task.WhenAll(searches))
         {
             if (hit is not null)
             {
                 matched[i] = hit.Slug ?? hit.ProjectId;
             }
-            else if (listed[i].Slug is { } s && bySlug.TryGetValue(s, out var sameSlug) && SameTitle(sameSlug.Title, listed[i].Name))
+            else if (elsewhere)
             {
                 incompatible.Add(i); // the mod is on Modrinth, just not for this loader/version
             }

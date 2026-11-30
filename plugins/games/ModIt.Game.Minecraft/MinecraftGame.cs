@@ -14,6 +14,9 @@ public sealed partial class MinecraftGame : GamePlugin
 {
     public static readonly string[] Loaders = ["fabric", "quilt", "neoforge", "forge"];
 
+    /// <summary>Memory for the game, in GB (the launcher profile's -Xmx).</summary>
+    public static readonly string[] MemoryChoices = ["2", "3", "4", "5", "6", "8", "10", "12", "16", "20", "24", "32"];
+
     /// <summary>Instance sub-folders a bundle archive may contain (copied as they are).</summary>
     private static readonly string[] InstanceFolders = ["mods", "config", "resourcepacks", "shaderpacks", "defaultconfigs", "kubejs"];
 
@@ -45,6 +48,7 @@ public sealed partial class MinecraftGame : GamePlugin
                 [
                     new GameSettingDto("loader", "Mod loader", Loaders, "fabric", "The loader this instance runs. Mod sources only offer mods for it."),
                     new GameSettingDto("gameVersion", "Minecraft version", [], "1.21.1", "For example 1.21.1. Mod sources only offer mods for this version."),
+                    new GameSettingDto("memory", "Memory (GB)", MemoryChoices, "4", "How much of your PC's memory (RAM) the game may use. Most mod packs want 6 to 8 GB; leave at least 4 GB for Windows. Used the next time you press Play."),
                 ],
             },
         ]));

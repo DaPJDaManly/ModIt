@@ -52,7 +52,7 @@ public sealed class FakeMinecraftWeb(HttpMessageHandler fallback) : DelegatingHa
                 json = new { versions = new[] { new { id = "1.21.1", type = "release", url = "https://piston-meta.mojang.com/v1/packages/aa/1.21.1.json", sha1 = new string('a', 40) } } };
                 break;
             case "piston-meta.mojang.com" when uri.AbsolutePath == "/v1/packages/aa/1.21.1.json":
-                json = new { id = "1.21.1", javaVersion = new { component = "java-runtime-delta", majorVersion = 21 } };
+                json = VersionJson();
                 break;
             case "launchermeta.mojang.com" when uri.AbsolutePath.EndsWith("/all.json", StringComparison.Ordinal):
                 json = new Dictionary<string, object>
@@ -74,8 +74,17 @@ public sealed class FakeMinecraftWeb(HttpMessageHandler fallback) : DelegatingHa
                 json = new { files };
                 break;
             case "piston-data.mojang.com":
-                var file = JavaFiles.Values.FirstOrDefault(c => uri.AbsolutePath.Contains(Convert.ToHexStringLower(SHA1.HashData(c)), StringComparison.Ordinal));
+                var file = JavaFiles.Values.Concat([ClientJar, LogConfig]).FirstOrDefault(c => uri.AbsolutePath.Contains(Convert.ToHexStringLower(SHA1.HashData(c)), StringComparison.Ordinal));
                 bytes = file is null ? null : CorruptJava ? [.. file, 0x42] : file;
+                break;
+            case "piston-meta.mojang.com" when uri.AbsolutePath == "/v1/packages/cc/17.json":
+                text = AssetIndex;
+                break;
+            case "libraries.minecraft.net":
+                bytes = uri.AbsolutePath == "/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar" ? WindowsLibrary : uri.AbsolutePath == "/org/mac/only/1.0/only-1.0.jar" ? MacLibrary : null;
+                break;
+            case "resources.download.minecraft.net":
+                bytes = new[] { Asset1, Asset2 }.FirstOrDefault(a => uri.AbsolutePath.EndsWith("/" + Sha1(a), StringComparison.Ordinal));
                 break;
             case "meta.fabricmc.net" when uri.AbsolutePath == "/v2/versions/loader/1.21.1":
                 json = new[] { new { loader = new { version = "0.17.0-beta.1", stable = false } }, new { loader = new { version = "0.16.9", stable = true } } };
@@ -109,6 +118,37 @@ public sealed class FakeMinecraftWeb(HttpMessageHandler fallback) : DelegatingHa
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) }
                 : new HttpResponseMessage(HttpStatusCode.NotFound));
     }
+
+    public static readonly byte[] ClientJar = "fake client jar"u8.ToArray();
+    public static readonly byte[] LogConfig = "<Configuration/>"u8.ToArray();
+    public static readonly byte[] WindowsLibrary = "lwjgl for windows"u8.ToArray();
+    public static readonly byte[] MacLibrary = "only for macs"u8.ToArray();
+    public static readonly byte[] Asset1 = "a sound"u8.ToArray();
+    public static readonly byte[] Asset2 = "{\"language\": 1}"u8.ToArray();
+
+    public static string Sha1(byte[] b) => Convert.ToHexStringLower(SHA1.HashData(b));
+
+    private static object Obj(byte[] b) => new { hash = Sha1(b), size = b.Length };
+
+    /// <summary>Two assets, one listed twice under different names (downloaded once).</summary>
+    public static readonly string AssetIndex = JsonSerializer.Serialize(new { objects = new Dictionary<string, object> { ["minecraft/sounds/a.ogg"] = Obj(Asset1), ["minecraft/lang/en_us.json"] = Obj(Asset2), ["minecraft/sounds/copy.ogg"] = Obj(Asset1) } });
+
+    private static object Dl(byte[] b, string url) => new { sha1 = Sha1(b), size = b.Length, url };
+
+    /// <summary>A version file with the real shape: client jar, libraries with OS rules, logging config and asset index.</summary>
+    private static object VersionJson() => new
+    {
+        id = "1.21.1",
+        javaVersion = new { component = "java-runtime-delta", majorVersion = 21 },
+        downloads = new { client = Dl(ClientJar, $"https://piston-data.mojang.com/v1/objects/{Sha1(ClientJar)}/client.jar") },
+        libraries = new object[]
+        {
+            new { name = "org.lwjgl:lwjgl:3.3.3", downloads = new { artifact = new { path = "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar", sha1 = Sha1(WindowsLibrary), size = WindowsLibrary.Length, url = "https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar" } }, rules = new object[] { new { action = "allow" }, new { action = "disallow", os = new { name = "osx" } } } },
+            new { name = "org.mac:only:1.0", downloads = new { artifact = new { path = "org/mac/only/1.0/only-1.0.jar", sha1 = Sha1(MacLibrary), size = MacLibrary.Length, url = "https://libraries.minecraft.net/org/mac/only/1.0/only-1.0.jar" } }, rules = new object[] { new { action = "allow", os = new { name = "osx" } } } },
+        },
+        logging = new { client = new { file = new { id = "client-1.21.2.xml", sha1 = Sha1(LogConfig), size = LogConfig.Length, url = $"https://piston-data.mojang.com/v1/objects/{Sha1(LogConfig)}/client-1.21.2.xml" } } },
+        assetIndex = new { id = "17", sha1 = Sha1(Encoding.UTF8.GetBytes(AssetIndex)), size = Encoding.UTF8.GetByteCount(AssetIndex), url = "https://piston-meta.mojang.com/v1/packages/cc/17.json" },
+    };
 
     public int Count(string fragment) => Requests.Count(r => r.Contains(fragment, StringComparison.Ordinal));
 }

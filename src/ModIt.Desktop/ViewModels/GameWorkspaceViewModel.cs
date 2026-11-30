@@ -324,6 +324,61 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     public bool CanPlay => Launchable;
 
+    /// <summary>The managed launcher or game is running, so Play waits until it has closed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlayLabel))]
+    [NotifyCanExecuteChangedFor(nameof(PlayCommand))]
+    public partial bool IsRunning { get; set; }
+
+    public string PlayLabel => IsRunning ? "Running…" : "Play";
+
+    private bool CanStartPlaying => !IsRunning;
+
+    private Avalonia.Threading.DispatcherTimer? _runWatch;
+
+    /// <summary>Checks whether the game is running now, and keeps checking every 2 seconds until it has closed.</summary>
+    public async Task WatchRunningAsync()
+    {
+        if (!IsManaged)
+        {
+            return;
+        }
+
+        var state = await Task.Run(() =>
+        {
+            try
+            {
+                return Services.Core.RunState(_gameId);
+            }
+            catch (ModItException)
+            {
+                return GameRunState.NotRunning; // game removed meanwhile
+            }
+        });
+        IsRunning = state.Running;
+        if (state.EndedLeftovers && !state.Running)
+        {
+            Services.Notifications.Show(NotificationLevel.Info, "Launcher closed", "The game's launcher kept running in the background after its window closed, so ModIt ended it. You can press Play again.");
+        }
+
+        if (IsRunning && _runWatch is null)
+        {
+            _runWatch = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            _runWatch.Tick += async (_, _) =>
+            {
+                _runWatch?.Stop();
+                await WatchRunningAsync();
+                _runWatch?.Start();
+            };
+            _runWatch.Start();
+        }
+        else if (!IsRunning && _runWatch is not null)
+        {
+            _runWatch.Stop();
+            _runWatch = null;
+        }
+    }
+
     /// <summary>A managed installation whose setup hasn't finished.</summary>
     public bool NeedsSetup => IsManaged && !Launchable;
 
@@ -371,7 +426,8 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             return;
         }
 
-        var settings = await GamesViewModel.AskSettingsAsync(Services, type, Services.Core.SettingsOf(_gameId));
+        var before = Services.Core.SettingsOf(_gameId);
+        var settings = await GamesViewModel.AskSettingsAsync(Services, type, before);
         if (settings is null)
         {
             return;
@@ -385,9 +441,19 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         if (outcome.Succeeded)
         {
             RefreshSettings();
+            var changed = type.Settings.Where(s => settings.GetValueOrDefault(s.Key, s.Default ?? "") != before.GetValueOrDefault(s.Key, s.Default ?? "")).Select(s => s.Key).ToList();
+
+            // Settings used only when starting (e.g. memory) need no new setup, once the launch already reads them.
+            var startOnly = changed.Count > 0 && changed.All(k => Services.Core.AppliesWhenStarting(_gameId, k));
+            if (startOnly)
+            {
+                Services.Notifications.Show(NotificationLevel.Success, "Settings saved", "They're used the next time you press Play.");
+                return;
+            }
+
             BrowseResults.Clear();
             Services.Notifications.Show(NotificationLevel.Success, "Settings saved", "New searches and installs use the new settings. Mods you already have aren't changed.");
-            if (IsManaged && await Services.Dialogs.ConfirmAsync("Set up for the new settings?",
+            if (IsManaged && changed.Count > 0 && await Services.Dialogs.ConfirmAsync("Set up for the new settings?",
                     $"{DisplayName} needs the matching game version and mod loader before it can start with these settings. ModIt can download and set them up now.", "Set up now"))
             {
                 await RepairCommand.ExecuteAsync(null);
@@ -395,7 +461,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanStartPlaying))]
     private async Task Play()
     {
         if (HasPendingChanges && SelectedProfile is not null)
@@ -422,6 +488,12 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         if (outcome.Succeeded)
         {
             Services.Notifications.Show(NotificationLevel.Info, $"Starting {DisplayName}", IsManaged ? "The game's launcher is opening with this instance selected; press Play there." : "The game is starting through Steam.");
+            if (IsManaged)
+            {
+                IsRunning = true; // until the first check confirms it either way (the launcher takes a moment to appear)
+                await Task.Delay(TimeSpan.FromSeconds(3));
+                await WatchRunningAsync();
+            }
         }
     }
 
@@ -792,6 +864,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         Launchable = Services.Core.CanLaunch(_gameId);
         IsManaged = GameDefinition.FromJson(data.game.DefinitionJson).Managed;
         RefreshSettings();
+        _ = WatchRunningAsync();
         OnPropertyChanged(nameof(BackText));
         OnPropertyChanged(nameof(RemoveText));
 

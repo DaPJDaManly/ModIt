@@ -88,12 +88,63 @@ public static partial class CurseForgePack
         return (mods, other);
     }
 
-    /// <summary>"Just Enough Items (JEI)" and "just-enough-items [Forge]" both become "justenoughitems".</summary>
+    /// <summary>
+    /// "Just Enough Items (JEI)", "just-enough-items [Forge]" and "FerriteCore ((Neo)Forge)" become "justenoughitems" and
+    /// "ferritecore": bracketed tags (nested too) and loader suffixes like " - Fabric" or " | NeoForge" are dropped.
+    /// </summary>
     public static string Normalize(string title)
     {
-        var withoutTags = BracketPattern().Replace(title, " ");
-        var s = new string(withoutTags.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
-        return s.Length > 0 ? s : new string(title.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        var withoutTags = title;
+        for (var i = 0; i < 4 && BracketPattern().IsMatch(withoutTags); i++)
+        {
+            withoutTags = BracketPattern().Replace(withoutTags, " ");
+        }
+
+        withoutTags = LoaderSuffixPattern().Replace(withoutTags, "");
+        var s = Key(withoutTags);
+        return s.Length > 0 ? s : Key(title);
+    }
+
+    /// <summary>The name to search for: without bracketed tags or a loader suffix ("FerriteCore ((Neo)Forge)" → "FerriteCore").</summary>
+    public static string SearchText(string title)
+    {
+        var s = title;
+        for (var i = 0; i < 4 && BracketPattern().IsMatch(s); i++)
+        {
+            s = BracketPattern().Replace(s, " ");
+        }
+
+        s = string.Join(' ', LoaderSuffixPattern().Replace(s, "").Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        return s.Length > 0 ? s : title;
+    }
+
+    /// <summary>Letters and digits only, lower case: "ferrite-core" and "FerriteCore" are both "ferritecore".</summary>
+    public static string Key(string s) => new(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+
+    /// <summary>
+    /// A Modrinth project is the same mod as a CurseForge entry when: the titles match (ignoring tags, loader suffixes
+    /// and punctuation); one site's page name matches the other's title ("ferrite-core" and "FerriteCore"); or both
+    /// sites use the same page name and one title contains the other ("Waystones" and "Waystones Reborn"). The same page
+    /// name with unrelated titles is a different mod and isn't accepted.
+    /// </summary>
+    public static bool SameMod(string? title, string? slug, Entry entry)
+    {
+        var name = Normalize(entry.Name);
+        var mrTitle = title is null ? "" : Normalize(title);
+        if (mrTitle.Length > 0 && mrTitle == name)
+        {
+            return true;
+        }
+
+        var mrSlug = slug is null ? "" : Key(slug);
+        var cfSlug = entry.Slug is null ? "" : Key(entry.Slug);
+        if ((mrSlug.Length >= 3 && mrSlug == name) || (cfSlug.Length >= 3 && cfSlug == mrTitle))
+        {
+            return true;
+        }
+
+        return mrSlug.Length >= 3 && mrSlug == cfSlug && mrTitle.Length >= 3 && name.Length >= 3
+               && (mrTitle.Contains(name, StringComparison.Ordinal) || name.Contains(mrTitle, StringComparison.Ordinal));
     }
 
     private static string? Clip(string? s, int max) => s is null ? null : s.Length <= max ? s : s[..max];
@@ -107,8 +158,11 @@ public static partial class CurseForgePack
     [GeneratedRegex(@"^(?<name>.*\S)\s*\(by [^()]*\)$")]
     private static partial Regex ByPattern();
 
-    [GeneratedRegex(@"\([^)]*\)|\[[^\]]*\]")]
+    [GeneratedRegex(@"\([^()]*\)|\[[^\[\]]*\]")]
     private static partial Regex BracketPattern();
+
+    [GeneratedRegex(@"(?i)(\s*[-|:/]\s*(neo\s*forge|forge|fabric|quilt)(\s*[/&,]\s*(neo\s*forge|forge|fabric|quilt))*|\s+(neo\s*forge|forge|fabric|quilt)(\s*[/&,]\s*(neo\s*forge|forge|fabric|quilt))+)\s*$")]
+    private static partial Regex LoaderSuffixPattern();
 
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$")]
     private static partial Regex SlugPattern();
