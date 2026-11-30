@@ -82,8 +82,9 @@ public sealed class MinecraftCrashReportTests
         Assert.NotNull(problem);
         Assert.Equal(("error", "crash"), (problem.Severity, problem.Code));
         Assert.Contains("because of Upcycle", problem.Message, StringComparison.Ordinal);
-        Assert.Contains("IllegalStateException: Cannot get config value", problem.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("java.lang.", problem.Message, StringComparison.Ordinal);
+        Assert.EndsWith("because of Upcycle.", problem.Message, StringComparison.Ordinal); // one short sentence
+        Assert.Contains("IllegalStateException: Cannot get config value", problem.Details, StringComparison.Ordinal); // the error, in the details
+        Assert.DoesNotContain("java.lang.", problem.Details, StringComparison.Ordinal);
         Assert.Equal(["change-version", "remove"], problem.Actions.Select(a => a.Kind));
         Assert.All(problem.Actions, a => Assert.Equal(["Upcycle"], a.Mods));
         Assert.Equal("upcycle", problem.Actions[0].ModId);

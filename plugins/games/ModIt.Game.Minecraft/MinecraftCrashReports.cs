@@ -208,8 +208,13 @@ public sealed partial class MinecraftGame
         culprit += nested is not null && jar.Mods.Count > 0 ? $" (inside {DisplayName(jar, jar.Mods[0])})" : $" ({jar.File})";
 
         var when = crash.Time is { } t ? $" on {t.ToString("d MMM", CultureInfo.CurrentCulture)} at {t:HH:mm}" : "";
-        var error = crash.Error is { Length: > 0 } e ? $" The error: {Clip(ShortError(e).TrimEnd('.'), 160)}." : "";
-        var message = $"Minecraft crashed{when} because of {culprit}.{error} Try another version of it, or remove it.";
+        var error = crash.Error is { Length: > 0 } e ? $" The error: {Clip(ShortError(e).TrimEnd('.'), 300)}." : "";
+
+        // One short sentence with the mod's plain name; the file, version and error go in the details.
+        var plainName = (mod ?? nested) is { } m ? Plain(m) : crash.ModId;
+        var host = nested is not null && jar.Mods.Count > 0 ? $" (included in {Plain(jar.Mods[0])})" : "";
+        var message = $"Minecraft crashed{when} because of {plainName}{host}.";
+        var details = $"The newest crash report points at {culprit}.{error} Try another version of it, or remove it.";
 
         var owner = modOfFile is null ? Path.GetFileNameWithoutExtension(jar.File) : modOfFile.GetValueOrDefault(jar.File);
         var label = Clip(jar.Mods.FirstOrDefault()?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(jar.File), 40);
@@ -220,7 +225,7 @@ public sealed partial class MinecraftGame
                 new("change-version", Clip($"Change {label} version", 60)) { Mods = [owner], ModId = jar.Mods.FirstOrDefault()?.Id },
                 new("remove", $"Remove {label}") { Mods = [owner] },
             };
-        return new DiagnosticDto("error", "crash", message) { Actions = actions };
+        return new DiagnosticDto("error", "crash", message) { Details = details, Actions = actions };
     }
 
     /// <summary>"java.lang.IllegalStateException: msg" → "IllegalStateException: msg".</summary>
