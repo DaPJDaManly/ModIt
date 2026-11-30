@@ -836,8 +836,12 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         if (fix.Action.Kind == "change-version")
         {
             var mod = fix.Action.Mods[0];
-            var listed = await Services.Jobs.Run($"Find versions of {mod}", (core, _, ct) => core.VersionChoices(_gameId, profile, fix.Action, ct));
-            if (!listed.Succeeded || listed.Value is not { } choices)
+            var listed = await Services.Jobs.Run($"Find versions of {mod}", (core, _, ct) =>
+            {
+                var all = core.VersionChoices(_gameId, profile, fix.Action, ct);
+                return (Choices: all, Recommended: core.RecommendedVersion(_gameId, fix.Action, all, ct));
+            });
+            if (!listed.Succeeded || listed.Value.Choices is not { } choices)
             {
                 return;
             }
@@ -850,11 +854,30 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             }
 
             var current = Mods.FirstOrDefault(m => string.Equals(m.Name, mod, StringComparison.OrdinalIgnoreCase))?.Version;
-            var shown = choices.Take(10).ToList();
+            var recommended = listed.Value.Recommended;
+
+            // The recommended version comes first (and is preselected), then the site's versions, newest first.
+            var shown = new List<string>();
+            var labels = new List<string>();
+            if (recommended is not null)
+            {
+                shown.Add(recommended);
+                labels.Add($"Recommended version: {recommended}{(recommended == current ? " (current)" : "")}");
+            }
+
+            foreach (var v in choices.Take(10))
+            {
+                shown.Add(v);
+                labels.Add(v == current ? $"{v} (current)" : v);
+            }
+
+            var range = fix.Action.Range;
+            var advice = recommended is not null
+                ? "The recommended version is the newest one that meets what's needed."
+                : range is not null ? $"None of the site's versions for this instance meets what's needed ({range}); another version may not fix it. Removing a mod may work instead." : "";
             var pick = await Services.Dialogs.ChooseAsync($"Change version of {mod}",
-                (fix.Action.Range is { } range ? $"Needed: {range}.\n" : "") + (current is null ? "" : $"In the profile now: {current}.\n")
-                + "Versions on the mod site for this instance, newest first:",
-                shown.Select(v => v == current ? $"{v} (current)" : v).ToList());
+                (range is not null ? $"Needed: {range}.\n" : "") + (current is null ? "" : $"In the profile now: {current}.\n") + advice,
+                labels);
             if (pick is null)
             {
                 return;

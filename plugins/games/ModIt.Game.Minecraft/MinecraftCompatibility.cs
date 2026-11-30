@@ -330,6 +330,64 @@ public sealed partial class MinecraftGame
 
     private static string Clip(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
 
+    public override Task<GamePickVersionResult> PickVersionAsync(GamePickVersionParams request, CancellationToken cancellationToken)
+    {
+        var loader = request.Settings.GetValueOrDefault("loader") ?? "";
+        var gameVersion = request.Settings.GetValueOrDefault("gameVersion")?.Trim() ?? "";
+        return Task.FromResult(new GamePickVersionResult(Recommend(request.Range, request.Candidates, loader, gameVersion)));
+    }
+
+    /// <summary>
+    /// The newest candidate (they come newest first) whose version meets <paramref name="range"/>; "not …" means the
+    /// newest that doesn't. No range: the newest. Mod sites often wrap the mod's own version in the Minecraft version
+    /// and loader ("mc1.21.1-0.6.0-neoforge"), so each candidate is also read without those.
+    /// </summary>
+    public static string? Recommend(string? range, IReadOnlyList<string> candidates, string loader, string gameVersion)
+    {
+        if (string.IsNullOrWhiteSpace(range))
+        {
+            return candidates.FirstOrDefault();
+        }
+
+        var negate = range.StartsWith("not ", StringComparison.Ordinal);
+        var wanted = negate ? range[4..] : range;
+        var style = loader is "forge" or "neoforge" ? loader : "fabric";
+        foreach (var candidate in candidates)
+        {
+            // The site's text as it is only counts when it starts like a version ("mc1.21.1-…" doesn't).
+            var readings = new[] { candidate, SiteVersionCore(candidate, gameVersion) }.Where(r => r.Length > 0 && char.IsAsciiDigit(r[0])).Distinct().ToList();
+            if (readings.Count == 0)
+            {
+                continue;
+            }
+
+            var fits = readings.Select(r => Satisfies(r, wanted, style)).ToList();
+            if (negate ? fits.All(f => f == false) : fits.Any(f => f == true))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>"mc1.21.1-0.6.0-neoforge" / "0.6.0+mc1.21.1" / "3.8.2+1.21.1-neoforge" → "0.6.0" / "0.6.0" / "3.8.2".</summary>
+    public static string SiteVersionCore(string version, string gameVersion)
+    {
+        var s = version;
+        foreach (var noise in new[] { "mc" + gameVersion, gameVersion, "neoforge", "forge", "fabric", "quilt" }.Where(n => n.Length > 0))
+        {
+            s = s.Replace(noise, " ", StringComparison.OrdinalIgnoreCase);
+        }
+
+        s = string.Join('-', s.Split([' ', '-', '_'], StringSplitOptions.RemoveEmptyEntries)).Trim('+', '-', '.');
+        s = SiteSeparatorPattern().Replace(s, "$1"); // "3.8.2+-" leftovers
+        return s.Length > 0 && char.IsAsciiDigit(s[0]) ? s : version;
+    }
+
+    [GeneratedRegex(@"([0-9A-Za-z.]+)[+\-]+$")]
+    private static partial Regex SiteSeparatorPattern();
+
     private static string DisplayName(JarInfo jar, DeclaredMod mod) => mod.Name is { Length: > 0 } n ? $"{n} ({jar.File})" : jar.File;
 
     /// <summary>"fabric-api-base-0.4.42+6573ed8c19.jar" → "fabric-api-base": the id a bundled jar most likely provides.</summary>

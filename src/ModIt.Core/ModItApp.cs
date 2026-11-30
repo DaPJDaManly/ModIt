@@ -886,6 +886,28 @@ public sealed class ModItApp
     }
 
     /// <summary>
+    /// The version to recommend for a "change-version" fix, among <paramref name="choices"/> (newest first): the game
+    /// plugin picks the newest that meets what's needed; with nothing specific needed, the newest. Null if none fits.
+    /// </summary>
+    public string? RecommendedVersion(string gameId, GameDiagnosticAction action, IReadOnlyList<string> choices, CancellationToken cancellationToken = default)
+    {
+        if (choices.Count == 0)
+        {
+            return null;
+        }
+
+        var game = ResolveGame(gameId);
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        if (definition.GameType is null || !Integrations.IsAvailable(game.PluginId))
+        {
+            return action.Range is null ? choices[0] : null;
+        }
+
+        var pick = Integrations.PickVersion(game.PluginId, definition.GameType, action.Range, choices, definition.Settings, cancellationToken);
+        return pick is not null && choices.Contains(pick, StringComparer.Ordinal) ? pick : null;
+    }
+
+    /// <summary>
     /// Carries out a suggested fix and returns what was done. "change-version" installs <paramref name="version"/> of the
     /// mod from its source in place of the current one (null: the newest that suits the game).
     /// </summary>

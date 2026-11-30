@@ -96,6 +96,10 @@ public abstract class GamePlugin : PluginBase
     /// <summary>Optional: the game's own pictures in its install folder (set GameArtworkDto.FromGameFiles). Default: none.</summary>
     public virtual Task<GameArtworkResult> ArtworkAsync(GameArtworkParams request, CancellationToken cancellationToken) =>
         Task.FromResult(new GameArtworkResult());
+
+    /// <summary>Optional: which mod-site version to recommend for a version fix. Default: the newest when no range is given.</summary>
+    public virtual Task<GamePickVersionResult> PickVersionAsync(GamePickVersionParams request, CancellationToken cancellationToken) =>
+        Task.FromResult(new GamePickVersionResult(request.Range is null ? request.Candidates.FirstOrDefault() : null));
 }
 
 /// <summary>Base class for mod source plugins (MOD_SOURCE_INTEGRATION_SPEC.md §3).</summary>
@@ -182,6 +186,8 @@ public static class PluginRuntime
                 return Serialize(await game.SetupAsync(Deserialize<GameSetupParams>(parameters), ct).ConfigureAwait(false));
             case Methods.GameArtwork when plugin is GamePlugin game:
                 return Serialize(await game.ArtworkAsync(Deserialize<GameArtworkParams>(parameters), ct).ConfigureAwait(false));
+            case Methods.GamePickVersion when plugin is GamePlugin game:
+                return Serialize(await game.PickVersionAsync(Deserialize<GamePickVersionParams>(parameters), ct).ConfigureAwait(false));
             case Methods.SourceDescribe when plugin is SourcePlugin source:
                 return Serialize(await source.DescribeAsync(ct).ConfigureAwait(false));
             case Methods.SourceSearch when plugin is SourcePlugin source:

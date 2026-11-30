@@ -83,7 +83,7 @@ it or finish it. Nothing is left half-done.
 
 The same problems show on the **Overview** before you deploy, each with buttons for the fixes ModIt can do; the highlighted one is the suggested fix:
 - **Download …** finds a missing mod on the mod site and adds it, with anything it needs.
-- **Change … version** shows the versions the mod site has for this instance (newest first, with what's needed) and switches to the one you pick. Only for mods that came from a mod site.
+- **Change … version** shows the versions the mod site has for this instance (newest first, with what's needed) and switches to the one you pick. **Recommended version** is at the top and already selected: the newest version that meets what the other mod needs, so pressing **Continue** takes it. If no version fits, it says so (removing one of the mods may work instead). Only for mods that came from a mod site.
 - **Get a version for 1.21.1** / **Get the NeoForge version** does the same for a mod made for another Minecraft version or loader.
 - **Keep …** keeps one copy of a mod that's in the profile twice (the newest is suggested) and takes the others out.
 - **Remove …** takes a mod out of the profile. It stays in your library, so you can add it back from the Mods tab.

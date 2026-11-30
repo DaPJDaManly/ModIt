@@ -130,6 +130,10 @@ public interface IGameIntegrations
     /// a background, a logo and a line under it. Null when there are none (yet).
     /// </summary>
     GameArtworkFiles? GameArtwork(string pluginId, string gameType, string installRoot, CancellationToken cancellationToken) => null;
+
+    /// <summary>The version (one of <paramref name="candidates"/>, newest first) the game plugin recommends for a version fix; null if none fits.</summary>
+    string? PickVersion(string pluginId, string gameType, string? range, IReadOnlyList<string> candidates, IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) =>
+        range is null ? candidates.FirstOrDefault() : null;
 }
 
 public sealed class NoGameIntegrations : IGameIntegrations

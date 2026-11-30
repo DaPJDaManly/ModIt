@@ -248,6 +248,34 @@ public sealed class MinecraftCompatibilityTests
     public void VersionOrder(string a, string b, int expected) =>
         Assert.Equal(expected, Math.Sign(MinecraftGame.CompareVersions(a, b)));
 
+    [Theory]
+    [InlineData("mc1.21.1-0.6.0-neoforge", "0.6.0")]
+    [InlineData("0.6.0+mc1.21.1", "0.6.0")]
+    [InlineData("3.8.2+1.21.1-neoforge", "3.8.2")]
+    [InlineData("neoforge-1.21.1-1.0.10", "1.0.10")]
+    [InlineData("1.21.1-3.16.4", "3.16.4")]
+    [InlineData("2.0.0-beta.922", "2.0.0-beta.922")]
+    public void SiteVersions_AreReadWithoutGameVersionAndLoader(string site, string core) =>
+        Assert.Equal(core, MinecraftGame.SiteVersionCore(site, "1.21.1"));
+
+    /// <summary>The recommended version: the newest on the mod site that meets what the other mod needs.</summary>
+    [Fact]
+    public void RecommendedVersion_IsTheNewestThatFits()
+    {
+        // Nostalgic Tweaks needs Sodium [0.6,0.7-alpha); Modrinth lists Sodium as "mc1.21.1-<version>-neoforge".
+        string[] sodium = ["mc1.21.1-0.8.13-neoforge", "mc1.21.1-0.7.0-neoforge", "mc1.21.1-0.6.13-neoforge", "mc1.21.1-0.6.0-neoforge"];
+        Assert.Equal("mc1.21.1-0.6.13-neoforge", MinecraftGame.Recommend("[0.6,0.7-alpha)", sodium, "neoforge", "1.21.1"));
+
+        // A range that includes the Minecraft version, as Iron's Spellbooks writes it.
+        Assert.Equal("1.21.1-3.16.4", MinecraftGame.Recommend("[1.21.1-3.16,1.21.1-3.17)", ["1.21.1-3.17.0", "1.21.1-3.16.4", "1.21.1-3.15.0"], "neoforge", "1.21.1"));
+        Assert.Equal("3.8.2+1.21.1-fabric", MinecraftGame.Recommend(">=3.8.1", ["3.8.2+1.21.1-fabric", "3.7.0+1.21.1-fabric"], "fabric", "1.21.1"));
+
+        // "not …": the newest that isn't in a range a mod breaks with.
+        Assert.Equal("2.1", MinecraftGame.Recommend("not <2.0", ["2.1", "1.5"], "fabric", "1.21.1"));
+        Assert.Null(MinecraftGame.Recommend("[0.6,0.7-alpha)", ["mc1.21.1-0.8.13-neoforge"], "neoforge", "1.21.1"));
+        Assert.Equal("mc1.21.1-0.8.13-neoforge", MinecraftGame.Recommend(null, sodium, "neoforge", "1.21.1")); // nothing specific needed: newest
+    }
+
     [Fact]
     public void BundledJarNames_GiveTheirModIds()
     {

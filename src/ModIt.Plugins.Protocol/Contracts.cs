@@ -24,6 +24,7 @@ public static class Methods
     public const string GameGenerateFiles = "game/generateFiles";
     public const string GameSetup = "game/setup";
     public const string GameArtwork = "game/artwork";
+    public const string GamePickVersion = "game/pickVersion";
 
     // source contract (host â plugin)
     public const string SourceDescribe = "source/describe";
@@ -559,3 +560,15 @@ public sealed record SourcePublishParams(string GameKey, string Name, string Ver
 }
 
 public sealed record SourcePublishResult(string PackageId, string Version, string? Url);
+
+/// <summary>
+/// Which of a mod site's versions (newest first) to recommend for a "change-version" fix: the newest that meets Range
+/// ("not …": the newest that doesn't), judged by the game plugin, which knows how the game reads versions.
+/// </summary>
+public sealed record GamePickVersionParams(string GameType, string? Range, IReadOnlyList<string> Candidates)
+{
+    public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
+}
+
+/// <summary>The recommended candidate, or null when none fits.</summary>
+public sealed record GamePickVersionResult(string? Recommended);

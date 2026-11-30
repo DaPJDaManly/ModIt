@@ -200,6 +200,12 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         var change = new GameDiagnosticAction("change-version", "Change Sodium version", ["sodium"], null, "[0.6.0]");
         Assert.True(core.CanApply("mc", "Main", change));
         Assert.Equal(["mc1.21.1-0.6.1-fabric", "mc1.21.1-0.6.0-fabric"], core.VersionChoices("mc", "Main", change));
+
+        // Recommended version: the Minecraft plugin reads "mc1.21.1-0.6.0-fabric" as 0.6.0 and picks the newest that fits.
+        var choices = core.VersionChoices("mc", "Main", change);
+        Assert.Equal("mc1.21.1-0.6.0-fabric", core.RecommendedVersion("mc", change with { Range = "<0.6.1" }, choices));
+        Assert.Equal("mc1.21.1-0.6.1-fabric", core.RecommendedVersion("mc", change with { Range = null }, choices));
+        Assert.Null(core.RecommendedVersion("mc", change with { Range = ">=2.0" }, choices));
         Assert.Equal("mc1.21.1-0.6.1-fabric", core.Library.ListProfileMods(core.ResolveProfile("mc", "Main").Id).Single(m => m.ModName == "sodium").Version);
         core.ApplyDiagnosticAction("mc", "Main", change, "mc1.21.1-0.6.0-fabric");
         Assert.Equal("mc1.21.1-0.6.0-fabric", core.Library.ListProfileMods(core.ResolveProfile("mc", "Main").Id).Single(m => m.ModName == "sodium").Version);

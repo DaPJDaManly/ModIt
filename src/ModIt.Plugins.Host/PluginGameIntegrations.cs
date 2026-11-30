@@ -74,6 +74,26 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
     /// it declared (small files as they are, larger ones as empty placeholders). The host then copies each picture out
     /// (from a file, or an entry in a zip/jar), checks it's a PNG or JPEG, and caches it. Remembered for two minutes.
     /// </summary>
+    public string? PickVersion(string pluginId, string gameType, string? range, IReadOnlyList<string> candidates, IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken)
+    {
+        if (candidates.Count == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var node = manager.RequestAsync(pluginId, Methods.GamePickVersion, new GamePickVersionParams(gameType, range, candidates.Take(100).ToList()) { Settings = settings },
+                TimeSpan.FromSeconds(10), cancellationToken).GetAwaiter().GetResult();
+            var pick = ProtocolJson.Read<GamePickVersionResult>(node).Recommended;
+            return pick is not null && candidates.Contains(pick, StringComparer.Ordinal) ? pick : null; // only one of the offered versions
+        }
+        catch (Exception ex) when (ex is PluginUnavailableException or RemoteRpcException or JsonException or TimeoutException)
+        {
+            return range is null ? candidates[0] : null;
+        }
+    }
+
     public GameArtworkFiles? GameArtwork(string pluginId, string gameType, string installRoot, CancellationToken cancellationToken)
     {
         var key = $"{pluginId}:{gameType}|{Path.GetFullPath(installRoot)}";
