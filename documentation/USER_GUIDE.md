@@ -74,7 +74,7 @@ it or finish it. Nothing is left half-done.
 **Restore game folder** removes everything ModIt deployed and restores the originals it backed up.
 **Verify** checks that deployed files still match; **Verify and repair** fixes them.
 
-**Check dependencies** (on the Mods tab of games with a mod site) asks the site what each mod in the profile requires, at the version you have. For Minecraft it also reads each mod's own description inside its .jar, which is what the game itself checks when it starts. It lists:
+**Check dependencies** (on the Mods tab of games with a mod site) asks the site what each mod in the profile requires, at the version you have. For Minecraft it also reads each mod's own description inside its .jar, which is what the game itself checks when it starts, including mods bundled inside other mods (for example the Veil library inside Sable) with their own versions. When the problem is with a bundled mod, the fixes act on the mod that includes it. It lists:
 - required mods the profile lacks or has turned off, and which mods need them (including requirements written only in the jar, not on the site);
 - mods that can't run together, and mods that need a different version of another mod;
 - mods made for another Minecraft version or mod loader, mods installed twice, and files that aren't valid mods.
