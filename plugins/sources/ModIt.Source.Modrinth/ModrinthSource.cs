@@ -98,6 +98,27 @@ public sealed partial class ModrinthSource : SourcePlugin
         return new SourceReleaseDto(slugs.GetValueOrDefault(version.ProjectId, request.PackageId), version.VersionNumber, deps, Primary(version)?.Size);
     }
 
+    /// <summary>The project's versions for the instance's loader and Minecraft version, newest first (stable builds first).</summary>
+    public override async Task<SourceVersionsResult> VersionsAsync(SourceVersionsParams request, CancellationToken cancellationToken)
+    {
+        Require(request.GameKey);
+        var (loaders, gameVersion) = Filters(request.Context);
+        var query = new List<string>();
+        if (loaders.Count > 0)
+        {
+            query.Add("loaders=" + Uri.EscapeDataString(JsonSerializer.Serialize(loaders)));
+        }
+
+        if (gameVersion is not null)
+        {
+            query.Add("game_versions=" + Uri.EscapeDataString(JsonSerializer.Serialize(new[] { gameVersion })));
+        }
+
+        var url = $"{Api}/project/{Uri.EscapeDataString(request.PackageId)}/version" + (query.Count == 0 ? "" : "?" + string.Join('&', query));
+        var versions = await GetAsync<List<MrVersion>>(url, cancellationToken, notFound: $"'{request.PackageId}' was not found on Modrinth.");
+        return new SourceVersionsResult(versions.Select(v => v.VersionNumber).Where(n => !string.IsNullOrEmpty(n)).Distinct().Take(50).ToList());
+    }
+
     public override async Task<DownloadTicket> DownloadAsync(SourceDownloadParams request, CancellationToken cancellationToken)
     {
         Require(request.GameKey);

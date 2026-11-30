@@ -70,7 +70,11 @@ public sealed partial class MinecraftGame
 
         var loader = request.Settings.GetValueOrDefault("loader") is { Length: > 0 } l ? l : "";
         var gameVersion = request.Settings.GetValueOrDefault("gameVersion")?.Trim() ?? "";
-        return new GenerateFilesResult { Diagnostics = Check(infos, loader, gameVersion) };
+        // Which ModIt mod each jar belongs to, so fixes can name it.
+        var modOfFile = request.Files.Where(x => x.RootId == "instance" && x.RelPath.Replace('\\', '/').StartsWith("mods/", StringComparison.OrdinalIgnoreCase))
+            .GroupBy(x => Path.GetFileName(x.RelPath), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Last().ModName, StringComparer.OrdinalIgnoreCase);
+        return new GenerateFilesResult { Diagnostics = Check(infos, loader, gameVersion, modOfFile) };
     }
 
     /// <summary>Everything a jar declares, from the metadata entries read out of it.</summary>
@@ -135,10 +139,21 @@ public sealed partial class MinecraftGame
         return false;
     }
 
-    /// <summary>The problems in a set of jars for an instance with this loader and Minecraft version.</summary>
-    public static List<DiagnosticDto> Check(IReadOnlyList<JarInfo> jars, string loader, string gameVersion)
+    /// <summary>
+    /// The problems in a set of jars for an instance with this loader and Minecraft version, each with one-click fixes.
+    /// <paramref name="modOfFile"/> maps a jar's file name to the ModIt mod it belongs to (fixes name mods by that).
+    /// </summary>
+    public static List<DiagnosticDto> Check(IReadOnlyList<JarInfo> jars, string loader, string gameVersion, IReadOnlyDictionary<string, string>? modOfFile = null)
     {
         var problems = new List<DiagnosticDto>();
+        string? ModOf(JarInfo jar) => modOfFile is null ? Path.GetFileNameWithoutExtension(jar.File) : modOfFile.GetValueOrDefault(jar.File);
+        static string Short(JarInfo jar, DeclaredMod? mod) => Clip(mod?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(jar.File), 40);
+
+        DiagnosticActionDto? Remove(JarInfo jar, DeclaredMod? mod) =>
+            ModOf(jar) is { } m ? new DiagnosticActionDto("remove", $"Remove {Short(jar, mod)}") { Mods = [m] } : null;
+        DiagnosticActionDto? ChangeVersion(JarInfo jar, DeclaredMod? mod, string label, string? range = null) =>
+            ModOf(jar) is { } m ? new DiagnosticActionDto("change-version", Clip(label, 60)) { Mods = [m], Range = range } : null;
+        static IReadOnlyList<DiagnosticActionDto> Actions(params DiagnosticActionDto?[] actions) => actions.OfType<DiagnosticActionDto>().ToList();
 
         // Jars bundled inside others, and jars with no mod description of their own (language providers and
         // bootstrappers such as Kotlin for Forge or Sinytra Connector), count by their file names.
@@ -166,7 +181,10 @@ public sealed partial class MinecraftGame
             if (usable.Count > 0 && jar.InvalidFor.Contains(usable[0]))
             {
                 problems.Add(new DiagnosticDto("error", "invalid-mod",
-                    $"{name} isn't a valid {Display(usable[0])} mod file (its description is incomplete; it may be made for another Minecraft version), so the game won't start with it."));
+                    $"{name} isn't a valid {Display(usable[0])} mod file (its description is incomplete; it may be made for another Minecraft version), so the game won't start with it.")
+                {
+                    Actions = Actions(ChangeVersion(jar, jar.Mods[0], $"Get a version for {gameVersion}"), Remove(jar, jar.Mods[0])),
+                });
                 continue;
             }
 
@@ -174,7 +192,10 @@ public sealed partial class MinecraftGame
             {
                 var forgeOnOldNeo = loader == "neoforge" && loaders.Contains("forge") && gameVersion.StartsWith("1.20.1", StringComparison.Ordinal);
                 problems.Add(new DiagnosticDto(forgeOnOldNeo ? "warning" : "error", "wrong-loader",
-                    $"{name} is made for {string.Join(" / ", loaders.Select(Display))}, but this instance uses {Display(loader)}{(forgeOnOldNeo ? "; NeoForge for 1.20.1 runs most Forge mods, but not all" : ", so it won't load")}."));
+                    $"{name} is made for {string.Join(" / ", loaders.Select(Display))}, but this instance uses {Display(loader)}{(forgeOnOldNeo ? "; NeoForge for 1.20.1 runs most Forge mods, but not all" : ", so it won't load")}.")
+                {
+                    Actions = Actions(ChangeVersion(jar, jar.Mods[0], $"Get the {Display(loader)} version"), Remove(jar, jar.Mods[0])),
+                });
                 if (!forgeOnOldNeo)
                 {
                     continue;
@@ -190,29 +211,39 @@ public sealed partial class MinecraftGame
         }
 
         // What's present: each mod's id, the ids it also provides, and (as a hint) jars bundled inside other jars.
-        var present = new Dictionary<string, (string? Version, string Name)>(StringComparer.OrdinalIgnoreCase);
+        var present = new Dictionary<string, (string? Version, string Name, JarInfo Jar, DeclaredMod Mod)>(StringComparer.OrdinalIgnoreCase);
         var versions = active.GroupBy(a => a.Mod.Id, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Select(a => a.Mod.Version).OfType<string>().ToList(), StringComparer.OrdinalIgnoreCase);
         foreach (var (jar, mod) in active)
         {
-            present.TryAdd(mod.Id, (mod.Version, DisplayName(jar, mod)));
+            present.TryAdd(mod.Id, (mod.Version, DisplayName(jar, mod), jar, mod));
             foreach (var p in mod.Provides)
             {
-                present.TryAdd(p, (mod.Version, DisplayName(jar, mod)));
+                present.TryAdd(p, (mod.Version, DisplayName(jar, mod), jar, mod));
             }
         }
 
         bool Have(string id) => BuiltIn.Contains(id) || present.ContainsKey(id) || bundled.Contains(id) || bundled.Contains(id.Replace('_', '-'))
                                 || (id == "fabric" && present.ContainsKey("fabric-api")) || (id == "fabric-api" && present.ContainsKey("fabric"));
 
-        // The same mod twice.
+        // The same mod twice: keep one (the others are taken out of the profile).
         foreach (var dup in active.Where(a => !a.Mod.Id.StartsWith("generated_", StringComparison.Ordinal)).GroupBy(a => a.Mod.Id, StringComparer.OrdinalIgnoreCase).Where(g => g.Select(a => a.Jar.File).Distinct().Count() > 1))
         {
+            // Newest first, so the suggested fix keeps the newest copy.
+            var copies = dup.GroupBy(a => a.Jar.File).Select(g => g.First())
+                .OrderByDescending(a => a.Mod.Version ?? "", Comparer<string>.Create(CompareVersions)).ToList();
+            var keep = copies.Select(c => (Copy: c, Others: copies.Where(o => o.Jar.File != c.Jar.File).Select(o => ModOf(o.Jar)).ToList()))
+                .Where(x => ModOf(x.Copy.Jar) is { } self && x.Others.All(o => o is not null && o != self))
+                .Select(x => new DiagnosticActionDto("remove", Clip($"Keep {x.Copy.Mod.Version ?? x.Copy.Jar.File}", 60)) { Mods = x.Others.OfType<string>().Distinct().ToList() })
+                .ToList();
             problems.Add(new DiagnosticDto("error", "duplicate-mod",
-                $"{DisplayName(dup.First().Jar, dup.First().Mod)} is in the profile more than once ({string.Join(", ", dup.Select(a => a.Jar.File).Distinct())}). Keep only one."));
+                $"{DisplayName(dup.First().Jar, dup.First().Mod)} is in the profile more than once ({string.Join(", ", copies.Select(a => a.Jar.File))}). Keep only one.")
+            {
+                Actions = keep.Take(6).ToList(),
+            });
         }
 
-        var missing = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var missing = new Dictionary<string, List<(string Name, JarInfo Jar, DeclaredMod Mod)>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (jar, mod) in active)
         {
             var name = DisplayName(jar, mod);
@@ -225,7 +256,10 @@ public sealed partial class MinecraftGame
                     if (dep.Kind == "required" && gameVersion.Length > 0 && Satisfies(gameVersion, mcRange, mod.Loader) == false)
                     {
                         problems.Add(new DiagnosticDto("error", "wrong-minecraft",
-                            $"{name} is made for Minecraft {Describe(dep.Range)}, but this instance is {gameVersion}, so it won't load."));
+                            $"{name} is made for Minecraft {Describe(dep.Range)}, but this instance is {gameVersion}, so it won't load.")
+                        {
+                            Actions = Actions(ChangeVersion(jar, mod, $"Get a version for {gameVersion}"), Remove(jar, mod)),
+                        });
                     }
 
                     continue;
@@ -244,7 +278,7 @@ public sealed partial class MinecraftGame
                             missing[dep.Id] = by = [];
                         }
 
-                        by.Add(name);
+                        by.Add((name, jar, mod));
                         break;
                     // A version limit applies whenever the other mod is there, even if it's optional ((Neo)Forge and
                     // Fabric refuse to start); a Fabric "recommends" limit is only advice.
@@ -254,7 +288,14 @@ public sealed partial class MinecraftGame
                         problems.Add(new DiagnosticDto(advice ? "warning" : "error", "wrong-version",
                             dep.Kind == "required"
                                 ? $"{name} needs {have.Name} {Describe(dep.Range)}, but the profile has {v}."
-                                : $"{name} only works with {have.Name} {Describe(dep.Range)}, but the profile has {v}. Use a matching version of one of them, or remove one."));
+                                : $"{name} only works with {have.Name} {Describe(dep.Range)}, but the profile has {v}. Use a matching version of one of them, or remove one.")
+                        {
+                            Actions = Actions(
+                                ChangeVersion(have.Jar, have.Mod, $"Change {Short(have.Jar, have.Mod)} version", dep.Range),
+                                ChangeVersion(jar, mod, $"Change {Short(jar, mod)} version"),
+                                dep.Kind == "optional" ? Remove(have.Jar, have.Mod) : null,
+                                Remove(jar, mod)),
+                        });
                         break;
                     case "breaks" or "conflicts" when present.TryGetValue(dep.Id, out var other) && other.Version is var ov
                                                      && (dep.Range is null || ov is null || Satisfies(ov, dep.Range, mod.Loader) != false):
@@ -262,7 +303,11 @@ public sealed partial class MinecraftGame
                         problems.Add(new DiagnosticDto(hard ? "error" : "warning", hard ? "incompatible" : "conflict",
                             hard
                                 ? $"{name} can't run together with {other.Name}{(ov is null ? "" : " " + ov)}. Remove one of them."
-                                : $"{name} has known problems with {other.Name}{(ov is null ? "" : " " + ov)}; it may still work."));
+                                : $"{name} has known problems with {other.Name}{(ov is null ? "" : " " + ov)}; it may still work.")
+                        {
+                            Actions = Actions(Remove(jar, mod), Remove(other.Jar, other.Mod),
+                                dep.Range is null ? null : ChangeVersion(other.Jar, other.Mod, $"Change {Short(other.Jar, other.Mod)} version", "not " + dep.Range)),
+                        });
                         break;
                 }
             }
@@ -270,13 +315,20 @@ public sealed partial class MinecraftGame
 
         foreach (var (id, neededBy) in missing.OrderBy(m => m.Key, StringComparer.OrdinalIgnoreCase))
         {
-            var by = neededBy.Distinct().ToList();
+            var by = neededBy.DistinctBy(n => n.Name).ToList();
             problems.Add(new DiagnosticDto("error", "missing-mod",
-                $"{id} is needed by {string.Join(", ", by.Take(4))}{(by.Count > 4 ? $" and {by.Count - 4} more" : "")}, but isn't in this profile.", id));
+                $"{id} is needed by {string.Join(", ", by.Take(4).Select(b => b.Name))}{(by.Count > 4 ? $" and {by.Count - 4} more" : "")}, but isn't in this profile.", id)
+            {
+                Actions = Actions(
+                    new DiagnosticActionDto("install", Clip($"Download {id}", 60)) { ModId = id },
+                    by.Count == 1 ? Remove(by[0].Jar, by[0].Mod) : null),
+            });
         }
 
         return problems;
     }
+
+    private static string Clip(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
 
     private static string DisplayName(JarInfo jar, DeclaredMod mod) => mod.Name is { Length: > 0 } n ? $"{n} ({jar.File})" : jar.File;
 

@@ -10,7 +10,8 @@
 > - **Manifest:** `entry.arguments` is supported.
 >
 > **Added in Milestone 4:**
-> - **Source plugins** (`kind: "source"`, `SourcePlugin`): `source/describe`, `source/search`, `source/resolve`, and `source/download`, which returns a download ticket the host performs.
+> - **Source plugins** (`kind: "source"`, `SourcePlugin`): `source/describe`, `source/search`, `source/resolve`, and `source/download`, which returns a download ticket the host performs. Optional: `source/versions {gameKey, packageId, context}` returns the package's versions that suit the game, newest first (used when the user changes a mod's version).
+> - **Problems with fixes:** a `game/generateFiles` diagnostic can carry `actions` (at most 6), each `{kind, label, mods, modId, range}`: `remove` takes `mods` (ModIt mod names, from the `files` list's `modName`) out of the profile; `install` finds `modId` on the game's mod sources and adds it; `change-version` lets the user pick another version of `mods[0]` from its source (`range` is shown as what's needed). The first action is shown as the suggested one. ModIt hides actions it can't carry out (for example a version change for a mod added from a file). A plugin with only `fs.game.read` can return diagnostics; generated files also need `fs.game.deploy`.
 > - **Network:** `host/net.fetch` (HTTPS GET within the `net.http` scope, optionally saved into the plugin's data folder) and the `net.http` permission with a required host scope.
 > - **Game type metadata:** `steamAppId`, `requiredFiles` and `launchUri` (only `steam://rungameid/<digits>` is accepted).
 > - **Install hints:** `packageHint` in `game/planInstall`.

@@ -820,6 +820,115 @@ public sealed class ModItApp
         };
     }
 
+    /// <summary>Where a mod in the profile was downloaded from (its source plugin and package id), if from a mod source that's available.</summary>
+    private (string Source, string Package)? SourceOf(string gameId, string profileName, string modName)
+    {
+        var gameKey = GameKey(gameId);
+        if (gameKey is null)
+        {
+            return null;
+        }
+
+        var profile = ResolveProfile(gameId, profileName);
+        var row = Library.ListProfileMods(profile.Id).FirstOrDefault(r => string.Equals(r.ModName, modName, StringComparison.OrdinalIgnoreCase));
+        if (row is null || Library.GetLatestProvenance(Library.GetStaging(row.StagingId).ArchiveId) is not { } p
+            || !Sources.SourcesFor(gameKey).Any(s => s.PluginId == p.Source))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonDocument.Parse(p.SourceRef).RootElement is { ValueKind: JsonValueKind.Object } o
+                   && o.TryGetProperty("package", out var pkg) && pkg.GetString() is { Length: > 0 } package
+                ? (p.Source, package)
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Whether ModIt can carry out a suggested fix for this profile: removing needs the mods to be in it; changing a
+    /// version needs the mod to have come from an available mod source; downloading needs a mod source.
+    /// </summary>
+    public bool CanApply(string gameId, string profileName, GameDiagnosticAction action)
+    {
+        var profile = ResolveProfile(gameId, profileName);
+        var names = Library.ListProfileMods(profile.Id).Select(r => r.ModName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return action.Kind switch
+        {
+            "remove" => action.Mods.Count > 0 && action.Mods.All(names.Contains),
+            "change-version" => action.Mods.Count > 0 && SourceOf(gameId, profileName, action.Mods[0]) is not null,
+            "install" => action.ModId is not null && GameKey(gameId) is { } key && Sources.SourcesFor(key).Count > 0,
+            _ => false,
+        };
+    }
+
+    /// <summary>The versions a "change-version" fix can switch to, newest first, from the mod's source (suiting this game's settings).</summary>
+    public IReadOnlyList<string> VersionChoices(string gameId, string profileName, GameDiagnosticAction action, CancellationToken cancellationToken = default)
+    {
+        if (action.Kind != "change-version" || action.Mods.Count == 0 || SourceOf(gameId, profileName, action.Mods[0]) is not { } origin)
+        {
+            return [];
+        }
+
+        try
+        {
+            return Sources.Versions(origin.Source, GameKey(gameId)!, origin.Package, cancellationToken, SourceContext(gameId));
+        }
+        catch (ModItException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Carries out a suggested fix and returns what was done. "change-version" installs <paramref name="version"/> of the
+    /// mod from its source in place of the current one (null: the newest that suits the game).
+    /// </summary>
+    public string ApplyDiagnosticAction(string gameId, string profileName, GameDiagnosticAction action, string? version = null,
+        IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        if (!CanApply(gameId, profileName, action))
+        {
+            throw new ModItException("That fix can't be done any more (the profile has changed). Check again.");
+        }
+
+        switch (action.Kind)
+        {
+            case "remove":
+                foreach (var mod in action.Mods)
+                {
+                    RemoveModFromProfile(gameId, profileName, mod);
+                }
+
+                return $"Removed {string.Join(", ", action.Mods)} from \"{profileName}\" (still in your library).";
+            case "change-version":
+            {
+                var origin = SourceOf(gameId, profileName, action.Mods[0])!.Value;
+                var result = InstallFromSource(gameId, origin.Source, origin.Package, version, profileName, progress, cancellationToken);
+                var main = result.Steps.LastOrDefault(s => !s.Dependency) ?? result.Steps.Last();
+                return $"{action.Mods[0]} is now version {main.Version} in \"{profileName}\".";
+            }
+
+            case "install":
+            {
+                var gameKey = GameKey(gameId)!;
+                var sources = Sources.SourcesFor(gameKey).Select(s => s.PluginId).ToHashSet(StringComparer.Ordinal);
+                var found = FindOnSources(gameKey, sources, action.ModId!, SourceContext(gameId), cancellationToken)
+                            ?? throw new ModItException($"No mod site ModIt can use has '{action.ModId}' under that name. Look for it by name and install it from a file.");
+                var result = InstallFromSource(gameId, found.Source, found.PackageId, null, profileName, progress, cancellationToken);
+                return $"Added {found.PackageId}{(result.Steps.Count > 1 ? $" and {result.Steps.Count - 1} mod(s) it needs" : "")} to \"{profileName}\".";
+            }
+
+            default:
+                throw new ModItException($"Unknown fix '{action.Kind}'.");
+        }
+    }
+
     /// <summary>"some_mod" and "some-mod" are the same mod id.</summary>
     private static bool SameModId(string a, string b) =>
         string.Equals(a.Replace('_', '-'), b.Replace('_', '-'), StringComparison.OrdinalIgnoreCase);

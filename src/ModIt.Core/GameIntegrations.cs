@@ -73,7 +73,17 @@ public sealed record GenerationContext(
 }
 
 /// <summary>A problem a game integration found. ModId: for Code "missing-mod", the id of the needed mod.</summary>
-public sealed record GameDiagnostic(string Severity, string Code, string Message, string? ModId = null);
+public sealed record GameDiagnostic(string Severity, string Code, string Message, string? ModId = null)
+{
+    /// <summary>One-click fixes the game integration suggests (see <see cref="GameDiagnosticAction"/>).</summary>
+    public IReadOnlyList<GameDiagnosticAction> Actions { get; init; } = [];
+}
+
+/// <summary>
+/// A suggested fix: "remove" Mods from the profile; "install" ModId from a mod source; "change-version" of Mods[0]
+/// (the user picks a version from its source; Range says what's needed).
+/// </summary>
+public sealed record GameDiagnosticAction(string Kind, string Label, IReadOnlyList<string> Mods, string? ModId, string? Range);
 
 public sealed record GeneratedFile(string RootId, string RelPath, string Content);
 

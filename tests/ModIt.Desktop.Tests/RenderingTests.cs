@@ -260,6 +260,64 @@ public sealed class RenderingTests : IDisposable
         window.Close();
     });
 
+    /// <summary>Problems on the Overview each show their fixes as buttons; a fix runs and the problem goes away.</summary>
+    [Fact]
+    public Task Overview_ProblemsWithFixButtons_Render() => Ui.Run(() =>
+    {
+        var types = new GroupedGameTypes();
+        using var env = new DesktopTestEnv(gameTypes: types);
+        var type = env.Core.Integrations.GameTypes[0];
+        var folder = Path.Combine(env.Root, "instances", "fab");
+        Directory.CreateDirectory(folder);
+        env.Core.AddGame(type, "Speedy Fabric", folder, "fab", new Dictionary<string, string> { ["loader"] = "fabric", ["gameVersion"] = "1.21.1" });
+        env.Core.CreateProfile("fab", "Main");
+        foreach (var name in new[] { "helper-old", "helper", "tweaks", "sodium" })
+        {
+            env.Core.InstallMod("fab", env.MakeZip(name, ("mods/" + name + ".jar", name)), name);
+            env.Core.AddModToProfile("fab", "Main", name);
+        }
+
+        ModIt.Core.GameDiagnosticAction Remove(string label, params string[] mods) => new("remove", label, mods, null, null);
+        types.Problems =
+        [
+            new("error", "duplicate-mod", "Helper (helper-old.jar) is in the profile more than once (helper-old.jar, helper.jar). Keep only one.")
+            {
+                Actions = [Remove("Keep 1.0", "helper"), Remove("Keep 1.1", "helper-old")],
+            },
+            new("error", "wrong-version", "Nostalgic Tweaks (tweaks.jar) only works with Sodium (sodium.jar) [0.6,0.7-alpha), but the profile has 0.8.13. Use a matching version of one of them, or remove one.")
+            {
+                Actions = [new("change-version", "Change Sodium version", ["sodium"], null, "[0.6,0.7-alpha)"), Remove("Remove Nostalgic Tweaks", "tweaks"), Remove("Remove Sodium", "sodium")],
+            },
+            new("error", "missing-mod", "reeses_sodium_options is needed by Sodium Options API (sodiumoptionsapi.jar), but isn't in this profile.", "reeses_sodium_options")
+            {
+                Actions = [new("install", "Download reeses_sodium_options", [], "reeses_sodium_options", null)],
+            },
+        ];
+
+        var shell = new MainWindowViewModel(env.Services, new DialogHost());
+        var window = new MainWindow { DataContext = shell, Width = 1024, Height = 700 };
+        window.Show();
+        shell.OpenGame("fab");
+        var ws = (GameWorkspaceViewModel)shell.CurrentPage!;
+        Ui.Wait(ws.LoadAsync());
+        WaitUntil(() => ws.Diagnostics.Count == 3);
+
+        // Fixes ModIt can't do here are left out: no mod source, so no version change or download.
+        Assert.Equal(["Keep 1.0", "Keep 1.1"], ws.Diagnostics[0].Actions.Select(a => a.Label));
+        Assert.True(ws.Diagnostics[0].Actions[0].IsSuggested);
+        Assert.Equal(["Remove Nostalgic Tweaks", "Remove Sodium"], ws.Diagnostics[1].Actions.Select(a => a.Label));
+        Assert.False(ws.Diagnostics[2].HasActions);
+        Capture(window, "workspace-overview-fixes");
+        AssertInteractiveControlsLabelled(window, "overview with fixes");
+
+        // "Keep 1.1": the other copy leaves the profile, and the overview is checked again.
+        types.Problems = types.Problems.Skip(1).ToList();
+        Ui.Wait(ws.ApplyFixCommand.ExecuteAsync(ws.Diagnostics[0].Actions[1]));
+        Assert.DoesNotContain(env.Core.Library.ListProfileMods(env.Core.ResolveProfile("fab", "Main").Id), m => m.ModName == "helper-old");
+        WaitUntil(() => ws.Diagnostics.Count == 2);
+        window.Close();
+    });
+
     /// <summary>Get shader packs: the tab asks the source for shader packs, shows icons, and opens a picture viewer.</summary>
     [Fact]
     public Task BrowsePacks_WithPictures_Render() => Ui.Run(() =>
@@ -460,6 +518,7 @@ public sealed class RenderingTests : IDisposable
                 ArtworkHeader = Path.Combine(AppContext.BaseDirectory, "art", "game.png"),
                 InstanceArtwork = Path.Combine(AppContext.BaseDirectory, "art", "instance.png"),
                 ArtworkFromGameFiles = true,
+                GeneratesFiles = true, // problems on the Overview when Problems is set
                 Views =
                 [
                     new ModIt.Core.GameView("overview", "Overview", "overview", null, null),
@@ -482,6 +541,12 @@ public sealed class RenderingTests : IDisposable
         public ModIt.Core.GameArtworkFiles? Official { get; set; }
 
         public ModIt.Core.GameArtworkFiles? GameArtwork(string pluginId, string gameType, string installRoot, CancellationToken cancellationToken) => Official;
+
+        /// <summary>Problems (with fixes) the fake plugin reports before deploying, when set.</summary>
+        public IReadOnlyList<ModIt.Core.GameDiagnostic>? Problems { get; set; }
+
+        public ModIt.Core.GeneratedFiles? GenerateFiles(string pluginId, string gameType, ModIt.Core.GenerationContext context, CancellationToken cancellationToken) =>
+            Problems is null ? null : new([], Problems, []);
 
         public ModIt.Core.InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName,
             string? packageHint, IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) =>

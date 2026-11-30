@@ -133,6 +133,10 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
         return new PackageRelease(r.PackageId, r.Version, r.Dependencies.Select(d => new PackageDependency(d.PackageId, d.Version) { Source = d.Source }).ToList(), r.FileSize);
     }
 
+    public IReadOnlyList<string> Versions(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
+        Call<SourceVersionsResult>(sourcePluginId, Methods.SourceVersions, new SourceVersionsParams(gameKey, packageId) { Context = context }, SearchTimeout, cancellationToken)
+            .Versions.Where(v => v.Length is > 0 and <= 100).Take(50).ToList();
+
     public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
     {
         var ticket = Call<DownloadTicket>(sourcePluginId, Methods.SourceDownload, new SourceDownloadParams(gameKey, release.PackageId, release.Version) { Context = context }, TimeSpan.FromSeconds(30), cancellationToken);

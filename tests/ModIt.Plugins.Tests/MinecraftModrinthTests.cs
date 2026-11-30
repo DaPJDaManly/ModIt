@@ -158,6 +158,57 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         Assert.DoesNotContain(after.Problems, p => p.Code == "missing-mod");
     }
 
+    /// <summary>The Overview's fix buttons: keep one of two copies, download a missing mod, and change a mod's version.</summary>
+    [Fact]
+    public void Fixes_KeepOneCopy_DownloadMissing_AndChangeVersion()
+    {
+        _web.Projects.Add(new("REESE001", "reeses-sodium-options", "Reese's Sodium Options", "FlashyReese"));
+        _web.Versions.Add(new("REESEV01", "REESE001", "1.8.0", ["fabric"], ["1.21.1"], "reeses-sodium-options-1.8.0.jar", FakeModrinth.Jar("fabric", "reeses_sodium_options", "1.8.0"), []));
+        _web.Versions.Add(new("SODFAB02", "AANobbMI", "mc1.21.1-0.6.1-fabric", ["fabric"], ["1.21.1"], "sodium-fabric-0.6.1.jar", FakeModrinth.Jar("fabric", "sodium", "0.6.1"), [("P7dR8mSH", null)]));
+        var (core, _, instance) = Start();
+        var dir = Path.Combine(_root, "downloads");
+        Directory.CreateDirectory(dir);
+        void Add(string file, byte[] bytes, string? name = null)
+        {
+            var path = Path.Combine(dir, file);
+            File.WriteAllBytes(path, bytes);
+            core.AddModToProfile("mc", "Main", core.InstallMod("mc", path, name).Mod.Name);
+        }
+
+        Add("helper-1.0.jar", FakeModrinth.Jar("fabric", "helper", "1.0"), "helper-old");
+        Add("helper-1.1.jar", FakeModrinth.Jar("fabric", "helper", "1.1"), "helper");
+        Add("optionsapi.jar", FakeThunderstore.Zip(("fabric.mod.json", """{ "schemaVersion": 1, "id": "sodiumoptionsapi", "name": "Sodium Options API", "version": "1.0", "depends": { "reeses_sodium_options": "*" } }""")));
+        core.InstallFromSource("mc", "modit.source.modrinth", "sodium", null, "Main");
+        IReadOnlyList<GameDiagnostic> Problems() => core.PreviewDeploy("mc", "Main").Generated!.Diagnostics;
+
+        // Two copies: "Keep 1.1" takes the other out of the profile.
+        var dup = Assert.Single(Problems(), d => d.Code == "duplicate-mod");
+        var keep = Assert.Single(dup.Actions, a => a.Label == "Keep 1.1");
+        Assert.True(core.CanApply("mc", "Main", keep));
+        core.ApplyDiagnosticAction("mc", "Main", keep);
+        Assert.DoesNotContain(Problems(), d => d.Code == "duplicate-mod");
+        Assert.DoesNotContain(core.Library.ListProfileMods(core.ResolveProfile("mc", "Main").Id), m => m.ModName == "helper-old");
+        Assert.False(core.CanApply("mc", "Main", keep)); // done: no longer applies
+
+        // Missing: "Download reeses_sodium_options" finds it on Modrinth under its page name.
+        var download = Problems().Single(d => d.Code == "missing-mod").Actions[0];
+        Assert.Equal("install", download.Kind);
+        core.ApplyDiagnosticAction("mc", "Main", download);
+        Assert.DoesNotContain(Problems(), d => d.Code == "missing-mod");
+
+        // Change version: the versions Modrinth has for this instance; a mod added from a file can't be changed.
+        var change = new GameDiagnosticAction("change-version", "Change Sodium version", ["sodium"], null, "[0.6.0]");
+        Assert.True(core.CanApply("mc", "Main", change));
+        Assert.Equal(["mc1.21.1-0.6.1-fabric", "mc1.21.1-0.6.0-fabric"], core.VersionChoices("mc", "Main", change));
+        Assert.Equal("mc1.21.1-0.6.1-fabric", core.Library.ListProfileMods(core.ResolveProfile("mc", "Main").Id).Single(m => m.ModName == "sodium").Version);
+        core.ApplyDiagnosticAction("mc", "Main", change, "mc1.21.1-0.6.0-fabric");
+        Assert.Equal("mc1.21.1-0.6.0-fabric", core.Library.ListProfileMods(core.ResolveProfile("mc", "Main").Id).Single(m => m.ModName == "sodium").Version);
+        Assert.False(core.CanApply("mc", "Main", change with { Mods = ["helper"] }));
+        core.Deploy("mc", "Main");
+        Assert.True(File.Exists(Path.Combine(instance, "mods", "sodium-fabric-0.6.0.jar")));
+        Assert.False(File.Exists(Path.Combine(instance, "mods", "helper-1.0.jar")));
+    }
+
     [Fact]
     public void LocalFiles_ModsResourcePacksAndDataPacks()
     {

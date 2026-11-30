@@ -320,7 +320,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                 : Array.Empty<GameDiagnostic>();
             return new GeneratedFiles(
                 mayWrite ? result.Files.Select(f => new GeneratedFile(f.RootId, f.RelPath, f.Content)).ToList() : [],
-                extra.Concat(result.Diagnostics.Take(200).Select(d => new GameDiagnostic(d.Severity, d.Code, d.Message.Length > 500 ? d.Message[..500] : d.Message, d.ModId is { Length: > 0 and <= 100 } id ? id : null))).ToList(),
+                extra.Concat(result.Diagnostics.Take(200).Select(MapDiagnostic)).ToList(),
                 result.Order.Take(10_000).ToList());
         }
         catch (PluginUnavailableException ex)
@@ -345,6 +345,23 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
     }
 
     private static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
+
+    private static readonly HashSet<string> ActionKinds = new(StringComparer.Ordinal) { "remove", "install", "change-version" };
+
+    /// <summary>A plugin's diagnostic with its text clipped and only well-formed actions of known kinds kept.</summary>
+    private static GameDiagnostic MapDiagnostic(DiagnosticDto d) =>
+        new(d.Severity, d.Code, Clip(d.Message, 500), d.ModId is { Length: > 0 and <= 100 } id ? id : null)
+        {
+            Actions = d.Actions.Where(a => ActionKinds.Contains(a.Kind) && a.Label.Length is > 0 and <= 60)
+                .Where(a => a.Kind switch
+                {
+                    "install" => a.ModId is { Length: > 0 and <= 100 },
+                    _ => a.Mods.Count is > 0 and <= 20 && a.Mods.All(m => m.Length is > 0 and <= 200),
+                })
+                .Take(6)
+                .Select(a => new GameDiagnosticAction(a.Kind, a.Label, a.Mods.ToList(), a.ModId, a.Range is { Length: <= 100 } r ? r : null))
+                .ToList(),
+        };
 
     /// <summary>
     /// Keeps only views ModIt knows how to draw, with short labels and plain relative folder filters. A plugin describes its

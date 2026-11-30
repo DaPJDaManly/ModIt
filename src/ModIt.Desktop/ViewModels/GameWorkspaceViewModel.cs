@@ -92,6 +92,37 @@ public sealed partial class BrowseItemViewModel(ModIt.Core.SourcePackage package
 }
 
 /// <summary>One mod in the selected profile, in priority order (later rows win file conflicts).</summary>
+/// <summary>A problem the game plugin found, with the fixes ModIt can carry out for it.</summary>
+public sealed class DiagnosticItemViewModel(NotificationLevel level, string message, IReadOnlyList<DiagnosticActionViewModel> actions)
+{
+    public string Message { get; } = message;
+
+    public bool IsError => level == NotificationLevel.Error;
+
+    public bool IsWarning => level == NotificationLevel.Warning;
+
+    public IReadOnlyList<DiagnosticActionViewModel> Actions { get; } = actions;
+
+    public bool HasActions => Actions.Count > 0;
+}
+
+/// <summary>One fix button. The first fix of a problem is the suggested one.</summary>
+public sealed class DiagnosticActionViewModel(GameDiagnosticAction action, bool suggested)
+{
+    public GameDiagnosticAction Action { get; } = action;
+
+    public string Label => Action.Label;
+
+    public bool IsSuggested { get; } = suggested;
+
+    public string Tip => Action.Kind switch
+    {
+        "remove" => "Take it out of this profile (it stays in your library, so you can add it back)",
+        "install" => "Find it on the mod site and add it to this profile, with anything it needs",
+        _ => Action.Range is { } r ? $"Pick another version from the mod site (needed: {r})" : "Pick another version from the mod site",
+    };
+}
+
 public sealed partial class ModRowViewModel : ObservableObject
 {
     private readonly GameWorkspaceViewModel _owner;
@@ -282,7 +313,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public bool HasLoadOrder => LoadOrder.Count > 0;
 
     /// <summary>Problems and notes reported by the game plugin for the selected profile.</summary>
-    public ObservableCollection<Services.NotificationItem> Diagnostics { get; } = [];
+    public ObservableCollection<DiagnosticItemViewModel> Diagnostics { get; } = [];
 
     public bool HasDiagnostics => Diagnostics.Count > 0;
 
@@ -791,6 +822,59 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
     }
 
+    /// <summary>Carries out a fix suggested for a problem on the Overview, then checks the profile again.</summary>
+    [RelayCommand]
+    private async Task ApplyFix(DiagnosticActionViewModel fix)
+    {
+        if (SelectedProfile is not { } selected)
+        {
+            return;
+        }
+
+        var profile = selected.Name;
+        string? version = null;
+        if (fix.Action.Kind == "change-version")
+        {
+            var mod = fix.Action.Mods[0];
+            var listed = await Services.Jobs.Run($"Find versions of {mod}", (core, _, ct) => core.VersionChoices(_gameId, profile, fix.Action, ct));
+            if (!listed.Succeeded || listed.Value is not { } choices)
+            {
+                return;
+            }
+
+            if (choices.Count == 0)
+            {
+                Services.Notifications.Show(NotificationLevel.Warning, "No other versions",
+                    $"The mod site has no version of {mod} for this instance's settings. Removing a mod may fix it instead.");
+                return;
+            }
+
+            var current = Mods.FirstOrDefault(m => string.Equals(m.Name, mod, StringComparison.OrdinalIgnoreCase))?.Version;
+            var shown = choices.Take(10).ToList();
+            var pick = await Services.Dialogs.ChooseAsync($"Change version of {mod}",
+                (fix.Action.Range is { } range ? $"Needed: {range}.\n" : "") + (current is null ? "" : $"In the profile now: {current}.\n")
+                + "Versions on the mod site for this instance, newest first:",
+                shown.Select(v => v == current ? $"{v} (current)" : v).ToList());
+            if (pick is null)
+            {
+                return;
+            }
+
+            version = shown[pick.Value];
+            if (version == current)
+            {
+                return;
+            }
+        }
+
+        var outcome = await Services.Jobs.Run(fix.Label, (core, progress, ct) => core.ApplyDiagnosticAction(_gameId, profile, fix.Action, version, progress, ct));
+        if (outcome.Succeeded && outcome.Value is { } done)
+        {
+            Services.Notifications.Show(NotificationLevel.Success, fix.Label, done + " Deploy to apply.");
+            await RefreshProfileAsync();
+        }
+    }
+
     /// <summary>The game has mod sources, so mods installed from them can be checked for what they require.</summary>
     public bool CanCheckDependencies => _allSources.Count > 0;
 
@@ -1030,6 +1114,10 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 .Select(m => new AvailableMod(m.Name, string.Join(", ", core.Library.ListModVersions(m.Id).Select(v => v.Version))))
                 .ToList();
             DeploymentPreview? preview = profile is null ? null : core.PreviewDeploy(_gameId, profile.Name);
+            // Which suggested fixes ModIt can actually do for this profile (e.g. a version change needs the mod's site).
+            var doable = profile is null
+                ? []
+                : (preview?.Generated?.Diagnostics ?? []).SelectMany(d => d.Actions).Distinct().Where(a => core.CanApply(_gameId, profile.Name, a)).ToHashSet();
             var deployedFiles = core.Library.GetDeployedFiles(inst.Id).Count;
             var originals = core.Library.GetBaselines(inst.Id).Count;
             var names = rows.ToDictionary(r => r.StagingUid, r => r.ModName);
@@ -1037,7 +1125,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 ? []
                 : Sections.Where(s => s.PathPrefix is not null).Select(s => s.PathPrefix!).Distinct()
                     .ToDictionary(p => p, p => core.Library.StagingsWithPathPrefix(profile.Id, p));
-            return (rows, available, preview, deployedFiles, originals, names, byPrefix);
+            return (rows, available, preview, deployedFiles, originals, names, byPrefix, doable);
         });
 
         if (!ReferenceEquals(profile, SelectedProfile))
@@ -1104,7 +1192,8 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         foreach (var d in data.preview?.Generated?.Diagnostics ?? [])
         {
             var level = d.Severity switch { "error" => NotificationLevel.Error, "warning" => NotificationLevel.Warning, _ => NotificationLevel.Info };
-            Diagnostics.Add(new NotificationItem(level, d.Code, d.Message, DateTimeOffset.Now));
+            var actions = d.Actions.Where(data.doable.Contains).Select((a, i) => new DiagnosticActionViewModel(a, i == 0)).ToList();
+            Diagnostics.Add(new DiagnosticItemViewModel(level, d.Message, actions));
         }
 
         OnPropertyChanged(nameof(HasDiagnostics));

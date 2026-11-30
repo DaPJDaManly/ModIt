@@ -193,6 +193,46 @@ public sealed class MinecraftCompatibilityTests
         Assert.Empty(MinecraftGame.Check([fabricMod, connector], "neoforge", "1.21.1"));
     }
 
+    /// <summary>Each problem comes with fixes naming the ModIt mods involved; the suggested one is first.</summary>
+    [Fact]
+    public void Problems_ComeWithFixes()
+    {
+        var a = NeoMod("yacl-3.7.0.jar", "yacl", "YetAnotherConfigLib", "3.7.0");
+        var b = NeoMod("yacl-3.8.2.jar", "yacl", "YetAnotherConfigLib", "3.8.2");
+        var tweaks = NeoMod("tweaks.jar", "nostalgic_tweaks", "Nostalgic Tweaks", "2.0", """
+            [[dependencies.nostalgic_tweaks]]
+                modId="sodium"
+                type="optional"
+                versionRange="[0.6,0.7-alpha)"
+            """);
+        var sodium = NeoMod("sodium.jar", "sodium", "Sodium", "0.8.13");
+        var needy = NeoMod("sodiumoptionsapi.jar", "sodiumoptionsapi", "Sodium Options API", "1.0", """
+            [[dependencies.sodiumoptionsapi]]
+                modId="reeses_sodium_options"
+                type="required"
+            """);
+        var mods = new Dictionary<string, string>
+        {
+            ["yacl-3.7.0.jar"] = "yacl-old", ["yacl-3.8.2.jar"] = "yacl", ["tweaks.jar"] = "nostalgic-tweaks", ["sodium.jar"] = "sodium", ["sodiumoptionsapi.jar"] = "sodium-options-api",
+        };
+
+        var problems = MinecraftGame.Check([a, b, tweaks, sodium, needy], "neoforge", "1.21.1", mods);
+
+        var dup = Assert.Single(problems, p => p.Code == "duplicate-mod");
+        Assert.Equal([("Keep 3.8.2", "yacl-old"), ("Keep 3.7.0", "yacl")], dup.Actions.Select(x => (x.Label, Assert.Single(x.Mods)))); // newest suggested
+        Assert.All(dup.Actions, x => Assert.Equal("remove", x.Kind));
+
+        var version = Assert.Single(problems, p => p.Code == "wrong-version");
+        Assert.Equal(("change-version", "Change Sodium version", "sodium", "[0.6,0.7-alpha)"), (version.Actions[0].Kind, version.Actions[0].Label, version.Actions[0].Mods[0], version.Actions[0].Range));
+        Assert.Contains(version.Actions, x => x is { Kind: "remove", Label: "Remove Nostalgic Tweaks" } && x.Mods[0] == "nostalgic-tweaks");
+        Assert.Contains(version.Actions, x => x is { Kind: "remove", Label: "Remove Sodium" });
+
+        var missing = Assert.Single(problems, p => p.Code == "missing-mod");
+        Assert.Equal(("install", "Download reeses_sodium_options", "reeses_sodium_options"), (missing.Actions[0].Kind, missing.Actions[0].Label, missing.Actions[0].ModId));
+        Assert.Equal("sodium-options-api", missing.Actions[1].Mods[0]);
+        Assert.All(problems.SelectMany(p => p.Actions), x => Assert.InRange(x.Label.Length, 1, 60));
+    }
+
     [Theory]
     [InlineData("1.21.1-3.16.4", "1.21.1-3.16", 1)]
     [InlineData("1.21.1-3.16.4", "1.21.1-3.17", -1)]

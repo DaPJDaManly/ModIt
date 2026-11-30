@@ -29,6 +29,7 @@ public static class Methods
     public const string SourceDescribe = "source/describe";
     public const string SourceSearch = "source/search";
     public const string SourceResolve = "source/resolve";
+    public const string SourceVersions = "source/versions";
     public const string SourceDownload = "source/download";
     public const string SourceReadProfile = "source/readProfile";
     public const string SourcePublish = "source/publish";
@@ -286,7 +287,25 @@ public sealed record GeneratedFileDto(string RootId, string RelPath, string Cont
 /// Severity: "error" | "warning" | "info". ModId: for Code "missing-mod", the id of the mod that is needed, so ModIt can
 /// look for it on the game's mod sources.
 /// </summary>
-public sealed record DiagnosticDto(string Severity, string Code, string Message, string? ModId = null);
+public sealed record DiagnosticDto(string Severity, string Code, string Message, string? ModId = null)
+{
+    /// <summary>Fixes the user can pick with one click (ModIt checks and carries them out; at most 6).</summary>
+    public IReadOnlyList<DiagnosticActionDto> Actions { get; init; } = [];
+}
+
+/// <summary>
+/// A suggested fix. Kind "remove": take <see cref="Mods"/> (ModIt mod names) out of the profile. "install": find
+/// <see cref="ModId"/> on the game's mod sources and add it. "change-version": let the user pick another version of
+/// Mods[0] from its source; <see cref="Range"/> says what's needed, for display.
+/// </summary>
+public sealed record DiagnosticActionDto(string Kind, string Label)
+{
+    public IReadOnlyList<string> Mods { get; init; } = [];
+
+    public string? ModId { get; init; }
+
+    public string? Range { get; init; }
+}
 
 /// <summary>
 /// Reads small text files inside many archives at once (e.g. each .jar's mod metadata), and lists entry names under
@@ -429,6 +448,14 @@ public sealed record SourceResolveParams(string GameKey, string PackageId, strin
 {
     public IReadOnlyDictionary<string, string>? Context { get; init; }
 }
+
+/// <summary>The versions of a package that suit the game (its Context: loader, game version), newest first.</summary>
+public sealed record SourceVersionsParams(string GameKey, string PackageId)
+{
+    public IReadOnlyDictionary<string, string>? Context { get; init; }
+}
+
+public sealed record SourceVersionsResult(IReadOnlyList<string> Versions);
 
 /// <summary>Version is the pinned/minimum version, or "" when any compatible version will do.</summary>
 public sealed record DependencyDto(string PackageId, string Version)

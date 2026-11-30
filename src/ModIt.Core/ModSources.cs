@@ -62,6 +62,9 @@ public interface IModSources
     /// <summary>Resolves a package to a release (the given version, or the latest when null).</summary>
     PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null);
 
+    /// <summary>Versions of a package that suit the game (per <paramref name="context"/>), newest first; empty when the source can't list them.</summary>
+    IReadOnlyList<string> Versions(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) => [];
+
     /// <summary>Downloads a release into <paramref name="targetDirectory"/> and returns the file path.</summary>
     string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null);
 
