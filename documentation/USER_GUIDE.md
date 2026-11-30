@@ -46,7 +46,7 @@ While the launcher or the game is running, **Play** shows **Running…** and is 
 
 Save only while Minecraft is closed: the game rewrites these files when it closes, which would undo the change. ModIt refuses to save while it's running.
 
-**Get mods** marks mods **Installed** when they're in the selected profile; a mod you removed from the profile can be installed again (from ModIt's library, without downloading it again).
+**Get mods** marks mods **Installed** when they're in this modlist; a mod you removed from the modlist can be installed again (from ModIt's library, without downloading it again).
 
 **Memory (RAM)** is a list of amounts in GB, only up to what your PC has (minus some for Windows); the tab says how much your PC has. It's 4 GB unless you change it. Most mod packs want 6 to 8 GB. A change is used the next time you press Play, with no new setup. Instances made before this setting existed need **Repair** once.
 
@@ -77,12 +77,22 @@ If something fails part-way (for example the internet drops), the instance is st
   - Modrinth modpacks (`.mrpack`) for Minecraft. Files hosted outside Modrinth, server-only files and the pack's config overrides aren't imported; ModIt lists them.
   - CurseForge modpack exports (the `.zip` from the CurseForge app's **Export profile**) for Minecraft. ModIt doesn't download from CurseForge, so it finds the same mods on Modrinth and installs their newest builds for the pack's loader and Minecraft version (which may not be the exact versions the pack used). After reading the pack, ModIt shows a **list of the mods it can't download**, each with the reason and an **Open page** button for its CurseForge page. The list stays after the import, and the import results include them too. Config overrides aren't imported yet.
 
-## 3. Profiles and deploying
+## 3. Modlists and deploying
 
-A **profile** is a set of mods in priority order: when two mods contain the same file, the one lower in the list wins.
-Turning a mod off keeps it in the profile without deploying it.
+Every game works the same way: clicking it in **My Games** opens its page of **modlists**, and each modlist opens on
+its own. There's no separate profile picker.
+- **Minecraft:** each modlist is its own instance (its own folder, loader and version), made with **Create new modlist**.
+- **Games with one folder** (Skyrim, R.E.P.O., custom folders): each modlist is a different set of mods for the same
+  game folder. **Create new modlist** starts an empty one, **Import a …** makes one from another mod manager's profile,
+  and only the one you **Deploy** is in the game folder, so you can switch between them. **Delete this modlist…** (in a
+  modlist's **⋯** menu, or right-click its tile) keeps its mods installed for your other modlists; if it was deployed,
+  the game folder is put back first. **Remove game…** on the game's page removes the game and all its modlists.
 
-**Deploy** makes the game folder match the profile:
+A modlist is a set of mods in priority order: when two mods contain the same file, the one lower in the list wins.
+Turning a mod off keeps it in the modlist without deploying it. (Elsewhere in ModIt, a modlist's list of mods is
+sometimes called its profile.)
+
+**Deploy** makes the game folder match the modlist:
 - Files are hard-linked when possible (instant, no extra disk space), otherwise copied.
 - Before deploying, the **Overview** shows what will change and any problems the game's plugin found. For Skyrim, that includes missing masters, too many plugins, and SKSE notes.
 
@@ -152,7 +162,7 @@ own work, or mods you have permission to share.
    - Repositories owned by someone else (a friend who gave you access) can have their own token, under **Separate token…**.
 
 **Each upload:** on **Upload Files → Upload a file**:
-1. Pick the repository and the game.
+1. Pick the repository and the **Game** (one entry per game, e.g. Minecraft: Java Edition), then the **Modlist** to add it to. **Also add it to "…"** (on by default) installs it in that modlist after uploading, from your repository, the way friends get it.
 2. Pick the **File type**. The list depends on the game: for Minecraft it's Mods, Resource packs, Shader packs, Config files, or Several (a zip with mods/, config/… folders inside); Skyrim has Mods and Game folder files (ENB, script extender); R.E.P.O. has Mods and Config files. Friends' ModIt puts the file in that place when they install it, even when it couldn't tell from the file itself, and resource and shader packs show on their own **Get** tabs.
 3. **Choose file…**. ModIt fills in the name and version from the mod itself when it can, and shows what friends will also get (e.g. BepInEx or REPOLib from Thunderstore).
 4. Add notes if you like, and click **Upload**. To update a mod, upload it again with a higher version.

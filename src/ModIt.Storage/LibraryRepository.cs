@@ -376,6 +376,17 @@ public sealed class LibraryRepository(SqliteDatabase db)
         return c.Query(ProfileSelect + " WHERE installation_id = $i ORDER BY name;", MapProfile, ("$i", installationId));
     }
 
+    /// <summary>Removes a profile and its mod list (the mods stay installed). A deployment that still names it forgets it.</summary>
+    public void DeleteProfile(long profileId)
+    {
+        using var c = Database.Open();
+        using var tx = c.BeginTransaction();
+        c.Execute("UPDATE deployments SET profile_id = NULL WHERE profile_id = $id;", tx, ("$id", profileId));
+        c.Execute("DELETE FROM profile_mods WHERE profile_id = $id;", tx, ("$id", profileId));
+        c.Execute("DELETE FROM profiles WHERE id = $id;", tx, ("$id", profileId));
+        tx.Commit();
+    }
+
     public void MarkProfileDeployed(long profileId)
     {
         using var c = Database.Open();

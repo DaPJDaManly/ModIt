@@ -8,23 +8,43 @@ using ModIt.Installation;
 namespace ModIt.Desktop.ViewModels;
 
 /// <summary>
-/// One game whose plugin manages several separate setups of it (e.g. one per mod loader and version): My Games shows
-/// it as a single tile, and this page shows its setups as tiles. Each opens its own workspace.
+/// A game's page of modlists; each opens its own workspace. Two kinds, shown the same way:
+/// - a game whose plugin makes a separate setup per modlist (e.g. one per mod loader and version): TypeKey is the game
+///   type's key, and each modlist is one of its games;
+/// - a game with one folder (TypeKey "game:&lt;id&gt;"): each modlist is one of its profiles, and the one deployed is in
+///   the game folder.
 /// </summary>
 public sealed partial class GameGroupViewModel(AppServices services, string typeKey) : PageViewModel(services)
 {
+    /// <summary>Starts the key of a game with one folder, whose modlists are its profiles.</summary>
+    public const string SingleGamePrefix = "game:";
+
     public string TypeKey { get; } = typeKey;
 
-    private GameTypeDescriptor? Type => Services.Core.Integrations.GameTypes.FirstOrDefault(t => t.Key == TypeKey);
+    /// <summary>Set for a game with one folder: its id.</summary>
+    public string? SingleGameId => TypeKey.StartsWith(SingleGamePrefix, StringComparison.Ordinal) ? TypeKey[SingleGamePrefix.Length..] : null;
 
-    public override string Title => Type?.DisplayName ?? "Game";
+    public bool IsSingleGame => SingleGameId is not null;
+
+    /// <summary>Several setups can use folders that already exist; a game with one folder already has it.</summary>
+    public bool CanUseFolder => !IsSingleGame;
+
+    private GameTypeDescriptor? Type => SingleGameId is { } id
+        ? Services.Core.Library.FindGame(id) is { } game && GameDefinition.FromJson(game.DefinitionJson).GameType is { } gameType
+            ? Services.Core.Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == gameType)
+            : null
+        : Services.Core.Integrations.GameTypes.FirstOrDefault(t => t.Key == TypeKey);
+
+    public override string Title => SingleGameId is { } id ? Services.Core.Library.FindGame(id)?.DisplayName ?? "Game" : Type?.DisplayName ?? "Game";
 
     /// <summary>What one setup is called, plural, lowercase ("modlists").</summary>
-    public string TermPlural => (Type?.InstanceTerm ?? "Installation").ToLowerInvariant() + "s";
+    public string TermPlural => IsSingleGame ? "modlists" : (Type?.InstanceTerm ?? "Installation").ToLowerInvariant() + "s";
 
     public string Heading => $"Your {TermPlural}";
 
-    public string CreateText => $"Create new {(Type?.InstanceTerm ?? "installation").ToLowerInvariant()}";
+    public string CreateText => $"Create new {TermPlural[..^1]}";
+
+    public string CreateTip => IsSingleGame ? "A new, empty modlist for this game" : "ModIt creates it in its own folder and sets it up for you";
 
     public string? ImportLabel => Type is { } t ? Services.Core.Modlists.ForeignImportersFor(t).FirstOrDefault()?.ProfileImportLabel : null;
 
@@ -32,7 +52,9 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
 
     public string ImportText => $"Import a {ImportLabel}";
 
-    public string EmptyText => $"No {TermPlural} yet. Create one, or import a modpack: ModIt sets everything up for you.";
+    public string EmptyText => IsSingleGame
+        ? "No modlists yet. Create one, then add mods to it; deploy it to put it in the game folder. You can make several and switch between them."
+        : $"No {TermPlural} yet. Create one, or import a modpack: ModIt sets everything up for you.";
 
     public ObservableCollection<GameSummary> Instances { get; } = [];
 
@@ -51,9 +73,9 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
 
     public override async Task LoadAsync()
     {
-        var all = await Task.Run(() => GameQueries.Summaries(Services.Core));
+        var all = await Task.Run(() => SingleGameId is { } id ? GameQueries.ModlistsOf(Services.Core, id) : GameQueries.Summaries(Services.Core).Where(g => g.GroupKey == TypeKey).ToList());
         Instances.Clear();
-        foreach (var g in all.Where(g => g.GroupKey == TypeKey))
+        foreach (var g in all)
         {
             Instances.Add(g);
         }
@@ -67,7 +89,7 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
     }
 
     [RelayCommand]
-    private void OpenInstance(GameSummary game) => Services.Navigator.OpenGame(game.GameId);
+    private void OpenInstance(GameSummary game) => Services.Navigator.OpenGame(game.GameId, game.ProfileName);
 
     [RelayCommand]
     private void Back() => Services.Navigator.GoToGames();
@@ -75,6 +97,16 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
     [RelayCommand]
     private async Task DeleteInstance(GameSummary game)
     {
+        if (game.ProfileName is { } modlist)
+        {
+            if (await GameAdding.DeleteModlistAsync(Services, game.GameId, modlist))
+            {
+                await LoadAsync();
+            }
+
+            return;
+        }
+
         if (await GameAdding.RemoveAsync(Services, game.GameId))
         {
             await LoadAsync();
@@ -84,6 +116,12 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
     [RelayCommand]
     private async Task Create()
     {
+        if (SingleGameId is { } id)
+        {
+            await GameAdding.CreateModlistAsync(Services, id);
+            return;
+        }
+
         if (Type is { } type && await GameAdding.CreateManagedAsync(Services, type))
         {
             await LoadAsync();
@@ -93,6 +131,16 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
     [RelayCommand]
     private async Task ImportPack()
     {
+        if (SingleGameId is { } id)
+        {
+            if (Type is { } single)
+            {
+                await GameAdding.ImportModlistAsync(Services, single, id);
+            }
+
+            return;
+        }
+
         if (Type is { } type && await GameAdding.ImportPackAsync(Services, type))
         {
             await LoadAsync();
@@ -107,11 +155,113 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
             await LoadAsync();
         }
     }
+
+    /// <summary>A game with one folder: removes the whole game (all its modlists) from ModIt.</summary>
+    [RelayCommand]
+    private async Task RemoveGame()
+    {
+        if (SingleGameId is { } id && await GameAdding.RemoveAsync(Services, id))
+        {
+            Services.Navigator.GoToGames();
+        }
+    }
 }
 
 /// <summary>The ways to add a game or a setup of one, shared by My Games and a game's own page.</summary>
 internal static class GameAdding
 {
+    /// <summary>A new, empty modlist for a game with one folder (a profile), then opens it.</summary>
+    public static async Task<bool> CreateModlistAsync(AppServices services, string gameId)
+    {
+        var existing = services.Core.Library.ListProfiles(services.Core.ResolveInstallation(gameId).Id).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var suggested = "My modlist";
+        for (var i = 2; existing.Contains(suggested); i++)
+        {
+            suggested = $"My modlist {i}";
+        }
+
+        var name = (await services.Dialogs.PromptAsync("Name the new modlist", "Name", suggested))?.Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            return false;
+        }
+
+        if (existing.Contains(name))
+        {
+            services.Notifications.Show(NotificationLevel.Warning, "That name is taken", $"This game already has a modlist called \"{name}\".");
+            return false;
+        }
+
+        var outcome = await services.Jobs.Run($"Create {name}", (core, _, _) => core.CreateProfile(gameId, name));
+        if (outcome.Succeeded)
+        {
+            services.Navigator.OpenGame(gameId, name);
+        }
+
+        return outcome.Succeeded;
+    }
+
+    /// <summary>A modpack (as offered by a mod source plugin) becomes a new modlist of a game with one folder.</summary>
+    public static async Task<bool> ImportModlistAsync(AppServices services, GameTypeDescriptor type, string gameId)
+    {
+        if (services.Core.Modlists.ForeignImportersFor(type).FirstOrDefault() is not { } source)
+        {
+            return false;
+        }
+
+        var path = await services.Dialogs.PickFileAsync($"Choose a {source.ProfileImportLabel}", source.ProfileImportLabel!, source.ProfileImportPatterns);
+        if (path is null)
+        {
+            return false;
+        }
+
+        var read = await services.Jobs.Run($"Read {Path.GetFileName(path)}", (core, _, ct) => core.Modlists.ReadForeignProfileFor(type.Key, source.PluginId, path, ct));
+        if (!read.Succeeded || read.Value is not { } pack)
+        {
+            return false;
+        }
+
+        var existing = services.Core.Library.ListProfiles(services.Core.ResolveInstallation(gameId).Id).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var name = pack.Name ?? Path.GetFileNameWithoutExtension(path);
+        for (var (i, baseName) = (2, name); existing.Contains(name); i++)
+        {
+            name = $"{baseName} {i}";
+        }
+
+        if (!await services.Dialogs.ConfirmAsync($"Create \"{name}\"?",
+                $"{pack.Format}: {pack.Mods.Count} mod(s).\n\n{string.Join("\n\n", pack.Notes.Take(4))}\n\nModIt will make it a new modlist and install its mods.".Replace("\n\n\n\n", "\n\n", StringComparison.Ordinal),
+                "Create"))
+        {
+            return false;
+        }
+
+        var outcome = await services.Jobs.Run($"Import {name}", (core, progress, ct) => core.Modlists.ImportForeignProfile(gameId, source.PluginId, pack, name, progress, ct));
+        if (outcome.Succeeded)
+        {
+            services.Navigator.OpenGame(gameId, name);
+        }
+
+        return outcome.Succeeded;
+    }
+
+    /// <summary>Deletes a modlist of a game with one folder (asking first). Its mods stay installed.</summary>
+    public static async Task<bool> DeleteModlistAsync(AppServices services, string gameId, string modlist)
+    {
+        if (!await services.Dialogs.ConfirmAsync($"Delete the modlist \"{modlist}\"?",
+                "Its list of mods is deleted; the mods stay installed for your other modlists. If it's the one deployed, the game folder is put back as it was first.",
+                "Delete", destructive: true))
+        {
+            return false;
+        }
+
+        var outcome = await services.Jobs.Run($"Delete {modlist}", (core, progress, ct) =>
+        {
+            core.DeleteProfile(gameId, modlist, progress, ct);
+            return true;
+        });
+        return outcome.Succeeded;
+    }
+
     /// <summary>
     /// Asks how to remove a game or setup, then removes it. One ModIt created can go with its folder (worlds and
     /// configs too) or leave the folder; any other game always keeps its folder, with ModIt's files taken out first.

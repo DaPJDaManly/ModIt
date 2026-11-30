@@ -21,11 +21,13 @@
           <TextBlock Classes="muted" Text="{Binding CountText}" IsVisible="{Binding HasInstances}" />
         </StackPanel>
         <WrapPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
-          <Button Content="Use existing folder" Command="{Binding UseFolderCommand}" Margin="0,0,10,0"
+          <Button Content="Use existing folder" Command="{Binding UseFolderCommand}" Margin="0,0,10,0" IsVisible="{Binding CanUseFolder}"
                   ToolTip.Tip="Manage a folder you already have" />
+          <Button Classes="subtle" Content="Remove game…" Command="{Binding RemoveGameCommand}" Margin="0,0,10,0" IsVisible="{Binding IsSingleGame}"
+                  ToolTip.Tip="Remove this game and all its modlists from ModIt (the game folder is put back as it was)" />
           <Button Content="{Binding ImportText}" Command="{Binding ImportPackCommand}" IsVisible="{Binding CanImport}" Margin="0,0,10,0"
-                  ToolTip.Tip="Creates a new one with the pack's loader, version and mods" />
-          <Button Classes="primary" Command="{Binding CreateCommand}" ToolTip.Tip="ModIt creates it in its own folder and sets it up for you">
+                  ToolTip.Tip="Creates a new modlist with the pack's mods" />
+          <Button Classes="primary" Command="{Binding CreateCommand}" ToolTip.Tip="{Binding CreateTip}">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <PathIcon Data="{StaticResource IconPlus}" />
               <TextBlock Text="{Binding CreateText}" />

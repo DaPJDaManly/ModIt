@@ -42,6 +42,32 @@ public sealed class EngineTests : IDisposable
         Assert.Empty(App.Library.GetBaselines(App.ResolveInstallation(TestEnv.GameId).Id));
     }
 
+    /// <summary>
+    /// Modlists of a game with one folder are profiles: deleting one keeps its mods installed, and deleting the deployed
+    /// one puts the game folder back as it was first.
+    /// </summary>
+    [Fact]
+    public void DeletingAModlist_KeepsItsMods_AndRestoresTheFolderWhenItWasDeployed()
+    {
+        var baseline = _env.SnapshotGame();
+        _env.InstallMod("A", Files.Of(("Data/shared.txt", "A shared"), ("Data/new/a.txt", "a")));
+        App.CreateProfile(TestEnv.GameId, "deployed");
+        App.CreateProfile(TestEnv.GameId, "other");
+        App.AddModToProfile(TestEnv.GameId, "deployed", "A");
+        App.AddModToProfile(TestEnv.GameId, "other", "A");
+        App.Deploy(TestEnv.GameId, "deployed");
+
+        App.DeleteProfile(TestEnv.GameId, "other"); // not deployed: the game folder is left alone
+        Assert.Equal("A shared", _env.ReadGameFile("Data/shared.txt"));
+        App.DeleteProfile(TestEnv.GameId, "deployed");
+        _env.SnapshotGame().AssertEqual(baseline, "after deleting the deployed modlist");
+
+        var installation = App.ResolveInstallation(TestEnv.GameId);
+        Assert.Empty(App.Library.ListProfiles(installation.Id));
+        Assert.NotNull(App.Library.FindMod(App.ResolveGame(TestEnv.GameId).Id, "A")); // still installed
+        Assert.Throws<ModItException>(() => App.ResolveProfile(TestEnv.GameId, "deployed"));
+    }
+
     [Fact]
     public void HigherPriorityWins_AndReorderingSwapsWinner()
     {

@@ -213,8 +213,17 @@ public sealed class RenderingTests : IDisposable
         var games = (GamesViewModel)shell.CurrentPage!;
         Ui.Wait(games.LoadAsync());
         Assert.Equal(["Block Game: Java Edition", "Other Game"], games.Games.Select(g => g.Name).Order(StringComparer.Ordinal));
-        var tile = games.Games.Single(g => g.IsGroup);
+        Assert.All(games.Games, g => Assert.True(g.IsGroup)); // every game opens its page of modlists
+        var tile = games.Games.Single(g => g.Name == "Block Game: Java Edition");
         Assert.Equal("3 modlists", tile.TypeName);
+        Assert.Equal("0 modlists", games.Games.Single(g => g.Name == "Other Game").TypeName);
+
+        // Upload Files lists games (not each modlist), then the chosen game's modlists.
+        var uploadGames = UploadViewModel.UploadGames(env.Core);
+        Assert.Equal(["Block Game: Java Edition", "Other Game"], uploadGames.Select(g => g.Name));
+        Assert.Equal(["Create Pack", "Plain", "Speedy Fabric"], uploadGames[0].Modlists.Select(m => m.Name));
+        Assert.All(uploadGames[0].Modlists, m => Assert.Equal("Main", m.Profile));
+        Assert.Empty(uploadGames[1].Modlists);
         Capture(window, "grouped-games");
 
         games.OpenGameCommand.Execute(tile);
@@ -229,8 +238,42 @@ public sealed class RenderingTests : IDisposable
         var ws = Assert.IsType<GameWorkspaceViewModel>(shell.CurrentPage);
         Ui.Wait(ws.LoadAsync());
         Assert.Equal("Block Game: Java Edition", ws.BackText);
+        Assert.Equal("Speedy Fabric", ws.HeroTitle);
         ws.BackCommand.Execute(null);
         Assert.IsType<GameGroupViewModel>(shell.CurrentPage);
+
+        // A game with one folder has modlists too: its profiles, made, opened and deleted the same way.
+        shell.SidebarClicked(shell.NavItems.Single(n => n.Key == "games"));
+        Assert.Same(games, shell.CurrentPage);
+        Ui.Wait(games.LoadAsync());
+        games.OpenGameCommand.Execute(games.Games.Single(g => g.Name == "Other Game"));
+        var other = Assert.IsType<GameGroupViewModel>(shell.CurrentPage);
+        Ui.Wait(other.LoadAsync());
+        Assert.True(other is { IsSingleGame: true, CanUseFolder: false, IsEmpty: true });
+        Assert.Equal(("Other Game", "Create new modlist"), (other.Title, other.CreateText));
+        env.Dialogs.Prompts.Enqueue("Vanilla plus");
+        Ui.Wait(other.CreateCommand.ExecuteAsync(null));
+        var single = Assert.IsType<GameWorkspaceViewModel>(shell.CurrentPage); // the new modlist opens
+        Ui.Wait(single.LoadAsync());
+        Assert.Equal(("Vanilla plus", "Other Game"), (single.HeroTitle, single.BackText));
+        env.Core.CreateProfile("other", "Hardcore");
+        single.BackCommand.Execute(null);
+        other = Assert.IsType<GameGroupViewModel>(shell.CurrentPage);
+        Ui.Wait(other.LoadAsync());
+        Assert.Equal(["Hardcore", "Vanilla plus"], other.Instances.Select(i => i.Name));
+        Capture(window, "single-game-modlists");
+        AssertInteractiveControlsLabelled(window, "single game modlists");
+        other.OpenInstanceCommand.Execute(other.Instances[0]);
+        single = Assert.IsType<GameWorkspaceViewModel>(shell.CurrentPage);
+        Ui.Wait(single.LoadAsync());
+        Assert.Equal("Hardcore", single.SelectedProfile?.Name); // the one clicked, not the first
+        Capture(window, "single-game-workspace");
+        AssertInteractiveControlsLabelled(window, "single game workspace");
+        env.Dialogs.Confirms.Enqueue(true);
+        Ui.Wait(single.DeleteModlistCommand.ExecuteAsync(null));
+        other = Assert.IsType<GameGroupViewModel>(shell.CurrentPage);
+        Ui.Wait(other.LoadAsync());
+        Assert.Equal(["Vanilla plus"], other.Instances.Select(i => i.Name));
 
         // Clicking the already-selected sidebar item goes back to that section's main page.
         var gamesItem = shell.NavItems.Single(n => n.Key == "games");

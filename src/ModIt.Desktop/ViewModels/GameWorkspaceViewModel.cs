@@ -137,8 +137,8 @@ public sealed class DiagnosticActionViewModel(GameDiagnosticAction action, bool 
 
     public string Tip => Action.Kind switch
     {
-        "remove" => "Take it out of this profile (it stays in your library, so you can add it back)",
-        "install" => "Find it on the mod site and add it to this profile, with anything it needs",
+        "remove" => "Take it out of this modlist (it stays in your library, so you can add it back)",
+        "install" => "Find it on the mod site and add it to this modlist, with anything it needs",
         _ => Action.Range is { } r ? $"Pick another version from the mod site (needed: {r})" : "Pick another version from the mod site",
     };
 }
@@ -224,9 +224,13 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 {
     private readonly string _gameId;
 
-    public GameWorkspaceViewModel(AppServices services, string gameId) : base(services)
+    /// <summary>The modlist to show first (for a game with one folder, its modlists are its profiles).</summary>
+    private readonly string? _openProfile;
+
+    public GameWorkspaceViewModel(AppServices services, string gameId, string? profile = null) : base(services)
     {
         _gameId = gameId;
+        _openProfile = profile;
         SelectedSection = Sections[0];
     }
 
@@ -235,7 +239,14 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public string GameId => _gameId;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HeroTitle), nameof(BackText), nameof(RemoveText))]
     public partial string DisplayName { get; set; } = "";
+
+    /// <summary>
+    /// The big title: the modlist's name. For a game with one folder that's the profile shown (its modlists are its
+    /// profiles); for a game whose modlists are separate setups, the setup's own name.
+    /// </summary>
+    public string HeroTitle => GroupKey is null && SelectedProfile is { } p ? p.Name : DisplayName;
 
     [ObservableProperty]
     public partial string InstallPath { get; set; } = "";
@@ -272,7 +283,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     public string? SectionDescription => SelectedSection.Description;
 
-    public string ModsHeading => $"{SelectedSection.Title} in this profile";
+    public string ModsHeading => $"{SelectedSection.Title} in this modlist";
 
     private static string IconFor(string kind) => kind switch
     {
@@ -337,8 +348,8 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public bool NoVisibleMods => VisibleMods.Count == 0;
 
     public string NoModsText => Mods.Count == 0
-        ? "No mods in this profile yet. Get some from the Get mods tab, install a file, or add one you already have."
-        : SelectedSection.PathPrefix is not null ? $"Nothing in this profile goes into {SelectedSection.PathPrefix.TrimEnd('/')}." : "No mods match your search.";
+        ? "No mods in this modlist yet. Get some from the Get mods tab, install a file, or add one you already have."
+        : SelectedSection.PathPrefix is not null ? $"Nothing in this modlist goes into {SelectedSection.PathPrefix.TrimEnd('/')}." : "No mods match your search.";
 
     private void ApplyModFilter()
     {
@@ -1055,7 +1066,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
         var labels = shown.Select(v => v == current ? $"{v} (current)" : v).ToList();
         var pick = await Services.Dialogs.ChooseAsync($"Version of {name}",
-            (current is null ? "" : $"In the profile now: {current}.\n") + intro, labels, Math.Max(0, current is null ? 0 : shown.IndexOf(current)));
+            (current is null ? "" : $"In the modlist now: {current}.\n") + intro, labels, Math.Max(0, current is null ? 0 : shown.IndexOf(current)));
         return pick is null ? null : shown[pick.Value];
     }
 
@@ -1242,7 +1253,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 _ => range,
             };
             var pick = await Services.Dialogs.ChooseAsync($"Change version of {mod}",
-                (needed is not null ? $"Needed: {needed}.\n" : "") + (current is null ? "" : $"In the profile now: {current}.\n") + advice,
+                (needed is not null ? $"Needed: {needed}.\n" : "") + (current is null ? "" : $"In the modlist now: {current}.\n") + advice,
                 labels, preselect);
             if (pick is null)
             {
@@ -1362,7 +1373,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public ObservableCollection<ProfileRow> Profiles { get; } = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasProfile), nameof(SelectedProfileIsDeployed))]
+    [NotifyPropertyChangedFor(nameof(HasProfile), nameof(SelectedProfileIsDeployed), nameof(HeroTitle), nameof(CanDeleteModlist))]
     [NotifyCanExecuteChangedFor(nameof(DeployCommand), nameof(InstallFromFileCommand))]
     public partial ProfileRow? SelectedProfile { get; set; }
 
@@ -1409,7 +1420,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public string PendingChip => PendingCount == 1 ? "1 change to deploy" : $"{PendingCount:N0} changes to deploy";
 
     public string StatusText => SelectedProfile is null
-        ? "Create a profile to start managing mods."
+        ? "Create a modlist to start managing mods."
         : HasPendingChanges
             ? $"{(PendingCount == 1 ? "1 change" : $"{PendingCount:N0} changes")} not deployed yet — the game folder doesn't match \"{SelectedProfile.Name}\"."
             : SelectedProfileIsDeployed ? $"Up to date. {UnchangedCount:N0} file(s) deployed." : "Nothing to deploy.";
@@ -1488,7 +1499,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             ? await Task.Run(() => Services.Core.Stores.FindArtwork(appId, "hero") ?? Services.Core.Stores.FindArtwork(appId, "header"))
             : type?.ManagedFolder is not null ? type.InstanceArtwork : null;
 
-        var keep = SelectedProfile?.Name ?? data.deployedName;
+        var keep = SelectedProfile?.Name ?? _openProfile ?? data.deployedName;
         _suppressProfileReload = true;
         Profiles.Clear();
         foreach (var p in data.profiles)
@@ -1776,7 +1787,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         var ok = await Services.Dialogs.ConfirmAsync(
             "Remove all deployed mods?",
             $"Every file ModIt deployed into {InstallPath} will be removed and every original file it replaced will be restored. " +
-            "Your profiles and installed mods are kept, so you can deploy again at any time.",
+            "Your modlists and installed mods are kept, so you can deploy again at any time.",
             "Remove deployed files", destructive: true);
         if (!ok)
         {
@@ -1843,7 +1854,22 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     /// <summary>Where Back goes: the game's own page when its setups are grouped (e.g. all modlists of one game), else My Games.</summary>
     private string? GroupKey => GameType() is { ManagedFolder: not null } t ? t.Key : null;
 
-    public string BackText => GroupKey is not null ? GameType()!.DisplayName : "My Games";
+    public string BackText => GroupKey is not null ? GameType()!.DisplayName : DisplayName;
+
+    /// <summary>Every game has a page of its modlists; for a game with one folder they are its profiles (key "game:&lt;id&gt;").</summary>
+    private string BackKey => GroupKey ?? GameGroupViewModel.SingleGamePrefix + _gameId;
+
+    /// <summary>A game with one folder: its modlists are profiles, so one can be deleted here.</summary>
+    public bool CanDeleteModlist => GroupKey is null && SelectedProfile is not null;
+
+    [RelayCommand]
+    private async Task DeleteModlist()
+    {
+        if (SelectedProfile is { } profile && await GameAdding.DeleteModlistAsync(Services, _gameId, profile.Name))
+        {
+            Services.Navigator.OpenGameGroup(BackKey);
+        }
+    }
 
     /// <summary>Removes this game or setup (asking how), then goes back.</summary>
     [RelayCommand]
@@ -1858,25 +1884,15 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             }
             else
             {
-                Services.Navigator.GoToGames();
+                Services.Navigator.GoToGames(); // the game and all its modlists are gone
             }
         }
     }
 
-    public string RemoveText => IsManaged && GroupKey is not null && GameType() is { } t ? $"Delete this {t.InstanceTerm.ToLowerInvariant()}…" : "Remove from ModIt…";
+    public string RemoveText => IsManaged && GroupKey is not null && GameType() is { } t ? $"Delete this {t.InstanceTerm.ToLowerInvariant()}…" : $"Remove {DisplayName} from ModIt…";
 
     [RelayCommand]
-    private void Back()
-    {
-        if (GroupKey is { } key)
-        {
-            Services.Navigator.OpenGameGroup(key);
-        }
-        else
-        {
-            Services.Navigator.GoToGames();
-        }
-    }
+    private void Back() => Services.Navigator.OpenGameGroup(BackKey);
 
     [RelayCommand]
     private void OpenFolder()

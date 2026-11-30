@@ -4,7 +4,8 @@ namespace ModIt.Desktop.Services;
 
 public interface INavigator
 {
-    void OpenGame(string gameId);
+    /// <summary>Opens a game's workspace; <paramref name="profile"/>: the modlist to show (a game with one folder).</summary>
+    void OpenGame(string gameId, string? profile = null);
 
     /// <summary>Opens the page listing every setup of a grouped game type ("pluginId:gameType").</summary>
     void OpenGameGroup(string typeKey);
@@ -75,7 +76,7 @@ public sealed class AppServices(ModItApp core, IDialogService dialogs, IThemeSer
     {
         public static NullNavigator Instance { get; } = new();
 
-        public void OpenGame(string gameId)
+        public void OpenGame(string gameId, string? profile = null)
         {
         }
 

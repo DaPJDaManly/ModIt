@@ -27,9 +27,6 @@
         <TextBlock Classes="caption" Text="{Binding TypeName}" TextTrimming="CharacterEllipsis" />
       </StackPanel>
       <WrapPanel>
-        <Border Classes="chip" Margin="0,0,6,6" IsVisible="{Binding ActiveProfile, Converter={x:Static ObjectConverters.IsNotNull}}">
-          <TextBlock Text="{Binding ActiveProfile}" />
-        </Border>
         <Border Classes="chip" Margin="0,0,6,6">
           <TextBlock Text="{Binding ModCountText}" />
         </Border>

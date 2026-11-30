@@ -38,7 +38,7 @@
         </Button>
         <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
           <StackPanel Spacing="8" VerticalAlignment="Bottom">
-            <TextBlock Classes="display" Text="{Binding DisplayName}" Foreground="White" TextTrimming="CharacterEllipsis" />
+            <TextBlock Classes="display" Text="{Binding HeroTitle}" Foreground="White" TextTrimming="CharacterEllipsis" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Border Classes="chip" Background="#33FFFFFF">
                 <TextBlock Text="{Binding TypeName}" Foreground="White" />
@@ -59,16 +59,17 @@
                   <MenuItem Header="-" />
                   <MenuItem Header="Open game folder" Command="{Binding OpenFolderCommand}" />
                   <MenuItem Header="-" />
+                  <MenuItem Header="Delete this modlist…" Command="{Binding DeleteModlistCommand}" IsVisible="{Binding CanDeleteModlist}" />
                   <MenuItem Header="{Binding RemoveText}" Command="{Binding RemoveCommand}" />
                 </MenuFlyout>
               </Button.Flyout>
             </Button>
             <Button Background="#33FFFFFF" Command="{Binding DeployCommand}" IsVisible="{Binding CanPlay}"
-                    ToolTip.Tip="Make the game folder match the selected profile">
+                    ToolTip.Tip="Make the game folder match this modlist">
               <TextBlock Text="Deploy" Foreground="White" />
             </Button>
             <Button Classes="hero" Command="{Binding DeployCommand}" IsVisible="{Binding !CanPlay}"
-                    ToolTip.Tip="Make the game folder match the selected profile">
+                    ToolTip.Tip="Make the game folder match this modlist">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <PathIcon Data="{StaticResource IconDeploy}" />
                 <TextBlock Text="Deploy" />
@@ -86,37 +87,20 @@
       </Grid>
     </Panel>
 
-    <!-- ============================================================ Profile and tabs -->
+    <!-- ============================================================ Tabs, and the modlist's deploy state -->
     <Border DockPanel.Dock="Top" Padding="32,14,32,0">
-      <StackPanel Spacing="10">
-        <Grid ColumnDefinitions="Auto,Auto,Auto,*">
-          <TextBlock Classes="label" Text="Profile" VerticalAlignment="Center" Margin="0,0,12,0" />
-          <ComboBox Grid.Column="1" MinWidth="240" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
-                    PlaceholderText="No profiles yet" AutomationProperties.Name="Profile">
-            <ComboBox.ItemTemplate>
-              <DataTemplate x:DataType="st:ProfileRow">
-                <TextBlock Text="{Binding Name}" />
-              </DataTemplate>
-            </ComboBox.ItemTemplate>
-          </ComboBox>
-          <Button Grid.Column="2" Classes="subtle" Margin="8,0,0,0" Command="{Binding NewProfileCommand}">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12,0,0,0">
+          <Border Classes="chip success" IsVisible="{Binding SelectedProfileIsDeployed}">
             <StackPanel Orientation="Horizontal" Spacing="6">
-              <PathIcon Data="{StaticResource IconPlus}" />
-              <TextBlock Text="New profile" />
+              <PathIcon Data="{StaticResource IconCheck}" Foreground="{DynamicResource SuccessBrush}" />
+              <TextBlock Text="Deployed" />
             </StackPanel>
-          </Button>
-          <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
-            <Border Classes="chip success" IsVisible="{Binding SelectedProfileIsDeployed}">
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <PathIcon Data="{StaticResource IconCheck}" Foreground="{DynamicResource SuccessBrush}" />
-                <TextBlock Text="Deployed" />
-              </StackPanel>
-            </Border>
-            <Border Classes="chip warning" IsVisible="{Binding HasPendingChanges}">
-              <TextBlock Text="{Binding PendingChip}" />
-            </Border>
-          </StackPanel>
-        </Grid>
+          </Border>
+          <Border Classes="chip warning" IsVisible="{Binding HasPendingChanges}">
+            <TextBlock Text="{Binding PendingChip}" />
+          </Border>
+        </StackPanel>
         <ListBox Classes="tabs" ItemsSource="{Binding Sections}" SelectedItem="{Binding SelectedSection}" AutomationProperties.Name="Game sections">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:WorkspaceSection">
@@ -124,7 +108,7 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
-      </StackPanel>
+      </Grid>
     </Border>
     <Border DockPanel.Dock="Top" Classes="divider" />
 
@@ -221,7 +205,7 @@
 
           <Expander Header="How deploying works">
             <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="21" Margin="0,4,0,0"
-                       Text="Mods are stored once in ModIt's library. Deploying makes the game folder match the selected profile: files are linked (or copied), originals that would be overwritten are backed up first, and every step is recorded so an interruption can be undone. Restore game folder removes everything ModIt placed and puts the originals back." />
+                       Text="Mods are stored once in ModIt's library. Deploying makes the game folder match this modlist: files are linked (or copied), originals that would be overwritten are backed up first, and every step is recorded so an interruption can be undone. Restore game folder removes everything ModIt placed and puts the originals back." />
           </Expander>
         </StackPanel>
       </ScrollViewer>
@@ -237,7 +221,7 @@
           <!-- Find and sort, on their own row so they fit at any window size. -->
           <StackPanel Grid.Row="1" Grid.ColumnSpan="4" Orientation="Horizontal" Spacing="10" Margin="0,14,0,0">
             <TextBox Classes="search" Width="260" VerticalAlignment="Center"
-                     Text="{Binding ModSearch}" PlaceholderText="Find a mod" AutomationProperties.Name="Find a mod in this profile" />
+                     Text="{Binding ModSearch}" PlaceholderText="Find a mod" AutomationProperties.Name="Find a mod in this modlist" />
             <TextBlock Classes="caption" Text="Sort by" VerticalAlignment="Center" Margin="8,0,0,0" />
             <ComboBox ItemsSource="{Binding ModSortOptions}" SelectedItem="{Binding ModSort}" MinWidth="200" VerticalAlignment="Center"
                       AutomationProperties.Name="Sort mods by" />
@@ -245,7 +229,7 @@
                        Text="Switch to Load order to move mods up or down." />
           </StackPanel>
           <Button Grid.Column="2" Command="{Binding CheckDependenciesCommand}" IsVisible="{Binding CanCheckDependencies}" Margin="0,0,10,0" VerticalAlignment="Center"
-                  ToolTip.Tip="Ask each mod's site what it requires, and add anything this profile is missing">
+                  ToolTip.Tip="Ask each mod's site what it requires, and add anything this modlist is missing">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <PathIcon Data="{StaticResource IconCheck}" />
               <TextBlock Text="Check dependencies" />
@@ -312,7 +296,7 @@
                         <PathIcon Data="{StaticResource IconDown}" />
                       </Button>
                     </StackPanel>
-                    <Button Grid.Column="5" Classes="icon" VerticalAlignment="Center" ToolTip.Tip="Remove from this profile (stays installed)"
+                    <Button Grid.Column="5" Classes="icon" VerticalAlignment="Center" ToolTip.Tip="Remove from this modlist (stays installed)"
                             Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).RemoveFromProfileCommand}" CommandParameter="{Binding}"
                             AutomationProperties.Name="{Binding Name, StringFormat='Remove {0} from profile'}">
                       <PathIcon Data="{StaticResource IconTrash}" />
@@ -327,11 +311,11 @@
         <Border Grid.Row="1" Grid.Column="1" Classes="surface" Margin="16,0,0,0" Padding="18,16">
           <DockPanel>
             <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,12">
-              <TextBlock Classes="subheading" Text="Not in this profile" />
+              <TextBlock Classes="subheading" Text="Not in this modlist" />
               <TextBlock Classes="caption" TextWrapping="Wrap" Text="Installed mods you can add." />
             </StackPanel>
             <Panel>
-              <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding !AvailableMods.Count}" Text="Every installed mod is already in this profile." />
+              <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding !AvailableMods.Count}" Text="Every installed mod is already in this modlist." />
               <ScrollViewer>
                 <ItemsControl ItemsSource="{Binding AvailableMods}">
                   <ItemsControl.ItemTemplate>

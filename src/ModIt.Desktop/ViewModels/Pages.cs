@@ -61,6 +61,9 @@ public sealed record GameSummary(string GameId, string Name, string Path, string
 
     public string ModCountText => ModCount == 1 ? "1 mod" : $"{ModCount} mods";
 
+    /// <summary>For a modlist of a game with one folder: the profile it is (opening the tile opens that one).</summary>
+    public string? ProfileName { get; init; }
+
     /// <summary>Set for a game type whose setups are grouped (e.g. one per mod loader and version): its type key.</summary>
     public string? GroupKey { get; init; }
 
@@ -241,12 +244,47 @@ internal static class GameQueries
         return result.OrderByDescending(s => s.LastActive ?? DateTimeOffset.MinValue).ToList();
     }
 
+    /// <summary>The modlists of a game with one folder: one per profile, with the game's picture. Deployed first, then by name.</summary>
+    public static List<GameSummary> ModlistsOf(ModItApp core, string gameId)
+    {
+        var game = core.ResolveGame(gameId);
+        var summary = Summaries(core).FirstOrDefault(s => s.GameId == gameId);
+        var inst = core.ResolveInstallation(gameId);
+        var deployedId = core.Library.FindDeployment(inst.Id)?.ProfileId;
+        var profiles = core.Library.ListProfiles(inst.Id);
+        return profiles.Select(p =>
+            {
+                var mods = core.Library.ListProfileMods(p.Id).Count(m => !m.ModName.StartsWith('['));
+                var deployed = p.Id == deployedId;
+                return new GameSummary(gameId, p.Name, inst.RootPath, deployed ? p.Name : "Nothing deployed", mods, profiles.Count)
+                {
+                    ProfileName = p.Name,
+                    ActiveProfile = p.Name,
+                    IsDeployed = deployed,
+                    StatusOverride = deployed ? "Deployed" : "Not deployed",
+                    TypeName = game.DisplayName,
+                    SettingsText = summary?.SettingsText,
+                    LastActive = p.LastDeployedAt is long at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : DateTimeOffset.FromUnixTimeMilliseconds(p.CreatedAt),
+                    ArtworkHeader = summary?.ArtworkHeader,
+                    ArtworkHero = summary?.ArtworkHero,
+                };
+            })
+            .OrderByDescending(s => s.IsDeployed).ThenBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
     /// <summary>
     /// What My Games shows: each ordinary game, and one tile per grouped game type standing for all its setups.
     /// </summary>
     public static List<GameSummary> LibraryTiles(ModItApp core, IReadOnlyList<GameSummary> summaries)
     {
-        var tiles = summaries.Where(s => s.GroupKey is null).ToList();
+        // A game with one folder opens its page of modlists (its profiles), like the games whose modlists are setups.
+        var tiles = summaries.Where(s => s.GroupKey is null).Select(s => s with
+        {
+            IsGroup = true,
+            GroupKey = GameGroupViewModel.SingleGamePrefix + s.GameId,
+            TypeName = s.ProfileCount == 1 ? "1 modlist" : $"{s.ProfileCount} modlists",
+            StatusOverride = s.IsDeployed ? $"Deployed: {s.ActiveProfile}" : "Nothing deployed",
+        }).ToList();
         foreach (var group in summaries.Where(s => s.GroupKey is not null).GroupBy(s => s.GroupKey!))
         {
             var type = core.Integrations.GameTypes.FirstOrDefault(t => t.Key == group.Key);

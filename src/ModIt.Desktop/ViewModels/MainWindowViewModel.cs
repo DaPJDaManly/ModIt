@@ -211,12 +211,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, INavigator
         }
     }
 
-    public void OpenGame(string gameId)
+    public void OpenGame(string gameId, string? profile = null)
     {
         _openingGame = true;
         SelectedNav = NavItems.First(n => n.Key == "games");
         _openingGame = false;
-        Show(new GameWorkspaceViewModel(Services, gameId));
+        Show(new GameWorkspaceViewModel(Services, gameId, profile));
     }
 
     public void OpenGameGroup(string typeKey)

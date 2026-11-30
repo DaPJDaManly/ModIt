@@ -23,7 +23,7 @@
           <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !HasRepositories}"
                      Text="Add a repository below first." />
 
-          <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" IsVisible="{Binding HasRepositories}">
+          <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" IsVisible="{Binding HasRepositories}">
             <TextBlock Grid.Row="0" Text="Repository" VerticalAlignment="Center" />
             <ComboBox Grid.Row="0" Grid.Column="1" Margin="0,0,0,10" MinWidth="320" ItemsSource="{Binding Repositories}"
                       SelectedItem="{Binding SelectedRepository}" AutomationProperties.Name="Repository">
@@ -36,12 +36,24 @@
             <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,0,0,10" MinWidth="320" ItemsSource="{Binding Games}"
                       SelectedItem="{Binding SelectedGame}" PlaceholderText="Add the game in My Games first" AutomationProperties.Name="Game">
               <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:GameSummary"><TextBlock Text="{Binding Name}" /></DataTemplate>
+                <DataTemplate x:DataType="vm:UploadGame"><TextBlock Text="{Binding Name}" /></DataTemplate>
               </ComboBox.ItemTemplate>
             </ComboBox>
 
-            <TextBlock Grid.Row="2" Text="File type" VerticalAlignment="Center" />
-            <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,0,0,10" Orientation="Horizontal" Spacing="10">
+            <TextBlock Grid.Row="2" Text="Modlist" VerticalAlignment="Center" />
+            <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,0,0,10" Orientation="Horizontal" Spacing="14">
+              <ComboBox MinWidth="320" ItemsSource="{Binding Modlists}" SelectedItem="{Binding SelectedModlist}" IsEnabled="{Binding HasModlists}"
+                        PlaceholderText="This game has no modlists yet" AutomationProperties.Name="Modlist">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:UploadModlist"><TextBlock Text="{Binding Name}" /></DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <CheckBox IsChecked="{Binding AddToModlist}" Content="{Binding AddToModlistText}" IsVisible="{Binding HasModlists}" VerticalAlignment="Center"
+                        ToolTip.Tip="After uploading, install it in this modlist too" />
+            </StackPanel>
+
+            <TextBlock Grid.Row="3" Text="File type" VerticalAlignment="Center" />
+            <StackPanel Grid.Row="3" Grid.Column="1" Margin="0,0,0,10" Orientation="Horizontal" Spacing="10">
               <ComboBox MinWidth="320" ItemsSource="{Binding FileTypes}" SelectedItem="{Binding SelectedFileType}" AutomationProperties.Name="File type">
                 <ComboBox.ItemTemplate>
                   <DataTemplate x:DataType="core:GameFileType"><TextBlock Text="{Binding Label}" /></DataTemplate>
@@ -50,22 +62,22 @@
               <TextBlock Classes="caption" Text="{Binding FileTypeDescription}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="360" />
             </StackPanel>
 
-            <TextBlock Grid.Row="3" Text="File" VerticalAlignment="Center" />
-            <StackPanel Grid.Row="3" Grid.Column="1" Margin="0,0,0,10" Orientation="Horizontal" Spacing="10">
+            <TextBlock Grid.Row="4" Text="File" VerticalAlignment="Center" />
+            <StackPanel Grid.Row="4" Grid.Column="1" Margin="0,0,0,10" Orientation="Horizontal" Spacing="10">
               <Button Content="Choose file…" Command="{Binding ChooseFileCommand}" />
               <TextBlock Text="{Binding FileName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="420" />
             </StackPanel>
 
-            <TextBlock Grid.Row="4" Text="Name" VerticalAlignment="Center" />
-            <TextBox Grid.Row="4" Grid.Column="1" Margin="0,0,0,10" MaxWidth="420" HorizontalAlignment="Left" MinWidth="320"
+            <TextBlock Grid.Row="5" Text="Name" VerticalAlignment="Center" />
+            <TextBox Grid.Row="5" Grid.Column="1" Margin="0,0,0,10" MaxWidth="420" HorizontalAlignment="Left" MinWidth="320"
                      Text="{Binding ModName}" PlaceholderText="e.g. Patpack" AutomationProperties.Name="Mod name" />
 
-            <TextBlock Grid.Row="5" Text="Version" VerticalAlignment="Center" />
-            <TextBox Grid.Row="5" Grid.Column="1" Margin="0,0,0,10" MaxWidth="200" HorizontalAlignment="Left" MinWidth="160"
+            <TextBlock Grid.Row="6" Text="Version" VerticalAlignment="Center" />
+            <TextBox Grid.Row="6" Grid.Column="1" Margin="0,0,0,10" MaxWidth="200" HorizontalAlignment="Left" MinWidth="160"
                      Text="{Binding Version}" PlaceholderText="e.g. 1.3.3" AutomationProperties.Name="Version" />
 
-            <TextBlock Grid.Row="6" Text="What's new" VerticalAlignment="Top" Margin="0,6,0,0" />
-            <TextBox Grid.Row="6" Grid.Column="1" MinHeight="80" AcceptsReturn="True" TextWrapping="Wrap" Width="560" HorizontalAlignment="Left"
+            <TextBlock Grid.Row="7" Text="What's new" VerticalAlignment="Top" Margin="0,6,0,0" />
+            <TextBox Grid.Row="7" Grid.Column="1" MinHeight="80" AcceptsReturn="True" TextWrapping="Wrap" Width="560" HorizontalAlignment="Left"
                      Text="{Binding Notes}" PlaceholderText="Optional notes shown on GitHub" AutomationProperties.Name="Notes" />
           </Grid>
 

@@ -1507,6 +1507,21 @@ public sealed class ModItApp
         return Library.InsertProfile(installation.Id, name, strategy);
     }
 
+    /// <summary>
+    /// Deletes a profile (a modlist of a game with one folder). Its mods stay installed in the library. When it's the one
+    /// deployed, the game folder is restored first (ModIt's files taken out, originals put back).
+    /// </summary>
+    public void DeleteProfile(string gameId, string name, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var profile = ResolveProfile(gameId, name);
+        if (Library.FindDeployment(profile.InstallationId)?.ProfileId == profile.Id)
+        {
+            Purge(gameId, progress, cancellationToken);
+        }
+
+        Library.DeleteProfile(profile.Id);
+    }
+
     public ProfileRow ResolveProfile(string gameId, string nameOrUid)
     {
         var installation = ResolveInstallation(gameId);

@@ -43,7 +43,23 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
 
     public ObservableCollection<RepositoryRowViewModel> Repositories { get; } = [];
 
-    public ObservableCollection<GameSummary> Games { get; } = [];
+    /// <summary>The games (one entry per game, however many modlists it has).</summary>
+    public ObservableCollection<UploadGame> Games { get; } = [];
+
+    /// <summary>The selected game's modlists.</summary>
+    public ObservableCollection<UploadModlist> Modlists { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AddToModlistText))]
+    public partial UploadModlist? SelectedModlist { get; set; }
+
+    /// <summary>After uploading, also install the file in the chosen modlist (on by default).</summary>
+    [ObservableProperty]
+    public partial bool AddToModlist { get; set; } = true;
+
+    public string AddToModlistText => SelectedModlist is { } m ? $"Also add it to \"{m.Name}\"" : "Also add it to the modlist";
+
+    public bool HasModlists => Modlists.Count > 0;
 
     public bool HasRepositories => Repositories.Count > 0;
 
@@ -67,9 +83,21 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(UploadCommand))]
-    public partial GameSummary? SelectedGame { get; set; }
+    public partial UploadGame? SelectedGame { get; set; }
 
-    partial void OnSelectedGameChanged(GameSummary? value) => LoadFileTypes();
+    partial void OnSelectedGameChanged(UploadGame? value)
+    {
+        var keep = SelectedModlist;
+        Modlists.Clear();
+        foreach (var m in value?.Modlists ?? [])
+        {
+            Modlists.Add(m);
+        }
+
+        SelectedModlist = Modlists.FirstOrDefault(m => m == keep) ?? Modlists.FirstOrDefault();
+        OnPropertyChanged(nameof(HasModlists));
+        LoadFileTypes();
+    }
 
     /// <summary>The kinds of file the selected game takes (from its game plugin, e.g. mods, resource packs, shader packs).</summary>
     public ObservableCollection<GameFileType> FileTypes { get; } = [];
@@ -87,20 +115,7 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
     {
         var keep = SelectedFileType?.Id;
         FileTypes.Clear();
-        IReadOnlyList<GameFileType> types = [];
-        if (SelectedGame is { } game)
-        {
-            try
-            {
-                var row = Services.Core.ResolveGame(game.GameId);
-                var gameType = GameDefinition.FromJson(row.DefinitionJson).GameType;
-                types = Services.Core.Integrations.GameTypes.FirstOrDefault(t => t.PluginId == row.PluginId && t.GameType == gameType)?.FileTypes ?? [];
-            }
-            catch (ModItException)
-            {
-                // the game is gone; nothing to offer but mods
-            }
-        }
+        var types = SelectedGame?.FileTypes ?? [];
 
         foreach (var t in types.Count > 0 ? types : [ModsOnly])
         {
@@ -147,15 +162,15 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
 
     public override async Task LoadAsync()
     {
-        var games = await Task.Run(() => GameQueries.Summaries(Services.Core));
-        var keepGame = SelectedGame?.GameId;
+        var games = await Task.Run(() => UploadGames(Services.Core));
+        var keepGame = SelectedGame?.Key;
         Games.Clear();
         foreach (var g in games)
         {
             Games.Add(g);
         }
 
-        SelectedGame = Games.FirstOrDefault(g => g.GameId == keepGame) ?? (Games.Count == 1 ? Games[0] : null);
+        SelectedGame = Games.FirstOrDefault(g => g.Key == keepGame) ?? (Games.Count == 1 ? Games[0] : null);
         Refresh();
     }
 
@@ -397,6 +412,41 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
         return new ModFileInfo(null, null, []);
     }
 
+    /// <summary>The games on the upload page: games whose modlists are setups grouped by type, others one by one.</summary>
+    public static List<UploadGame> UploadGames(ModItApp core)
+    {
+        var result = new List<UploadGame>();
+        foreach (var g in core.Library.ListGames())
+        {
+            var definition = GameDefinition.FromJson(g.DefinitionJson);
+            var type = core.Integrations.GameTypes.FirstOrDefault(t => t.PluginId == g.PluginId && t.GameType == definition.GameType);
+            var installation = core.Library.ListInstallations(g.Id).FirstOrDefault();
+            var profiles = installation is null ? [] : core.Library.ListProfiles(installation.Id);
+            var deployed = installation is null ? null : core.Library.FindDeployment(installation.Id)?.ProfileId;
+            if (type is { ManagedFolder: not null })
+            {
+                // A modlist is this setup; its mods go in the profile it shows (the deployed one, else the first).
+                var modlist = new UploadModlist(g.GameId, (profiles.FirstOrDefault(p => p.Id == deployed) ?? profiles.FirstOrDefault())?.Name, g.DisplayName);
+                if (result.FirstOrDefault(r => r.Key == type.Key) is { } existing)
+                {
+                    result[result.IndexOf(existing)] = existing with { Modlists = [.. existing.Modlists, modlist] };
+                }
+                else
+                {
+                    result.Add(new UploadGame(type.Key, type.DisplayName, core.GameKey(g.GameId), type.FileTypes, [modlist]));
+                }
+            }
+            else
+            {
+                result.Add(new UploadGame(GameGroupViewModel.SingleGamePrefix + g.GameId, g.DisplayName, core.GameKey(g.GameId), type?.FileTypes ?? [],
+                    profiles.Select(p => new UploadModlist(g.GameId, p.Name, p.Name)).ToList()));
+            }
+        }
+
+        return result.Select(r => r with { Modlists = r.Modlists.OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase).ToList() })
+            .OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
     private bool CanUpload => !IsUploading && SelectedRepository is not null && SelectedGame is not null && FilePath is not null &&
                               ModName.Trim().Length > 0 && Version.Trim().Length > 0;
 
@@ -405,7 +455,8 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
     {
         var repo = SelectedRepository!;
         var game = SelectedGame!;
-        var gameKey = Services.Core.GameKey(game.GameId);
+        var modlist = AddToModlist ? SelectedModlist : null;
+        var gameKey = game.GameKey;
         if (gameKey is null)
         {
             Services.Notifications.Show(NotificationLevel.Warning, "Can't upload for this game", $"{game.Name} wasn't added through a game plugin.");
@@ -429,10 +480,31 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
         try
         {
             var outcome = await Services.Jobs.Run($"Upload {mod.Name} {mod.Version}", (core, progress, ct) =>
-                core.Sources.Publish(_pluginId!, gameKey, mod, progress, ct));
-            if (outcome.Succeeded && outcome.Value is { } posted)
             {
-                ResultText = $"{mod.Name} {posted.Version} is up on {repo.Name}. Friends with ModIt see it under {game.Name} → Browse.";
+                var posted = core.Sources.Publish(_pluginId!, gameKey, mod, progress, ct);
+
+                // Into the chosen modlist too, from the group's repository like a friend would get it (so its other
+                // versions can be picked later).
+                string? added = null;
+                if (modlist is { Profile: { } profile })
+                {
+                    try
+                    {
+                        core.InstallFromSource(modlist.GameId, _pluginId!, posted.PackageId, posted.Version, profile, progress, ct);
+                        added = modlist.Name;
+                    }
+                    catch (ModItException)
+                    {
+                        // posted all the same; it can be added from Get mods
+                    }
+                }
+
+                return (posted, added);
+            });
+            if (outcome.Succeeded && outcome.Value is ({ } posted, var addedTo))
+            {
+                ResultText = $"{mod.Name} {posted.Version} is up on {repo.Name}. Friends with ModIt see it in {game.Name} under Get mods."
+                             + (addedTo is not null ? $" It's in \"{addedTo}\" too." : modlist is not null ? $" It couldn't be added to \"{modlist.Name}\"; add it from Get mods." : "");
                 ResultUrl = posted.Url;
                 Services.Notifications.Show(NotificationLevel.Success, "Uploaded", ResultText);
                 FilePath = null;
@@ -450,3 +522,12 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
         }
     }
 }
+
+/// <summary>A modlist to upload for: a game (GameId) and, for a game with one folder, which of its profiles (Profile).</summary>
+public sealed record UploadModlist(string GameId, string? Profile, string Name);
+
+/// <summary>
+/// A game on the upload page: one entry per game, whatever its modlists are (separate setups, or profiles of one
+/// folder). GameKey is null for a folder not added through a game plugin, which can't be uploaded for.
+/// </summary>
+public sealed record UploadGame(string Key, string Name, string? GameKey, IReadOnlyList<GameFileType> FileTypes, IReadOnlyList<UploadModlist> Modlists);
