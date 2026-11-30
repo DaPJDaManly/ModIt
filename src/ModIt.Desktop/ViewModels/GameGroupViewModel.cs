@@ -73,7 +73,13 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
 
     public override async Task LoadAsync()
     {
-        var all = await Task.Run(() => SingleGameId is { } id ? GameQueries.ModlistsOf(Services.Core, id) : GameQueries.Summaries(Services.Core).Where(g => g.GroupKey == TypeKey).ToList());
+        var all = await Task.Run(() =>
+        {
+            var core = Services.Core;
+            var found = SingleGameId is { } id ? GameQueries.ModlistsOf(core, id) : GameQueries.Summaries(core).Where(g => g.GroupKey == TypeKey).ToList();
+            // Which were shared before: sharing one again updates it.
+            return found.Select(g => (g.ProfileName ?? g.ActiveProfile) is { } p ? g with { SharedAs = core.SharedAs(g.GameId, p) } : g).ToList();
+        });
         Instances.Clear();
         foreach (var g in all)
         {

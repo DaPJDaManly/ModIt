@@ -140,6 +140,19 @@ public sealed class ModlistService(ModItApp app)
         return settings.Count == 0 ? null : new JsonObject { ["modit"] = new JsonObject { ["settings"] = settings } };
     }
 
+    /// <summary>
+    /// The mods of a profile a friend couldn't download when importing it as a modlist: ones added from a file, or from a
+    /// source that isn't available for this game. Their names, in priority order.
+    /// </summary>
+    public IReadOnlyList<string> NotDownloadable(string gameId, string profileName)
+    {
+        var list = Build(gameId, profileName);
+        var available = app.Sources.SourcesFor(list.Game.Id).Select(s => s.PluginId).ToHashSet(StringComparer.Ordinal);
+        return list.Mods.OrderBy(m => m.Priority)
+            .Where(m => !m.Files[0].Sources.Any(s => s["source"]?.GetValue<string>() is { } source && available.Contains(source) && s["package"] is not null))
+            .Select(m => m.Name).ToList();
+    }
+
     /// <summary>The game settings a modlist was made with (see SettingsExtension); empty for lists from elsewhere.</summary>
     public static IReadOnlyDictionary<string, string> SettingsIn(Modlist list)
     {

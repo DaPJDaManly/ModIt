@@ -142,6 +142,19 @@ public sealed partial class GitHubModsSource : SourcePlugin
             throw Fail($"Uploading the file failed (GitHub answered {upload.Status}); nothing was posted.");
         }
 
+        // Replacing (e.g. updating a shared modlist): the earlier versions are removed once the new one is up.
+        if (request.Replaces is { Length: > 0 } replaced)
+        {
+            foreach (var old in releases.Where(r => r.Meta.Id == replaced && r.Id != 0 && r.Tag != tag))
+            {
+                var removed = await Host.SendAsync(new NetFetchParams($"{Api}/repos/{repo}/releases/{old.Id}") { Method = "DELETE", Headers = JsonHeaders, Auth = TokenFor(repo) }, cancellationToken);
+                if (removed.Status is 204 or 404 && TagPattern().IsMatch(old.Tag))
+                {
+                    await Host.SendAsync(new NetFetchParams($"{Api}/repos/{repo}/git/refs/tags/{Uri.EscapeDataString(old.Tag)}") { Method = "DELETE", Headers = JsonHeaders, Auth = TokenFor(repo) }, cancellationToken);
+                }
+            }
+        }
+
         _cache.Remove(repo);
         return new SourcePublishResult(id, version, created["html_url"]?.GetValue<string>());
     }
@@ -376,7 +389,11 @@ public sealed partial class GitHubModsSource : SourcePlugin
 
             var asset = new ModAsset(a["name"]!.GetValue<string>(), url, a["size"]?.GetValue<long>() ?? 0, a["download_count"]?.GetValue<long>() ?? 0, a["digest"]?.GetValue<string>());
             return new ModRelease(meta, asset, body[..start].Trim(), r["author"]?["login"]?.GetValue<string>() ?? "",
-                r["html_url"]?.GetValue<string>(), r["published_at"]?.GetValue<string>() ?? "");
+                r["html_url"]?.GetValue<string>(), r["published_at"]?.GetValue<string>() ?? "")
+            {
+                Id = r["id"]?.GetValue<long>() ?? 0,
+                Tag = r["tag_name"]?.GetValue<string>() ?? "",
+            };
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or NullReferenceException)
         {
@@ -421,6 +438,9 @@ public sealed partial class GitHubModsSource : SourcePlugin
 
     [GeneratedRegex("^[a-z][a-z0-9-]{0,23}$")]
     private static partial Regex TypePattern();
+
+    [GeneratedRegex("^[a-z0-9-]{1,60}-v[0-9A-Za-z][0-9A-Za-z._+-]{0,39}$")]
+    private static partial Regex TagPattern();
 }
 
 public sealed record ModMeta(string Game, string Id, string Name, string Version, IReadOnlyList<ModRequirement> Requires)
@@ -443,4 +463,9 @@ public sealed record ModAsset(string Name, string Url, long Size, long DownloadC
 public sealed record ModRelease(ModMeta Meta, ModAsset Asset, string Notes, string Author, string? HtmlUrl, string PublishedAt)
 {
     public string Repo { get; init; } = "";
+
+    /// <summary>GitHub's id for the release and its tag (to remove it when a newer version replaces it).</summary>
+    public long Id { get; init; }
+
+    public string Tag { get; init; } = "";
 }

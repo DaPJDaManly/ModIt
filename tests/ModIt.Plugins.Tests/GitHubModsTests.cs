@@ -147,6 +147,19 @@ public sealed class GitHubModsTests : IAsyncDisposable
         Assert.DoesNotContain(core.Sources.Search(Source, key, "", 10, CancellationToken.None), p => p.PackageId == "our-pack");
         Assert.Equal("our-pack", Assert.Single(core.Sources.Search(Source, key, "", 10, CancellationToken.None, new Dictionary<string, string> { ["contentType"] = "modlist" })).PackageId);
 
+        // Updating it (Update Modlist) replaces the shared version: the new one is posted, then the old release and tag go.
+        var updated = core.Sources.Publish(Source, key, new ModToPublish(ModZip("Our pack v2.mwlist", "{\"v\":2}"), "Our pack", "2026.12.1-0900", null)
+        {
+            FileType = "modlist",
+            Replaces = "our-pack",
+        }, null, CancellationToken.None);
+        var listed = Assert.Single(core.Sources.Search(Source, key, "", 10, CancellationToken.None, new Dictionary<string, string> { ["contentType"] = "modlist" }));
+        Assert.Equal(("our-pack", "2026.12.1-0900"), (listed.PackageId, listed.LatestVersion));
+        Assert.Equal("2026.12.1-0900", updated.Version);
+        Assert.Single(_web.Releases, r => r["tag_name"]!.GetValue<string>().StartsWith("our-pack-v", StringComparison.Ordinal));
+        Assert.Contains(_web.Requests, r => r.Method == "DELETE" && r.Path.EndsWith("/git/refs/tags/our-pack-v2026.11.30-1200", StringComparison.Ordinal));
+        Assert.Contains(_web.Releases, r => r["tag_name"]!.GetValue<string>() == "cool-mod-v1.1.0"); // other packages untouched
+
         // Other games don't see it.
         Assert.Empty(core.Sources.Search(Source, "modit.game.repo:repo", "", 10, CancellationToken.None));
 

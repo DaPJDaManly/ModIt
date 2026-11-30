@@ -64,6 +64,12 @@ public sealed record GameSummary(string GameId, string Name, string Path, string
     /// <summary>For a modlist of a game with one folder: the profile it is (opening the tile opens that one).</summary>
     public string? ProfileName { get; init; }
 
+    /// <summary>Where this modlist was shared before (sharing it again updates that one); null if never.</summary>
+    public SharedModlist? SharedAs { get; init; }
+
+    /// <summary>The button share mode shows on the modlist.</summary>
+    public string ShareText => SharedAs is null ? "Share Modlist" : "Update Modlist";
+
     /// <summary>Set for a game type whose setups are grouped (e.g. one per mod loader and version): its type key.</summary>
     public string? GroupKey { get; init; }
 

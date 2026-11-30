@@ -272,8 +272,26 @@ public sealed class BrowseAndPlayTests : IDisposable
         await page.ImportModlistFileCommand.ExecuteAsync(null);
         Assert.NotNull(_core.Library.FindProfile(_core.ResolveInstallation("tg").Id, "Shared setup 2"));
 
-        // Sharing needs a repository to share to: without one it says so, and share mode ends.
+        // Before sharing, every mod must be downloadable by friends: one added from a file isn't.
+        Assert.Empty(_core.Modlists.NotDownloadable("tg", "Main"));
+        var local = Path.Combine(_root, "Local-Thing-1.0.0.zip");
+        using (var zip = ZipFile.Open(local, ZipArchiveMode.Create))
+        {
+            using var w = new StreamWriter(zip.CreateEntry("plugins/local.dll").Open());
+            w.Write("local");
+        }
+
+        _core.AddModToProfile("tg", "Main", _core.InstallMod("tg", local, "Local thing", "1.0.0", ModIt.Installation.InstallPlan.Everything("game")).Mod.Name);
+        Assert.Equal(["Local thing"], _core.Modlists.NotDownloadable("tg", "Main"));
+
+        // A modlist shared before offers Update Modlist instead of Share Modlist.
+        _core.RecordShared("tg", "Shared setup", new SharedModlist("group.source", "alex/our-mods", "shared-setup", "Shared setup", "2026.11.30-1200"));
+        Assert.Equal("shared-setup", _core.SharedAs("tg", "Shared setup")?.PackageId);
         await page.LoadAsync();
+        Assert.Equal("Update Modlist", page.Instances.Single(i => i.Name == "Shared setup").ShareText);
+        Assert.Equal("Share Modlist", page.Instances.Single(i => i.Name == "Main").ShareText);
+
+        // Sharing needs a repository to share to: without one it says so, and share mode ends.
         page.ToggleSharingCommand.Execute(null);
         Assert.True(page.IsSharing);
         await page.OpenInstanceCommand.ExecuteAsync(page.Instances[0]); // in share mode, choosing a modlist shares it

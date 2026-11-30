@@ -125,10 +125,10 @@
             <Button Classes="primary shareoverlay" HorizontalAlignment="Center" VerticalAlignment="Center"
                     IsVisible="{Binding $parent[UserControl].((vm:GameGroupViewModel)DataContext).IsSharing}"
                     Command="{Binding $parent[UserControl].((vm:GameGroupViewModel)DataContext).ShareModlistCommand}" CommandParameter="{Binding}"
-                    AutomationProperties.Name="{Binding Name, StringFormat='Share {0}'}">
+                    AutomationProperties.Name="{Binding ShareText}">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <PathIcon Data="{StaticResource IconUpload}" />
-                <TextBlock Text="Share Modlist" />
+                <TextBlock Text="{Binding ShareText}" />
               </StackPanel>
             </Button>
             </Panel>

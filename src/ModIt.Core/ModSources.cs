@@ -102,6 +102,9 @@ public sealed record ModToPublish(string ArchivePath, string Name, string Versio
 
     /// <summary>The kind of file (one of the game type's FileTypes ids), so installs put it in the right place.</summary>
     public string? FileType { get; init; }
+
+    /// <summary>Earlier versions of this package (id) in the same destination are removed once it's posted: an update that replaces them.</summary>
+    public string? Replaces { get; init; }
 }
 
 public sealed record PublishedMod(string PackageId, string Version, string? Url);
@@ -205,3 +208,6 @@ public sealed record VersionOptions(IReadOnlyList<string> Choices, string? Recom
 
 /// <summary>What a mod source says about an installed mod, and which source that is.</summary>
 public sealed record InstalledPackage(string Source, SourcePackage Package);
+
+/// <summary>Where a modlist was shared: the source and destination (e.g. a repository), its package id there, name and version.</summary>
+public sealed record SharedModlist(string Source, string Target, string PackageId, string Name, string Version);

@@ -130,8 +130,14 @@ Everything about sharing a modlist is on the game's own page (click the game in 
   the modlist). A small form asks which of your group's GitHub repositories to put it in (added on **Upload Files**,
   with a token), its name, a version and optional notes. ModIt uploads a `.mwlist`: mod names, exact versions, file
   hashes and where each mod came from, never the mod files themselves. For Minecraft it also records the mod loader,
-  Minecraft version and loader version (not the memory). The page goes back to normal afterwards. Share it again with
-  a new version to update it.
+  Minecraft version and loader version (not the memory). The page goes back to normal afterwards.
+- Before sharing, ModIt checks that friends can download every mod in it, from your group's repositories or the game's
+  mod sites. Mods you added from files on your PC can't be: ModIt lists them (with **Copy list**) and doesn't share until
+  you upload them on **Upload Files** or remove them.
+- A modlist you shared before shows **Update Modlist** instead. Updating replaces the shared version in the same
+  repository: the old version is deleted from GitHub and can't be brought back, and what you upload is final for that
+  version (to change it, update again). ModIt warns you about this before uploading. Friends who already imported it
+  keep their copy.
 - **Shared modlists** lists the modlists shared for this game in the repositories you added. **Import** makes one a
   new modlist of yours.
 - **Import modlist…** does the same from a `.mwlist` file someone sent you.

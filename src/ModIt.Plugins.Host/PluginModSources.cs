@@ -269,7 +269,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
         {
             progress?.Report(new JobProgress("upload", 0, 1, mod.Name));
             var r = Call<SourcePublishResult>(sourcePluginId, Methods.SourcePublish,
-                new SourcePublishParams(gameKey, mod.Name, mod.Version, mod.Notes, handle, fileName) { Target = mod.Target, FileType = mod.FileType }, TimeSpan.FromMinutes(70), cancellationToken);
+                new SourcePublishParams(gameKey, mod.Name, mod.Version, mod.Notes, handle, fileName) { Target = mod.Target, FileType = mod.FileType, Replaces = mod.Replaces }, TimeSpan.FromMinutes(70), cancellationToken);
             manager.Audit.Record(sourcePluginId, "publish", "allowed", $"{r.PackageId} {r.Version}");
             return new PublishedMod(r.PackageId, r.Version, r.Url);
         }

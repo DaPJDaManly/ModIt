@@ -636,6 +636,9 @@ public sealed record SourcePublishParams(string GameKey, string Name, string Ver
 
     /// <summary>The kind of file (one of the game's FileTypes ids); stored with it so installs put it in the right place.</summary>
     public string? FileType { get; init; }
+
+    /// <summary>A package id whose earlier versions in the same destination are removed once this one is posted (an update that replaces them).</summary>
+    public string? Replaces { get; init; }
 }
 
 public sealed record SourcePublishResult(string PackageId, string Version, string? Url);

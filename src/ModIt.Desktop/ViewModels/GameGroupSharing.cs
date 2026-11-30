@@ -99,16 +99,51 @@ public sealed partial class GameGroupViewModel
             return;
         }
 
+        // Every mod must be downloadable by friends: from the group's repositories or the game's mod sites.
+        var gameIdToCheck = modlist.GameId;
+        var check = await Services.Jobs.Run("Check the mods can be downloaded", (core, _, _) => core.Modlists.NotDownloadable(gameIdToCheck, profile));
+        if (!check.Succeeded || check.Value is not { } stuck)
+        {
+            return;
+        }
+
+        if (stuck.Count > 0)
+        {
+            var names = string.Join("\n", stuck.Take(25).Select(n => "• " + n)) + (stuck.Count > 25 ? $"\n…and {stuck.Count - 25} more" : "");
+            if (await Services.Dialogs.ConfirmAsync(stuck.Count == 1 ? "1 mod can't be downloaded by friends" : $"{stuck.Count} mods can't be downloaded by friends",
+                    $"These were added from files on your PC, so nobody else can get them from your repositories or the game's mod sites:\n\n{names}\n\n" +
+                    "Upload them on the Upload Files page (with \"Also add it\" to this modlist) and take out the copies from files, or remove them, then share again.",
+                    "Copy list"))
+            {
+                await Services.Dialogs.CopyTextAsync(string.Join(Environment.NewLine, stuck));
+            }
+
+            return;
+        }
+
+        // Shared before (to a repository still added here): this updates that one, in the same place.
+        var previous = Services.Core.SharedAs(modlist.GameId, profile) is { } p && p.Source == uploader.PluginId
+                       && uploader.Repositories.Contains(p.Target, StringComparer.OrdinalIgnoreCase) ? p : null;
+        var verb = previous is null ? "Share" : "Update";
         var fields = new List<SettingFieldViewModel>
         {
-            new(new GameSetting("repository", "Repository", uploader.Repositories, uploader.Repositories[0], "Friends who added this repository in ModIt will see it."), null, lockedNow: false),
-            new(new GameSetting("name", "Name", [], modlist.Name, "What friends see it as."), null, lockedNow: false),
+            new(new GameSetting("repository", "Repository", previous is null ? uploader.Repositories : [previous.Target], previous?.Target ?? uploader.Repositories[0],
+                previous is null ? "Friends who added this repository in ModIt will see it." : "Where it was shared; the update replaces it there."), null, lockedNow: false),
+            new(new GameSetting("name", "Name", [], previous?.Name ?? modlist.Name, "What friends see it as."), null, lockedNow: false),
             new(new GameSetting("version", "Version", [], DateTime.Now.ToString("yyyy.M.d-HHmm", System.Globalization.CultureInfo.InvariantCulture),
-                "Share it again with a new version to update it."), null, lockedNow: false),
+                previous is null ? "Share it again later to update it." : $"The shared version now is {previous.Version}."), null, lockedNow: false),
             new(new GameSetting("notes", "What's new", [], "", "Optional, shown on GitHub."), null, lockedNow: false),
         };
-        if (!await Services.Dialogs.EditSettingsAsync($"Share \"{modlist.Name}\"",
+        if (!await Services.Dialogs.EditSettingsAsync($"{verb} \"{modlist.Name}\"",
                 "Uploads the list of mods, their versions and where to get them (no mod files). Friends import it from Shared modlists on this game's page.", fields))
+        {
+            return;
+        }
+
+        if (previous is not null && !await Services.Dialogs.ConfirmAsync($"Update \"{previous.Name}\"? This can't be undone",
+                $"The shared version {previous.Version} on {previous.Target} is deleted and replaced by this one. It can't be brought back, and what you upload now is final " +
+                "for this version: to change anything later, update the modlist again. Friends who already imported it keep their copy.",
+                "Update modlist", destructive: true))
         {
             return;
         }
@@ -137,7 +172,8 @@ public sealed partial class GameGroupViewModel
                 var file = Path.Combine(dir, string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)) + ModlistFile.Extension);
                 var list = core.Modlists.Export(gameId, profile, file, name);
                 var posted = core.Sources.Publish(uploader.PluginId, gameKey,
-                    new ModToPublish(file, name, version, notes.Length == 0 ? null : notes) { Target = repo, FileType = ModlistFileType }, progress, ct);
+                    new ModToPublish(file, name, version, notes.Length == 0 ? null : notes) { Target = repo, FileType = ModlistFileType, Replaces = previous?.PackageId }, progress, ct);
+                core.RecordShared(gameId, profile, new SharedModlist(uploader.PluginId, repo, posted.PackageId, name, posted.Version));
                 return (list.Mods.Count, posted.Url);
             }
             finally
@@ -153,8 +189,9 @@ public sealed partial class GameGroupViewModel
         });
         if (outcome.Succeeded)
         {
-            Services.Notifications.Show(NotificationLevel.Success, $"\"{name}\" shared",
-                $"{outcome.Value.Count} mod(s), on {repo}. Friends see it under Shared modlists on this game's page.");
+            Services.Notifications.Show(NotificationLevel.Success, previous is null ? $"\"{name}\" shared" : $"\"{name}\" updated",
+                $"{outcome.Value.Count} mod(s), on {repo}" + (previous is null ? "" : $", replacing version {previous.Version}") + ". Friends see it under Shared modlists on this game's page.");
+            await LoadAsync(); // it now offers Update Modlist
             if (IsShowingShared)
             {
                 await LoadSharedAsync();

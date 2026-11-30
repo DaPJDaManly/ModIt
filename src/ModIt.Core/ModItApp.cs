@@ -686,6 +686,13 @@ public sealed class ModItApp
         var definition = GameDefinition.FromJson(game.DefinitionJson);
         var fileName = Path.GetFileName(archivePath);
         var imported = Content.ImportArchive(archivePath, cancellationToken);
+        // With no origin given (e.g. a modlist reusing a file already in the library), a file ModIt already knows keeps
+        // where it came from, so it can still be updated from, and shared as coming from, its mod site.
+        if (origin is null && Library.FindArchive(imported.Sha256) is { } known && Library.GetLatestProvenance(known.Id) is { } before)
+        {
+            origin = new ArchiveOrigin(before.Source, before.SourceRef, before.Method);
+        }
+
         origin ??= new ArchiveOrigin("local", JsonSerializer.Serialize(new { file = fileName }), "import");
         var archive = Library.InsertArchive(imported.Sha256, imported.Size, fileName, _store.Id, origin.Source, origin.SourceRef, origin.Method);
 
@@ -1088,6 +1095,38 @@ public sealed class ModItApp
     }
 
     // ---------------------------------------------------------------- dismissed problems
+
+    // ================================================================ shared modlists
+
+    private string SharedFile => Path.Combine(Paths.Home, "shared-modlists.json");
+
+    private Dictionary<string, SharedModlist> ReadShared()
+    {
+        try
+        {
+            return File.Exists(SharedFile)
+                ? new Dictionary<string, SharedModlist>(JsonSerializer.Deserialize<Dictionary<string, SharedModlist>>(File.ReadAllText(SharedFile)) ?? [], StringComparer.Ordinal)
+                : new Dictionary<string, SharedModlist>(StringComparer.Ordinal);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException)
+        {
+            return new Dictionary<string, SharedModlist>(StringComparer.Ordinal);
+        }
+    }
+
+    /// <summary>Where a modlist (a game's profile) was last shared, so sharing it again updates that one; null if never.</summary>
+    public SharedModlist? SharedAs(string gameId, string profileName) =>
+        ReadShared().GetValueOrDefault(ResolveProfile(gameId, profileName).Uid);
+
+    /// <summary>Remembers where a modlist was shared (replacing what was remembered before).</summary>
+    public void RecordShared(string gameId, string profileName, SharedModlist shared)
+    {
+        var all = ReadShared();
+        all[ResolveProfile(gameId, profileName).Uid] = shared;
+        var temp = SharedFile + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(all));
+        File.Move(temp, SharedFile, overwrite: true);
+    }
 
     private string DismissedFile => Path.Combine(Paths.Home, "dismissed-problems.json");
 
