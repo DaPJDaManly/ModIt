@@ -29,13 +29,15 @@ public sealed partial class GitHubModsSource : SourcePlugin
         Task.FromResult(new SourceDescribeResult("Group mods (GitHub)", [new SourceGameDto("*", null)], "https://docs.github.com/site-policy/github-terms/github-terms-of-service")
         {
             CanPublish = true,
+            ContentTypes = ["mod", "resourcepack", "shader"], // a file uploaded as one of these kinds shows on that browse tab
         });
 
     public override async Task<SourceSearchResult> SearchAsync(SourceSearchParams request, CancellationToken cancellationToken)
     {
         var releases = await AllReleasesAsync(cancellationToken);
         var terms = request.Query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var packages = releases.Where(r => r.Meta.Game == request.GameKey)
+        var content = request.Context?.GetValueOrDefault("contentType") is { Length: > 0 } c ? c : "mod";
+        var packages = releases.Where(r => r.Meta.Game == request.GameKey && r.Meta.Content == content)
             .GroupBy(r => r.Meta.Id)
             .Select(g => (Latest: g.OrderByDescending(r => r.Meta.Version, Comparer<string>.Create(CompareVersions)).First(), All: g.ToList()))
             .Where(p => terms.All(t => p.Latest.Meta.Name.Contains(t, StringComparison.OrdinalIgnoreCase) || p.Latest.Meta.Id.Contains(t, StringComparison.OrdinalIgnoreCase)))
@@ -60,7 +62,7 @@ public sealed partial class GitHubModsSource : SourcePlugin
     {
         var r = await FindAsync(request.GameKey, request.PackageId, request.Version, cancellationToken);
         var deps = r.Meta.Requires.Select(d => new DependencyDto(d.Id, d.Version) { Source = d.Source }).ToList();
-        return new SourceReleaseDto(r.Meta.Id, r.Meta.Version, deps, r.Asset.Size);
+        return new SourceReleaseDto(r.Meta.Id, r.Meta.Version, deps, r.Asset.Size) { FileType = r.Meta.Type };
     }
 
     public override async Task<DownloadTicket> DownloadAsync(SourceDownloadParams request, CancellationToken cancellationToken)
@@ -92,6 +94,11 @@ public sealed partial class GitHubModsSource : SourcePlugin
         var tag = $"{id}-v{version}";
         var requires = await ReadRequirementsAsync(request, cancellationToken);
         var meta = new JsonObject { ["v"] = 1, ["game"] = request.GameKey, ["id"] = id, ["name"] = request.Name.Trim(), ["version"] = version };
+        if (request.FileType is { } fileType && TypePattern().IsMatch(fileType) && fileType != "mod")
+        {
+            meta["type"] = fileType;
+        }
+
         if (requires.Count > 0)
         {
             meta["requires"] = new JsonArray([.. requires.Select(d => (JsonNode)new JsonObject { ["source"] = d.Source, ["id"] = d.Id, ["version"] = d.Version })]);
@@ -246,7 +253,7 @@ public sealed partial class GitHubModsSource : SourcePlugin
         var repos = Repositories();
         if (repos.Count == 0)
         {
-            throw Fail("Add a repository on the Upload Mods page first.");
+            throw Fail("Add a repository on the Upload Files page first.");
         }
 
         if (requested is null)
@@ -256,7 +263,7 @@ public sealed partial class GitHubModsSource : SourcePlugin
 
         var wanted = NormalizeRepository(requested);
         return repos.FirstOrDefault(r => string.Equals(r, wanted, StringComparison.OrdinalIgnoreCase))
-               ?? throw Fail($"'{requested}' isn't one of your repositories. Add it on the Upload Mods page first.");
+               ?? throw Fail($"'{requested}' isn't one of your repositories. Add it on the Upload Files page first.");
     }
 
     /// <summary>The repository's own token if one is saved, otherwise the general one (the host decides; this only names it).</summary>
@@ -278,7 +285,7 @@ public sealed partial class GitHubModsSource : SourcePlugin
         var repos = Repositories();
         if (repos.Count == 0)
         {
-            throw Fail("No repositories yet. Add one on the Upload Mods page (yours, or one a friend shared).");
+            throw Fail("No repositories yet. Add one on the Upload Files page (yours, or one a friend shared).");
         }
 
         var result = new List<ModRelease>();
@@ -320,7 +327,7 @@ public sealed partial class GitHubModsSource : SourcePlugin
                 throw Fail(response.Status switch
                 {
                     404 => $"Repository '{repo}' wasn't found. Check the name, and that the repository is public.",
-                    403 or 429 => "GitHub's limit for anonymous requests was reached. Wait a while, or save a token on the Upload Mods page.",
+                    403 or 429 => "GitHub's limit for anonymous requests was reached. Wait a while, or save a token on the Upload Files page.",
                     _ => $"GitHub answered {response.Status} for {repo}.",
                 });
             }
@@ -357,7 +364,10 @@ public sealed partial class GitHubModsSource : SourcePlugin
             var requires = (m["requires"] as JsonArray ?? []).OfType<JsonObject>()
                 .Select(d => new ModRequirement(d["source"]?.GetValue<string>(), d["id"]!.GetValue<string>(), d["version"]?.GetValue<string>() ?? ""))
                 .Take(50).ToList();
-            var meta = new ModMeta(m["game"]!.GetValue<string>(), m["id"]!.GetValue<string>(), m["name"]!.GetValue<string>(), m["version"]!.GetValue<string>(), requires);
+            var meta = new ModMeta(m["game"]!.GetValue<string>(), m["id"]!.GetValue<string>(), m["name"]!.GetValue<string>(), m["version"]!.GetValue<string>(), requires)
+            {
+                Type = m["type"] is JsonValue tv && tv.TryGetValue<string>(out var type) && TypePattern().IsMatch(type) ? type : null,
+            };
             if (r["assets"] is not JsonArray { Count: > 0 } assets || assets[0] is not JsonObject a ||
                 a["browser_download_url"]?.GetValue<string>() is not { } url || !url.StartsWith("https://github.com/", StringComparison.Ordinal))
             {
@@ -408,9 +418,22 @@ public sealed partial class GitHubModsSource : SourcePlugin
 
     [GeneratedRegex("[a-z0-9]+")]
     private static partial Regex SlugParts();
+
+    [GeneratedRegex("^[a-z][a-z0-9-]{0,23}$")]
+    private static partial Regex TypePattern();
 }
 
-public sealed record ModMeta(string Game, string Id, string Name, string Version, IReadOnlyList<ModRequirement> Requires);
+public sealed record ModMeta(string Game, string Id, string Name, string Version, IReadOnlyList<ModRequirement> Requires)
+{
+    /// <summary>The kind of file the uploader chose (a game's file type, e.g. "resourcepack"); null: a mod.</summary>
+    public string? Type { get; init; }
+
+    /// <summary>
+    /// Which browse tab it shows on: resource and shader packs have their own; everything else (mods, config files,
+    /// releases from before kinds were recorded) is under mods.
+    /// </summary>
+    public string Content => Type is "resourcepack" or "shader" ? Type : "mod";
+}
 
 /// <summary>A mod this one needs; Source is the plugin that hosts it (null: the group's own mods).</summary>
 public sealed record ModRequirement(string? Source, string Id, string Version);

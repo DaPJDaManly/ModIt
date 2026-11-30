@@ -382,6 +382,43 @@ public sealed class ModItApp
         Library.UpdateGameDefinition(game.Id, updated.ToJson());
     }
 
+    /// <summary>
+    /// Records values the game integration found in the game folder (e.g. the mod loader version an older instance
+    /// runs), only for declared settings that have no value yet; a value someone chose is never replaced.
+    /// </summary>
+    private void RecordFoundSettings(long gameRowId, GameTypeDescriptor type, IReadOnlyDictionary<string, string> found)
+    {
+        var game = Library.GetGame(gameRowId);
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        var settings = new Dictionary<string, string>(definition.Settings, StringComparer.Ordinal);
+        var added = false;
+        foreach (var (key, value) in found)
+        {
+            if (type.Settings.FirstOrDefault(s => s.Key == key) is { } setting && !settings.ContainsKey(key)
+                && value.Trim() is { Length: > 0 and <= 60 } v && (setting.Options.Count == 0 || setting.Options.Contains(v, StringComparer.Ordinal)))
+            {
+                settings[key] = v;
+                added = true;
+            }
+        }
+
+        if (!added)
+        {
+            return;
+        }
+
+        Library.UpdateGameDefinition(game.Id, new GameDefinition
+        {
+            Roots = definition.Roots,
+            DefaultInstallPlan = definition.DefaultInstallPlan,
+            GameType = definition.GameType,
+            LaunchUri = definition.LaunchUri,
+            Settings = settings,
+            Managed = definition.Managed,
+            Launch = definition.Launch,
+        }.ToJson());
+    }
+
     /// <summary>Only declared settings are kept; choices must be one of the options; missing values take their default.</summary>
     private static Dictionary<string, string> CheckSettings(GameTypeDescriptor type, IReadOnlyDictionary<string, string>? settings)
     {
@@ -597,8 +634,8 @@ public sealed class ModItApp
     // ================================================================ mods
 
     public InstallResult InstallMod(string gameId, string archivePath, string? modName = null, string? version = null, InstallPlan? plan = null,
-        CancellationToken cancellationToken = default, string? packageHint = null, ArchiveOrigin? origin = null) =>
-        InstallModCore(gameId, archivePath, modName, version, plan, cancellationToken, packageHint, origin, splitTo: null)!;
+        CancellationToken cancellationToken = default, string? packageHint = null, ArchiveOrigin? origin = null, string? fileType = null) =>
+        InstallModCore(gameId, archivePath, modName, version, plan, cancellationToken, packageHint, origin, splitTo: null, fileType)!;
 
     /// <summary>
     /// Installs an archive the user chose. When the game's integration says it's a collection of separate mods (e.g. a
@@ -643,7 +680,7 @@ public sealed class ModItApp
     }
 
     private InstallResult? InstallModCore(string gameId, string archivePath, string? modName, string? version, InstallPlan? plan,
-        CancellationToken cancellationToken, string? packageHint, ArchiveOrigin? origin, string? splitTo)
+        CancellationToken cancellationToken, string? packageHint, ArchiveOrigin? origin, string? splitTo, string? fileType = null)
     {
         var game = ResolveGame(gameId);
         var definition = GameDefinition.FromJson(game.DefinitionJson);
@@ -664,7 +701,7 @@ public sealed class ModItApp
             }
             else if (useIntegration)
             {
-                proposal = Integrations.PlanInstall(game.PluginId, definition.GameType!, root, files, fileName, packageHint, definition.Settings, cancellationToken);
+                proposal = Integrations.PlanInstall(game.PluginId, definition.GameType!, root, files, fileName, packageHint, definition.Settings, fileType, cancellationToken);
                 chosen = proposal.Plan;
                 if (splitTo is not null && proposal.Split.Count > 1)
                 {
@@ -1153,6 +1190,7 @@ public sealed class ModItApp
             "remove" => action.Mods.Count > 0 && action.Mods.All(names.Contains),
             "change-version" => action.Mods.Count > 0 && SourceOf(gameId, profileName, action.Mods[0]) is not null,
             "install" => action.ModId is not null && GameKey(gameId) is { } key && Sources.SourcesFor(key).Count > 0,
+            "settings" => true, // opens the game's settings (e.g. to pick another mod loader version)
             _ => false,
         };
     }
@@ -1409,7 +1447,7 @@ public sealed class ModItApp
                     var file = Sources.Download(source, gameKey, release, downloadDir, progress, cancellationToken, context);
                     var origin = new ArchiveOrigin(source,
                         JsonSerializer.Serialize(new { package = release.PackageId, version = release.Version }), "direct");
-                    InstallMod(gameId, file, release.PackageId, release.Version, null, cancellationToken, $"{release.PackageId}-{release.Version}", origin);
+                    InstallMod(gameId, file, release.PackageId, release.Version, null, cancellationToken, $"{release.PackageId}-{release.Version}", origin, release.FileType);
                     File.Delete(file);
                 }
 
@@ -1541,6 +1579,18 @@ public sealed class ModItApp
         return new DeploymentPreview(plan, conflicts) { Generated = generated };
     }
 
+    /// <summary>
+    /// The problems the game integration would report for the profile with some settings changed (e.g. before changing
+    /// the mod loader version), without changing anything.
+    /// </summary>
+    public IReadOnlyList<GameDiagnostic> ProblemsWithSettings(string gameId, string profile, IReadOnlyDictionary<string, string> settings)
+    {
+        var p = ResolveProfile(gameId, profile);
+        var installation = Library.GetInstallation(p.InstallationId);
+        var (_, _, generated) = BuildDesired(gameId, installation, p, stageGenerated: false, CancellationToken.None, settings);
+        return generated?.Diagnostics ?? [];
+    }
+
     public const string GeneratedModName = "[generated]";
 
     /// <summary>
@@ -1549,7 +1599,7 @@ public sealed class ModItApp
     /// (as a deterministic archive) so deployment, verification and rollback treat it the same way.
     /// </summary>
     private (IReadOnlyList<DesiredFile> Desired, IReadOnlyList<FileConflict> Conflicts, GeneratedFiles? Generated) BuildDesired(
-        string gameId, InstallationRow installation, ProfileRow profile, bool stageGenerated, CancellationToken cancellationToken)
+        string gameId, InstallationRow installation, ProfileRow profile, bool stageGenerated, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? settingsOverride = null)
     {
         var resolution = ConflictResolver.Resolve(Library.GetProfileFiles(profile.Id));
         var game = Library.GetGame(installation.GameId);
@@ -1570,9 +1620,16 @@ public sealed class ModItApp
             resolution.Desired.Select(d => new GenerationFile(d.RootId, d.RelPath, Paths.StagingFile(d.StagingUid, d.RootId, d.RelPath),
                 modByStaging.GetValueOrDefault(d.StagingId, "?"))).ToList(),
             removed,
-            mods.Select(m => (m.ModName, (int)m.Priority)).ToList()) { Settings = definition.Settings };
+            mods.Select(m => (m.ModName, (int)m.Priority)).ToList())
+        {
+            Settings = settingsOverride is null ? definition.Settings : definition.Settings.Concat(settingsOverride).GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Last().Value, StringComparer.Ordinal),
+        };
 
         var generated = Integrations.GenerateFiles(game.PluginId, definition.GameType!, context, cancellationToken);
+        if (settingsOverride is null && generated is { FoundSettings.Count: > 0 })
+        {
+            RecordFoundSettings(game.Id, type, generated.FoundSettings);
+        }
         if (generated is null || generated.Files.Count == 0)
         {
             return (resolution.Desired, resolution.Conflicts, generated);

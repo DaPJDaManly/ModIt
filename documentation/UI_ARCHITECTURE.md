@@ -181,7 +181,7 @@ Wizards are view documents returned by `game/planInstall` (`wizard` field): step
 - **My Games:** grid or list with search, sorting, Steam artwork, and an add panel listing games found through Steam.
 - **Modlists:** import with a review step, Save as modlist, Compare (grouped as missing, only yours and different), and a library of saved and imported lists with their revisions. Drop a `.mwlist` on the page to open it.
 - **Downloads:** install from a file (choose or drop, then confirm the game), plus Active, Completed and Failed tabs. Running jobs show size and speed while downloading; failed or cancelled jobs can be retried.
-- **Upload Mods:** see USER_GUIDE.md.
+- **Upload Files:** see USER_GUIDE.md.
 - **Community:** honest cards for what works now (shared modlists, group mods) and what's planned.
 - **Plugins:** a searchable, filterable list with details (permissions as toggles, settings, recent activity, technical details).
 - **Settings:** categories with search: Appearance, Storage, Plugins & security, Troubleshooting, About.

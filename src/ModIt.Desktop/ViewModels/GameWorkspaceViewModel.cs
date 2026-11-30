@@ -291,10 +291,8 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             : DefaultSections(type);
         // A browse tab only when some mod source can browse what it shows (mods, shader packs, …).
         var wanted = views.Where(s => s.Kind != "browse" || sources.Any(src => src.ContentTypes.Contains(s.Content))).ToList();
-        if (type is { Settings.Count: > 0 })
-        {
-            wanted.Add(new WorkspaceSection("game-settings", "Settings", "IconSettings") { Kind = "game-settings" }); // last, for every game with settings
-        }
+        // Last, for every game: its settings, editable files and where it's installed.
+        wanted.Add(new WorkspaceSection("game-settings", "Settings", "IconSettings") { Kind = "game-settings" });
 
         if (wanted.Select(s => s.Id).SequenceEqual(Sections.Select(s => s.Id)))
         {
@@ -539,6 +537,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     {
         var type = GameType();
         var values = Services.Core.SettingsOf(_gameId);
+        _settingsShown = values;
         SettingsSummary = type is { Settings.Count: > 0 }
             ? string.Join(" · ", type.Settings.Select(s => $"{s.Label}: {(s.Kind == "memory" && values.GetValueOrDefault(s.Key, s.Default ?? "") is { Length: > 0 } gb ? gb + " GB" : values.GetValueOrDefault(s.Key, "not set"))}"))
             : null;
@@ -547,6 +546,24 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         foreach (var s in type?.Settings ?? [])
         {
             SettingsFields.Add(new SettingFieldViewModel(s, values.GetValueOrDefault(s.Key), lockedNow: s.Locked, memory));
+        }
+
+        // Choices that come from the game plugin (e.g. the mod loader's builds), with the current one kept selected.
+        if (type is not null && SettingsFields.Any(f => f.IsDynamic && !f.IsLocked))
+        {
+            SettingFieldViewModel.WireDynamic(SettingsFields.ToList(), (key, current) => Services.Core.SettingOptions(type, key, current), keepCurrent: true);
+        }
+    }
+
+    /// <summary>The settings the Settings tab shows, to notice when the game plugin fills one in (e.g. an older instance's loader version).</summary>
+    private IReadOnlyDictionary<string, string>? _settingsShown;
+
+    private void RefreshSettingsIfChanged()
+    {
+        var now = Services.Core.SettingsOf(_gameId);
+        if (_settingsShown is null || now.Count != _settingsShown.Count || now.Any(p => _settingsShown.GetValueOrDefault(p.Key) != p.Value))
+        {
+            RefreshSettings();
         }
     }
 
@@ -572,6 +589,32 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         var before = Services.Core.SettingsOf(_gameId);
         IReadOnlyDictionary<string, string> settings = SettingsFields.ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal);
 
+        // A setting that means installing something else (e.g. another mod loader version): say what happens, and which
+        // problems it would cause with the mods in this profile, before changing anything.
+        var reinstall = type.Settings.Where(s => s.NeedsSetup && settings.GetValueOrDefault(s.Key, "") is { Length: > 0 } v && v != before.GetValueOrDefault(s.Key, "")).ToList();
+        if (reinstall.Count > 0)
+        {
+            var profile = SelectedProfile?.Name;
+            JobOutcome<List<GameDiagnostic>>? check = profile is null
+                ? null
+                : await Services.Jobs.Run("Check the mods with the new settings", (core, _, _) =>
+                {
+                    var now = core.ProblemsWithSettings(_gameId, profile, before).Select(d => (d.Code, d.Message)).ToHashSet();
+                    return core.ProblemsWithSettings(_gameId, profile, settings).Where(d => d.Severity == "error" && !now.Contains((d.Code, d.Message))).ToList();
+                });
+            var added = check is { Succeeded: true, Value: { } list } ? list : [];
+            var what = string.Join(", ", reinstall.Select(s => $"{s.Label.ToLowerInvariant()} {settings[s.Key]}"));
+            var message = $"ModIt will set {DisplayName} up again with {what}." + (added.Count == 0
+                ? (profile is null ? "" : $" No mods in \"{profile}\" have a problem with it.")
+                : $"\n\nWith it, {(added.Count == 1 ? "this problem comes" : $"these {added.Count} problems come")} up in \"{profile}\":\n" +
+                  string.Join("\n", added.Take(8).Select(d => "• " + d.Message)) + (added.Count > 8 ? $"\n• …and {added.Count - 8} more" : ""));
+            if (!await Services.Dialogs.ConfirmAsync(added.Count == 0 ? $"Change the {reinstall[0].Label.ToLowerInvariant()}?" : "Some mods won't work with this",
+                    message, added.Count == 0 ? "Change" : "Change anyway"))
+            {
+                return;
+            }
+        }
+
         var outcome = await Services.Jobs.Run("Change game settings", (core, _, _) =>
         {
             core.UpdateGameSettings(_gameId, settings);
@@ -591,6 +634,22 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             }
 
             BrowseResults.Clear();
+            if (reinstall.Count > 0 && changed.All(k => reinstall.Any(s => s.Key == k) || Services.Core.AppliesWhenStarting(_gameId, k)))
+            {
+                // Already agreed to above: install it now (or, for a folder ModIt doesn't set up, say so).
+                if (IsManaged)
+                {
+                    await RepairCommand.ExecuteAsync(null);
+                }
+                else
+                {
+                    Services.Notifications.Show(NotificationLevel.Success, "Settings saved", "Install that version in the game's own launcher; ModIt checks the mods against it.");
+                }
+
+                await RefreshProfileAsync();
+                return;
+            }
+
             Services.Notifications.Show(NotificationLevel.Success, "Settings saved", "New searches and installs use the new settings. Mods you already have aren't changed.");
             if (IsManaged && changed.Count > 0 && await Services.Dialogs.ConfirmAsync("Set up for the new settings?",
                     $"{DisplayName} needs the matching game version and mod loader before it can start with these settings. ModIt can download and set them up now.", "Set up now"))
@@ -1128,6 +1187,12 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             return;
         }
 
+        if (fix.Action.Kind == "settings")
+        {
+            ChangeSettings(); // e.g. to choose another mod loader version
+            return;
+        }
+
         var profile = selected.Name;
         string? version = null;
         if (fix.Action.Kind == "change-version")
@@ -1471,6 +1536,8 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         {
             return; // selection changed while loading; a newer refresh is on its way
         }
+
+        RefreshSettingsIfChanged(); // checking the mods may have filled in a setting (e.g. an older instance's loader version)
 
         Mods.Clear();
         for (var i = 0; i < data.rows.Count; i++)

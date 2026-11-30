@@ -1,14 +1,15 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ModIt.Desktop.ViewModels"
+             xmlns:core="using:ModIt.Core"
              x:Class="ModIt.Desktop.Views.UploadView"
              x:DataType="vm:UploadViewModel">
   <ScrollViewer>
     <StackPanel Margin="{StaticResource PagePadding}" Spacing="24" MaxWidth="{StaticResource PageMaxWidth}">
       <StackPanel Spacing="4">
-        <TextBlock Classes="title" Text="Upload Mods" />
+        <TextBlock Classes="title" Text="Upload Files" />
         <TextBlock Classes="muted" TextWrapping="Wrap"
-                   Text="Share your own mods through GitHub repositories. Friends with ModIt who add the same repository see your mods under Browse and install them with one click; anything your mod needs from Thunderstore comes along automatically." />
+                   Text="Share your own mods, resource packs and other files through GitHub repositories. Choose what kind of file it is, so it goes in the right place when friends install it. Friends with ModIt who add the same repository see your mods under Browse and install them with one click; anything your mod needs from Thunderstore comes along automatically." />
       </StackPanel>
 
       <Border Classes="callout warning" IsVisible="{Binding Unavailable}">
@@ -18,11 +19,11 @@
       <!-- Upload -->
       <Border Classes="card" IsVisible="{Binding Available}">
         <StackPanel Spacing="12">
-          <TextBlock Classes="heading" Text="Upload a mod" />
+          <TextBlock Classes="heading" Text="Upload a file" />
           <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !HasRepositories}"
                      Text="Add a repository below first." />
 
-          <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" IsVisible="{Binding HasRepositories}">
+          <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" IsVisible="{Binding HasRepositories}">
             <TextBlock Grid.Row="0" Text="Repository" VerticalAlignment="Center" />
             <ComboBox Grid.Row="0" Grid.Column="1" Margin="0,0,0,10" MinWidth="320" ItemsSource="{Binding Repositories}"
                       SelectedItem="{Binding SelectedRepository}" AutomationProperties.Name="Repository">
@@ -39,22 +40,32 @@
               </ComboBox.ItemTemplate>
             </ComboBox>
 
-            <TextBlock Grid.Row="2" Text="Mod file" VerticalAlignment="Center" />
+            <TextBlock Grid.Row="2" Text="File type" VerticalAlignment="Center" />
             <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,0,0,10" Orientation="Horizontal" Spacing="10">
+              <ComboBox MinWidth="320" ItemsSource="{Binding FileTypes}" SelectedItem="{Binding SelectedFileType}" AutomationProperties.Name="File type">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="core:GameFileType"><TextBlock Text="{Binding Label}" /></DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <TextBlock Classes="caption" Text="{Binding FileTypeDescription}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="360" />
+            </StackPanel>
+
+            <TextBlock Grid.Row="3" Text="File" VerticalAlignment="Center" />
+            <StackPanel Grid.Row="3" Grid.Column="1" Margin="0,0,0,10" Orientation="Horizontal" Spacing="10">
               <Button Content="Choose file…" Command="{Binding ChooseFileCommand}" />
               <TextBlock Text="{Binding FileName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="420" />
             </StackPanel>
 
-            <TextBlock Grid.Row="3" Text="Name" VerticalAlignment="Center" />
-            <TextBox Grid.Row="3" Grid.Column="1" Margin="0,0,0,10" MaxWidth="420" HorizontalAlignment="Left" MinWidth="320"
+            <TextBlock Grid.Row="4" Text="Name" VerticalAlignment="Center" />
+            <TextBox Grid.Row="4" Grid.Column="1" Margin="0,0,0,10" MaxWidth="420" HorizontalAlignment="Left" MinWidth="320"
                      Text="{Binding ModName}" PlaceholderText="e.g. Patpack" AutomationProperties.Name="Mod name" />
 
-            <TextBlock Grid.Row="4" Text="Version" VerticalAlignment="Center" />
-            <TextBox Grid.Row="4" Grid.Column="1" Margin="0,0,0,10" MaxWidth="200" HorizontalAlignment="Left" MinWidth="160"
+            <TextBlock Grid.Row="5" Text="Version" VerticalAlignment="Center" />
+            <TextBox Grid.Row="5" Grid.Column="1" Margin="0,0,0,10" MaxWidth="200" HorizontalAlignment="Left" MinWidth="160"
                      Text="{Binding Version}" PlaceholderText="e.g. 1.3.3" AutomationProperties.Name="Version" />
 
-            <TextBlock Grid.Row="5" Text="What's new" VerticalAlignment="Top" Margin="0,6,0,0" />
-            <TextBox Grid.Row="5" Grid.Column="1" MinHeight="80" AcceptsReturn="True" TextWrapping="Wrap" Width="560" HorizontalAlignment="Left"
+            <TextBlock Grid.Row="6" Text="What's new" VerticalAlignment="Top" Margin="0,6,0,0" />
+            <TextBox Grid.Row="6" Grid.Column="1" MinHeight="80" AcceptsReturn="True" TextWrapping="Wrap" Width="560" HorizontalAlignment="Left"
                      Text="{Binding Notes}" PlaceholderText="Optional notes shown on GitHub" AutomationProperties.Name="Notes" />
           </Grid>
 

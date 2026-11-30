@@ -84,6 +84,13 @@ public sealed record GameTypeInfo
     /// <summary>Small files in the game folder people can edit in ModIt (e.g. a game's options or its saved servers).</summary>
     public IReadOnlyList<GameDocumentDto> Documents { get; init; } = [];
 
+    /// <summary>
+    /// The kinds of files a mod for this game can be (e.g. mods, resource packs, shader packs), offered when uploading a
+    /// file so it lands in the right place for whoever installs it (PlanInstallParams.FileType). The first is the default.
+    /// Empty: one kind (mods).
+    /// </summary>
+    public IReadOnlyList<FileTypeDto> FileTypes { get; init; } = [];
+
     public required string DisplayName { get; init; }
 
     public string? Description { get; init; }
@@ -281,7 +288,13 @@ public sealed record GameSettingDto(string Key, string Label, IReadOnlyList<stri
     /// chosen loader and game version). Options is then empty here.
     /// </summary>
     public IReadOnlyList<string> OptionsFrom { get; init; } = [];
+
+    /// <summary>Changing it means setting the game up again (game/setup), e.g. a different mod loader version to install.</summary>
+    public bool NeedsSetup { get; init; }
 }
+
+/// <summary>A kind of file for a game (see GameTypeInfo.FileTypes). Id: lowercase letters, digits and '-'.</summary>
+public sealed record FileTypeDto(string Id, string Label, string? Description = null);
 
 /// <summary>Deploy the whole archive file (not extracted) at Path under Root, e.g. a .jar the game loads directly.</summary>
 public sealed record WholeArchiveDto(string Root, string Path);
@@ -329,7 +342,8 @@ public sealed record DiagnosticDto(string Severity, string Code, string Message,
 /// <summary>
 /// A suggested fix. Kind "remove": take <see cref="Mods"/> (ModIt mod names) out of the profile. "install": find
 /// <see cref="ModId"/> on the game's mod sources and add it. "change-version": let the user pick another version of
-/// Mods[0] from its source; <see cref="Range"/> says what's needed, for display.
+/// Mods[0] from its source; <see cref="Range"/> says what's needed, for display. "settings": open the game's settings
+/// (e.g. to choose another mod loader version).
 /// </summary>
 public sealed record DiagnosticActionDto(string Kind, string Label)
 {
@@ -375,6 +389,12 @@ public sealed record GenerateFilesResult
 
     /// <summary>Which of the profile's mods require which (ModIt mod names, from the files list), e.g. to turn off mods that need one being turned off.</summary>
     public IReadOnlyList<ModRequiresDto> Requires { get; init; } = [];
+
+    /// <summary>
+    /// Values the plugin found in the game folder for settings that aren't set (e.g. the mod loader version an older
+    /// instance runs). ModIt records them only where the setting has no value yet.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> FoundSettings { get; init; } = new Dictionary<string, string>();
 }
 
 public sealed record FsReadBytesParams(string Handle, string Path, long Offset, int Length);
@@ -405,6 +425,9 @@ public sealed record PlanInstallParams
 
     /// <summary>The game's settings (see GameTypeInfo.Settings).</summary>
     public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>The kind of file it is (a GameTypeInfo.FileTypes id), when the person who uploaded it said so; null: work it out.</summary>
+    public string? FileType { get; init; }
 }
 
 public sealed record MappingRuleDto(string From, string Root, string To);
@@ -514,7 +537,11 @@ public sealed record DependencyDto(string PackageId, string Version)
     public string? Source { get; init; }
 }
 
-public sealed record SourceReleaseDto(string PackageId, string Version, IReadOnlyList<DependencyDto> Dependencies, long? FileSize);
+public sealed record SourceReleaseDto(string PackageId, string Version, IReadOnlyList<DependencyDto> Dependencies, long? FileSize)
+{
+    /// <summary>The kind of file (a game's FileTypes id), when the uploader said; passed on to the game plugin when installing.</summary>
+    public string? FileType { get; init; }
+}
 
 public sealed record SourceDownloadParams(string GameKey, string PackageId, string Version)
 {
@@ -606,6 +633,9 @@ public sealed record SourcePublishParams(string GameKey, string Name, string Ver
 {
     /// <summary>Where to post, when the source has several destinations (e.g. one of the user's repositories).</summary>
     public string? Target { get; init; }
+
+    /// <summary>The kind of file (one of the game's FileTypes ids); stored with it so installs put it in the right place.</summary>
+    public string? FileType { get; init; }
 }
 
 public sealed record SourcePublishResult(string PackageId, string Version, string? Url);

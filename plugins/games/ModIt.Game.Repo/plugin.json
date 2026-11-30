@@ -2,7 +2,7 @@
   "id": "modit.game.repo",
   "kind": "game",
   "name": "R.E.P.O.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": { "id": "modit", "name": "ModIt" },
   "license": "MPL-2.0",
   "description": "Supports R.E.P.O. (Steam): finds the game, installs BepInEx and Thunderstore mods into the right folders, and launches through Steam.",

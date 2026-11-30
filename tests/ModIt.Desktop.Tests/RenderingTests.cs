@@ -315,15 +315,16 @@ public sealed class RenderingTests : IDisposable
         Capture(window, "workspace-overview-fixes");
         AssertInteractiveControlsLabelled(window, "overview with fixes");
 
-        // The game's editable files on the Overview: the server list, open.
+        // The game's editable files are on the Settings tab (with its settings and where it's installed): the server list, open.
         WaitUntil(() => ws.Documents.Count == 2 && ws.Documents[0].Rows.Count == 2);
+        ws.SelectedSection = ws.Sections.Single(s => s.Kind == "game-settings");
         ws.Documents[0].IsOpen = true;
-        ws.Diagnostics.ToList().ForEach(d => d.ShowDetails = false);
         window.Width = 1360;
         window.Height = 1200;
-        Capture(window, "workspace-overview-servers");
-        AssertInteractiveControlsLabelled(window, "overview with servers");
+        Capture(window, "workspace-settings-servers");
+        AssertInteractiveControlsLabelled(window, "settings with servers");
         ws.Documents[0].IsOpen = false;
+        ws.SelectedSection = ws.Sections[0];
 
         // Details: the longer explanation with file names and the mod's own words, opened on request.
         Assert.All(ws.Diagnostics, d => Assert.True(d.HasDetails));
@@ -638,7 +639,7 @@ public sealed class RenderingTests : IDisposable
         }
     });
 
-    /// <summary>The Upload Mods page with two repositories and a filled-in form (MODIT_SCREENSHOTS=dir saves page-upload-filled.png).</summary>
+    /// <summary>The Upload Files page with two repositories and a filled-in form (MODIT_SCREENSHOTS=dir saves page-upload-filled.png).</summary>
     [Fact]
     public Task UploadPage_RendersRepositoriesAndForm() => Ui.Run(() =>
     {
@@ -652,6 +653,7 @@ public sealed class RenderingTests : IDisposable
         Assert.Equal(["alex/our-mods", "sam/sam-mods"], vm.Repositories.Select(r => r.Name));
         Assert.Equal("alex/our-mods", vm.SelectedRepository?.Name);
         Assert.NotNull(vm.SelectedGame); // the only game is preselected
+        Assert.Equal(["Mods"], vm.FileTypes.Select(t => t.Label)); // a game naming no kinds of file: just mods
         vm.FilePath = env.MakeZip("Patpack-1.3.3", ("manifest.json", "{}"));
         vm.ModName = "Patpack";
         vm.Version = "1.3.3";

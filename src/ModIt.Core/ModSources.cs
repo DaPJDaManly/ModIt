@@ -47,7 +47,11 @@ public sealed record PackageDependency(string PackageId, string Version)
 }
 
 /// <summary>A specific downloadable release.</summary>
-public sealed record PackageRelease(string PackageId, string Version, IReadOnlyList<PackageDependency> Dependencies, long? FileSize);
+public sealed record PackageRelease(string PackageId, string Version, IReadOnlyList<PackageDependency> Dependencies, long? FileSize)
+{
+    /// <summary>The kind of file (a game type's FileTypes id) when the source knows it, e.g. chosen by whoever uploaded it.</summary>
+    public string? FileType { get; init; }
+}
 
 /// <summary>
 /// Mod repositories, supplied from outside the core (sandboxed source plugins via the plugin host).
@@ -95,6 +99,9 @@ public sealed record ModToPublish(string ArchivePath, string Name, string Versio
 {
     /// <summary>Where to post when the source has several destinations (e.g. a repository).</summary>
     public string? Target { get; init; }
+
+    /// <summary>The kind of file (one of the game type's FileTypes ids), so installs put it in the right place.</summary>
+    public string? FileType { get; init; }
 }
 
 public sealed record PublishedMod(string PackageId, string Version, string? Url);

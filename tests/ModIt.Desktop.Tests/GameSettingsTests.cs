@@ -19,11 +19,12 @@ public sealed class GameSettingsTests : IDisposable
 
     private static readonly GameTypeDescriptor Type = new("test.blocks", "instance", "Block Game", null, new Dictionary<string, string> { ["instance"] = "" }, "folder")
     {
+        GeneratesFiles = true,
         Settings =
         [
             new GameSetting("loader", "Mod loader", ["fabric", "quilt", "neoforge"], "fabric", null) { Locked = true },
             new GameSetting("gameVersion", "Game version", [], "1.21.1", null) { Locked = true },
-            new GameSetting("loaderVersion", "Mod loader version", [], "", null) { Locked = true, OptionsFrom = ["loader", "gameVersion"] },
+            new GameSetting("loaderVersion", "Mod loader version", [], "", null) { OptionsFrom = ["loader", "gameVersion"], NeedsSetup = true },
             new GameSetting("memory", "Memory (GB)", ["2", "4", "6", "8"], "4", null) { Kind = "memory" },
         ],
     };
@@ -64,6 +65,7 @@ public sealed class GameSettingsTests : IDisposable
         var id = Assert.Single(_core.Library.ListGames()).GameId;
         Assert.Equal(new Dictionary<string, string> { ["loader"] = "quilt", ["gameVersion"] = "1.20.1", ["loaderVersion"] = "0.28.0-beta.2", ["memory"] = "4" }, _core.SettingsOf(id));
 
+        _core.CreateProfile(id, "Main");
         var ws = new GameWorkspaceViewModel(_services, id);
         await ws.LoadAsync();
         Assert.Equal("Mod loader: quilt · Game version: 1.20.1 · Mod loader version: 0.28.0-beta.2 · Memory (GB): 4 GB", ws.SettingsSummary);
@@ -79,6 +81,21 @@ public sealed class GameSettingsTests : IDisposable
         memory.SelectedIndex = memory.Choices.ToList().IndexOf("2 GB");
         await ws.SaveSettingsCommand.ExecuteAsync(null);
         Assert.Equal("2", _core.SettingsOf(id)["memory"]);
+
+        // The mod loader version can change later: its builds are listed with the current one selected, and changing it
+        // says first which problems it would bring with this profile's mods.
+        var builds2 = ws.SettingsFields.Single(f => f.Key == "loaderVersion");
+        Assert.False(builds2.IsLocked);
+        Assert.True(SpinWait.SpinUntil(() => builds2.Status is null && builds2.Choices.Count == 2, 5000));
+        Assert.Equal("0.28.0-beta.2", builds2.Value);
+        builds2.SelectedIndex = 0; // 0.27.1
+        _dialogs.Confirms.Enqueue(false);
+        await ws.SaveSettingsCommand.ExecuteAsync(null);
+        Assert.Equal("Some mods won't work with this", _dialogs.ConfirmTitles[^1]);
+        Assert.Equal("0.28.0-beta.2", _core.SettingsOf(id)["loaderVersion"]); // cancelled: nothing changed
+        _dialogs.Confirms.Enqueue(true);
+        await ws.SaveSettingsCommand.ExecuteAsync(null);
+        Assert.Equal("0.27.1", _core.SettingsOf(id)["loaderVersion"]);
 
         // Locked settings keep their value even if something tries to change them.
         _core.UpdateGameSettings(id, new Dictionary<string, string> { ["loader"] = "neoforge", ["gameVersion"] = "1.21.1", ["memory"] = "6" });
@@ -101,7 +118,13 @@ public sealed class GameSettingsTests : IDisposable
     {
         public IReadOnlyList<GameTypeDescriptor> GameTypes => [Type];
 
-        public bool IsAvailable(string pluginId) => false;
+        public bool IsAvailable(string pluginId) => true;
+
+        /// <summary>A mod that needs loader 0.28 or newer: a problem with anything older.</summary>
+        public GeneratedFiles? GenerateFiles(string pluginId, string gameType, GenerationContext context, CancellationToken cancellationToken) =>
+            new([], context.Settings.GetValueOrDefault("loaderVersion") == "0.27.1"
+                ? [new GameDiagnostic("error", "wrong-loader-version", "Shiny Mod needs Quilt Loader 0.28 or newer, but this modlist has Quilt Loader 0.27.1.")]
+                : [], []);
 
         /// <summary>Loader builds per loader: what the plugin would list for the chosen loader and version.</summary>
         public IReadOnlyList<(string Value, string Label)> SettingOptions(string pluginId, string gameType, string key, IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) =>

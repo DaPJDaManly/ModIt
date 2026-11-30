@@ -50,6 +50,9 @@ public sealed record GameTypeDescriptor(
     /// <summary>Small files in the game folder people can edit in ModIt (e.g. options, saved servers).</summary>
     public IReadOnlyList<GameDocument> Documents { get; init; } = [];
 
+    /// <summary>The kinds of files a mod for this game can be (e.g. mods, resource packs), the first being the default. Empty: just mods.</summary>
+    public IReadOnlyList<GameFileType> FileTypes { get; init; } = [];
+
     /// <summary>Key identifying this game type across plugins ("pluginId:gameType").</summary>
     public string Key => $"{PluginId}:{GameType}";
 }
@@ -71,7 +74,13 @@ public sealed record GameSetting(string Key, string Label, IReadOnlyList<string>
 
     /// <summary>The options depend on these settings and come from the game plugin (see IGameIntegrations.SettingOptions).</summary>
     public IReadOnlyList<string> OptionsFrom { get; init; } = [];
+
+    /// <summary>Changing it means setting the game up again (e.g. a different mod loader version to install).</summary>
+    public bool NeedsSetup { get; init; }
 }
+
+/// <summary>A kind of file for a game (e.g. "resourcepack", "Resource packs"), see GameTypeDescriptor.FileTypes.</summary>
+public sealed record GameFileType(string Id, string Label, string? Description);
 
 /// <summary>A file the profile deploys: where it goes, where its staged copy is, and which mod provides it.</summary>
 public sealed record GenerationFile(string RootId, string RelPath, string StagedPath, string ModName);
@@ -100,7 +109,7 @@ public sealed record GameDiagnostic(string Severity, string Code, string Message
 
 /// <summary>
 /// A suggested fix: "remove" Mods from the profile; "install" ModId from a mod source; "change-version" of Mods[0]
-/// (the user picks a version from its source; Range says what's needed).
+/// (the user picks a version from its source; Range says what's needed); "settings" opens the game's settings.
 /// </summary>
 public sealed record GameDiagnosticAction(string Kind, string Label, IReadOnlyList<string> Mods, string? ModId, string? Range);
 
@@ -110,6 +119,9 @@ public sealed record GeneratedFiles(IReadOnlyList<GeneratedFile> Files, IReadOnl
 {
     /// <summary>Which of the profile's mods require which (by ModIt mod name), as the game integration worked out.</summary>
     public IReadOnlyList<(string Mod, string Requires)> Requires { get; init; } = [];
+
+    /// <summary>Values the integration found in the game folder for settings that have none yet (e.g. an older instance's mod loader version).</summary>
+    public IReadOnlyDictionary<string, string> FoundSettings { get; init; } = new Dictionary<string, string>();
 }
 
 /// <summary>A game integration's decision about how an archive is installed.</summary>
@@ -136,6 +148,11 @@ public interface IGameIntegrations
     /// </summary>
     InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint,
         IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken);
+
+    /// <summary>The same, when the kind of file is known (<paramref name="fileType"/>: one of the game type's FileTypes ids, e.g. chosen by whoever uploaded it).</summary>
+    InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint,
+        IReadOnlyDictionary<string, string> settings, string? fileType, CancellationToken cancellationToken) =>
+        PlanInstall(pluginId, gameType, extractedRoot, files, archiveFileName, packageHint, settings, cancellationToken);
 
     /// <summary>Files the integration wants written at deploy time, with diagnostics. Null when it has none.</summary>
     GeneratedFiles? GenerateFiles(string pluginId, string gameType, GenerationContext context, CancellationToken cancellationToken) => null;

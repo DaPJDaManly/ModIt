@@ -15,7 +15,7 @@ Open **My Games → Add game** and pick the kind of game:
 |---|---|---|
 | R.E.P.O. | Steam (detected automatically) | Mods from Thunderstore; BepInEx is installed like any other mod |
 | Skyrim Special Edition / Anniversary Edition | Steam (detected automatically) | The plugin load order and `Plugins.txt` are generated at deploy |
-| Minecraft: Java Edition | **Create new instance** (ModIt sets it up), **Import a modpack**, or **Use existing folder** | You pick the mod loader (Fabric, Quilt, NeoForge, Forge) and Minecraft version. You can change them later under **Overview → Game settings** |
+| Minecraft: Java Edition | **Create new instance** (ModIt sets it up), **Import a modpack**, or **Use existing folder** | You pick the mod loader (Fabric, Quilt, NeoForge, Forge) and Minecraft version. Shown on the modlist's **Settings** tab, where you can also change the mod loader version |
 
 ### Minecraft instances ModIt creates
 
@@ -36,9 +36,11 @@ Like the CurseForge app, ModIt keeps a **Minecraft** folder in its data folder (
 
 While the launcher or the game is running, **Play** shows **Running…** and is greyed out. The launcher sometimes keeps running in the background after you close its window; when it has had no window and sat idle for about 20 seconds, ModIt ends it so you can press Play again. It leaves programs alone while they're busy, such as a game that's still loading.
 
-**Settings.** When you make a modlist, one form asks for everything at once: the mod loader, the Minecraft version, the **mod loader version** and the memory. The mod loader version list shows that loader's builds for the chosen Minecraft version (stable builds first, newest first, then test builds marked "(beta)") and updates when you change the loader or version; the first is the newest stable one. The loader, Minecraft version and loader version can only be chosen then. Afterwards the modlist's **Settings** tab shows all its settings (the loader version is the one actually installed); those are shown but locked, and the rest can be changed together and saved with **Save settings**. The Overview's Game settings card shows them too.
+**Settings.** When you make a modlist, one form asks for everything at once: the mod loader, the Minecraft version, the **mod loader version** and the memory. The mod loader version list shows that loader's builds for the chosen Minecraft version (stable builds first, newest first, then test builds marked "(beta)") and updates when you change the loader or version; the first is the newest stable one. The loader and Minecraft version can only be chosen then. Afterwards the modlist's **Settings** tab shows all its settings: those two are shown but locked, and the rest can be changed together and saved with **Save settings**.
 
-**Servers and game options.** The Overview has two cards you can open:
+**Changing the mod loader version.** Pick another build on the **Settings** tab and click **Save settings**. Before anything changes, ModIt checks the profile's mods against that version and lists any that won't work with it (for example "Sodium needs Fabric Loader 0.16.0 or newer"); **Change anyway** goes ahead, **Cancel** keeps the current one. ModIt then installs that build. A mod needing a different loader version also shows as a problem on the Overview, with a **Change loader version** button. Modlists made before ModIt recorded the loader version show it once the game has been started (ModIt reads it from the game's log).
+
+**Servers and game options.** The **Settings** tab also has two cards you can open, and where the modlist is installed (**Open folder**):
 - **Servers** is Minecraft's Multiplayer list: each server's name and address. **Add** a server, change or remove one, then **Save changes**. Addresses are saved without stray spaces (a space at the end makes Minecraft report "Unknown host"); a saved server with such a space shows as a problem. Servers keep their icons.
 - **Game options (options.txt)** is Minecraft's own settings file (graphics, sound, controls, language…), with a Find box. Change values, add or remove options, then **Save changes**. The game creates this file the first time it starts.
 
@@ -135,24 +137,25 @@ can also see what each plugin did recently.
 - **After installing:** new plugins are turned off until you turn them on.
 - **Tampering:** a plugin whose files changed after installation is stopped.
 
-### Sharing your own mods (Upload Mods)
+### Sharing your own files (Upload Files)
 
-Your own mods can live in GitHub repositories that your group uses as a mod shelf. Everything happens on the
-**Upload Mods** page in the sidebar. It's free. The repositories are public, so follow GitHub's rules: upload only your
+Your own mods, resource packs and other files can live in GitHub repositories that your group uses as a mod shelf. Everything happens on the
+**Upload Files** page in the sidebar. It's free. The repositories are public, so follow GitHub's rules: upload only your
 own work, or mods you have permission to share.
 
 **First time (once):**
 1. **Create the repository.** On github.com, create a public repository (e.g. `our-mods`) and tick **Add a README file**.
-2. **Add it in ModIt.** On **Upload Mods → Repositories**, paste its link or `owner/name` and click **Add repository**. Friends who only want to download add the same repository; they don't need a GitHub account.
+2. **Add it in ModIt.** On **Upload Files → Repositories**, paste its link or `owner/name` and click **Add repository**. Friends who only want to download add the same repository; they don't need a GitHub account.
 3. **Save a token.** Click **Create a token on GitHub…**:
    - Choose **Only select repositories**, pick your repositories, and set **Contents: Read and write**.
    - Paste the token into **GitHub token** and click **Save token**. ModIt keeps it in Windows Credential Manager and never shows it again.
    - Repositories owned by someone else (a friend who gave you access) can have their own token, under **Separate token…**.
 
-**Each upload:** on **Upload Mods → Upload a mod**:
+**Each upload:** on **Upload Files → Upload a file**:
 1. Pick the repository and the game.
-2. **Choose file…**. ModIt fills in the name and version from the mod itself when it can, and shows what friends will also get (e.g. BepInEx or REPOLib from Thunderstore).
-3. Add notes if you like, and click **Upload**. To update a mod, upload it again with a higher version.
+2. Pick the **File type**. The list depends on the game: for Minecraft it's Mods, Resource packs, Shader packs, Config files, or Several (a zip with mods/, config/… folders inside); Skyrim has Mods and Game folder files (ENB, script extender); R.E.P.O. has Mods and Config files. Friends' ModIt puts the file in that place when they install it, even when it couldn't tell from the file itself, and resource and shader packs show on their own **Get** tabs.
+3. **Choose file…**. ModIt fills in the name and version from the mod itself when it can, and shows what friends will also get (e.g. BepInEx or REPOLib from Thunderstore).
+4. Add notes if you like, and click **Upload**. To update a mod, upload it again with a higher version.
 
 **Friends install** from the game's **Browse** section by picking **Group mods (GitHub)** in the source list. Requirements come along automatically.
 

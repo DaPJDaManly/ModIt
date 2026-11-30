@@ -17,6 +17,16 @@ public sealed partial class MinecraftGame : GamePlugin
     /// <summary>Memory for the game, in GB (the launcher profile's -Xmx).</summary>
     public static readonly string[] MemoryChoices = ["2", "3", "4", "5", "6", "8", "10", "12", "16", "20", "24", "32"];
 
+    /// <summary>The kinds of files an instance takes, each in its own folder.</summary>
+    public static readonly FileTypeDto[] FileTypes =
+    [
+        new("mod", "Mods", "A .jar the mod loader loads (mods folder)."),
+        new("resourcepack", "Resource packs", "A .zip of textures, sounds or models (resourcepacks folder)."),
+        new("shader", "Shader packs", "A .zip of shaders; needs Iris or OptiFine (shaderpacks folder)."),
+        new("config", "Config files", "Mod settings: the files in the .zip go into the config folder."),
+        new("bundle", "Several (mods, config…)", "A .zip with instance folders such as mods/, config/ or resourcepacks/ inside."),
+    ];
+
     /// <summary>Instance sub-folders a bundle archive may contain (copied as they are).</summary>
     private static readonly string[] InstanceFolders = ["mods", "config", "resourcepacks", "shaderpacks", "defaultconfigs", "kubejs"];
 
@@ -34,6 +44,7 @@ public sealed partial class MinecraftGame : GamePlugin
                 GeneratesFiles = true, // no files: it checks the mods (requirements, conflicts, loader, Minecraft version) before each deploy
                 ModInfoFiles = JarMetadata, // read from mod-site files to recommend a version by what is inside the jar
                 Documents = Documents, // the server list and options.txt, editable on the Overview
+                FileTypes = FileTypes, // what an uploaded file is, so it lands in the right folder for friends
                 Artwork = new GameArtworkDto(Header: "art/game.png", Instance: "art/instance.png", FromGameFiles: true) { ReadFolders = ["assets/indexes", "versions"] },
                 ProfileTerm = "Profile",
                 Views =
@@ -51,7 +62,7 @@ public sealed partial class MinecraftGame : GamePlugin
                 [
                     new GameSettingDto("loader", "Mod loader", Loaders, "fabric", "The loader this modlist runs. Mod sources only offer mods for it. Chosen when the modlist is made.") { Locked = true },
                     new GameSettingDto("gameVersion", "Minecraft version", [], "1.21.1", "For example 1.21.1. Mod sources only offer mods for this version. Chosen when the modlist is made.") { Locked = true },
-                    new GameSettingDto("loaderVersion", "Mod loader version", [], "", "Which build of the mod loader to install. The newest stable one is chosen unless you pick another. Chosen when the modlist is made.") { Locked = true, OptionsFrom = ["loader", "gameVersion"] },
+                    new GameSettingDto("loaderVersion", "Mod loader version", [], "", "Which build of the mod loader to install. The newest stable one is chosen unless you pick another. You can change it later; ModIt then installs that build.") { OptionsFrom = ["loader", "gameVersion"], NeedsSetup = true },
                     new GameSettingDto("memory", "Memory (GB)", MemoryChoices, "4", "How much of your PC's memory (RAM) the game may use. Most mod packs want 6 to 8 GB; leave at least 4 GB for Windows. Used the next time you press Play.") { Kind = "memory" },
                 ],
             },
@@ -63,6 +74,24 @@ public sealed partial class MinecraftGame : GamePlugin
         var top = new HashSet<string>(files, StringComparer.OrdinalIgnoreCase);
         var fileName = SafeFileName(request.ArchiveFileName ?? "mod.jar");
         request.Settings.TryGetValue("loader", out var instanceLoader);
+
+        // 0. The uploader said what it is: put it where that kind goes ("mod" and "bundle" are worked out below).
+        switch (request.FileType)
+        {
+            case "resourcepack":
+                return Whole("resourcepacks", fileName, "Resource pack");
+            case "shader":
+                return Whole("shaderpacks", fileName, "Shader pack (needs Iris or OptiFine)");
+            case "config":
+            {
+                // A config/ folder in the archive is used as it is; otherwise the archive's files are the config folder's.
+                var inner = StripWrapper(files);
+                var wrap = inner.Count > 0 && !ReferenceEquals(inner, files) ? files[0][..files[0].IndexOf('/')] : null;
+                var from = inner.Any(f => f.StartsWith("config/", StringComparison.OrdinalIgnoreCase)) ? "config" : "";
+                from = wrap is null ? from : from.Length == 0 ? wrap : $"{wrap}/{from}";
+                return new PlanInstallResult { Rules = [new MappingRuleDto(from, "instance", "config")], StripSingleTopFolder = false, Notes = ["Config files."] };
+            }
+        }
 
         // 1. A mod: a jar with loader metadata at its root.
         if (fileName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) || ModMetadataFiles.Any(top.Contains))

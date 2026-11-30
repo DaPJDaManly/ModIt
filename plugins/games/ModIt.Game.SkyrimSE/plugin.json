@@ -2,7 +2,7 @@
   "id": "modit.game.skyrimse",
   "kind": "game",
   "name": "The Elder Scrolls V: Skyrim Special Edition",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": { "id": "modit", "name": "ModIt" },
   "license": "MPL-2.0",
   "description": "Skyrim Special Edition / Anniversary Edition (Steam): installs mods into Data and SKSE into the game folder, orders plugins (masters first, dependencies respected) and writes Plugins.txt, and checks for missing masters and plugin limits.",

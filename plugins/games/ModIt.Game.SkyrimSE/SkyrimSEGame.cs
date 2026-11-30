@@ -45,6 +45,11 @@ public sealed class SkyrimSEGame : GamePlugin
                 RequiredFiles = ["SkyrimSE.exe"],
                 LaunchUri = $"steam://rungameid/{SteamAppId}",
                 GeneratesFiles = true,
+                FileTypes =
+                [
+                    new FileTypeDto("mod", "Mods", "Files for the Data folder (plugins, meshes, textures, scripts…). Worked out from what's inside."),
+                    new FileTypeDto("game-folder", "Game folder files", "Files that go next to SkyrimSE.exe, such as ENB or a script extender."),
+                ],
                 Views =
                 [
                     new GameViewDto("overview", "Overview", "overview"),
@@ -73,6 +78,15 @@ public sealed class SkyrimSEGame : GamePlugin
         var inner = files.Select(Strip).ToList();
         var notes = new List<string>();
         List<MappingRuleDto> rules;
+
+        if (request.FileType == "game-folder")
+        {
+            // The uploader said these go next to the game itself (e.g. ENB); a Data folder inside still goes into Data.
+            rules = inner.Any(f => f.StartsWith("Data/", StringComparison.OrdinalIgnoreCase))
+                ? [new MappingRuleDto(prefix + "Data", "data", ""), new MappingRuleDto(prefix.TrimEnd('/'), "game", "")]
+                : [new MappingRuleDto(prefix.TrimEnd('/'), "game", "")];
+            return Task.FromResult(new PlanInstallResult { Rules = rules, StripSingleTopFolder = false, Notes = ["Game folder files (next to SkyrimSE.exe)."] });
+        }
 
         if (inner.Any(f => f.Equals("skse64_loader.exe", StringComparison.OrdinalIgnoreCase)))
         {

@@ -32,6 +32,11 @@ public sealed partial class RepoGame : GamePlugin
                 SteamAppId = SteamAppId,
                 RequiredFiles = ["REPO.exe"],
                 LaunchUri = $"steam://rungameid/{SteamAppId}",
+                FileTypes =
+                [
+                    new FileTypeDto("mod", "Mods", "A Thunderstore package or BepInEx plugin (.zip)."),
+                    new FileTypeDto("config", "Config files", "BepInEx settings: the files in the .zip go into BepInEx/config."),
+                ],
                 Views =
                 [
                     new GameViewDto("overview", "Overview", "overview"),
@@ -44,6 +49,14 @@ public sealed partial class RepoGame : GamePlugin
 
     public override async Task<PlanInstallResult> PlanInstallAsync(PlanInstallParams request, CancellationToken cancellationToken)
     {
+        if (request.FileType == "config")
+        {
+            // A BepInEx/config or config folder in the archive is used as it is; otherwise its files are the config files.
+            var files = request.Files.Select(f => f.Replace('\\', '/')).ToList();
+            var from = new[] { "BepInEx/config", "config" }.FirstOrDefault(d => files.Any(f => f.StartsWith(d + "/", StringComparison.OrdinalIgnoreCase))) ?? "";
+            return new PlanInstallResult { Rules = [new MappingRuleDto(from, "game", "BepInEx/config")], StripSingleTopFolder = from.Length == 0, Notes = ["Config files (BepInEx/config)."] };
+        }
+
         // A zip of mod zips (e.g. several Thunderstore packages saved together): installed from a file, each becomes its own mod.
         var parts = request.Files.Select(f => f.Replace('\\', '/')).ToList();
         var top = parts.Select(f => f.Contains('/') ? f[..f.IndexOf('/')] : null).Distinct(StringComparer.OrdinalIgnoreCase).ToList();

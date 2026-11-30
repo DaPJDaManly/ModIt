@@ -40,7 +40,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         LaunchUri = launch,
                         GeneratesFiles = g.GeneratesFiles,
                         Settings = g.Settings.Where(s => System.Text.RegularExpressions.Regex.IsMatch(s.Key, "^[A-Za-z][A-Za-z0-9_]{0,31}$")).Take(16)
-                            .Select(s => new GameSetting(s.Key, Clip(s.Label, 60), s.Options.Take(200).Select(o => Clip(o, 60)).ToList(), s.Default is null ? null : Clip(s.Default, 60), s.Description is null ? null : Clip(s.Description, 300)) { Locked = s.Locked, Kind = s.Kind is "memory" ? s.Kind : null, OptionsFrom = s.OptionsFrom.Where(k => k.Length is > 0 and <= 60).Take(8).ToList() })
+                            .Select(s => new GameSetting(s.Key, Clip(s.Label, 60), s.Options.Take(200).Select(o => Clip(o, 60)).ToList(), s.Default is null ? null : Clip(s.Default, 60), s.Description is null ? null : Clip(s.Description, 300)) { Locked = s.Locked, Kind = s.Kind is "memory" ? s.Kind : null, OptionsFrom = s.OptionsFrom.Where(k => k.Length is > 0 and <= 60).Take(8).ToList(), NeedsSetup = s.NeedsSetup })
                             .ToList(),
                         Views = SafeViews(g.Views),
                         ManagedFolder = g.Managed?.Folder is { } folder && System.Text.RegularExpressions.Regex.IsMatch(folder, "^[A-Za-z0-9](?:[A-Za-z0-9 _-]{0,38}[A-Za-z0-9_-])?$") ? folder : null,
@@ -51,6 +51,8 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         ModInfoFiles = g.ModInfoFiles.Where(n => n.Length is > 0 and <= 100 && !n.Contains("..", StringComparison.Ordinal)).Take(8).ToList(),
                         Documents = g.Documents.Where(d => d.Id.Length is > 0 and <= 60 && d.Files.Count is > 0 and <= 4 && d.Files.All(SafeRelative))
                             .Take(8).Select(d => new GameDocument(d.Id, Clip(d.Label, 60), Clip(d.ColumnA, 40), Clip(d.ColumnB, 40), d.Files.ToList(), d.Description is null ? null : Clip(d.Description, 300))).ToList(),
+                        FileTypes = g.FileTypes.Where(t => System.Text.RegularExpressions.Regex.IsMatch(t.Id, "^[a-z][a-z0-9-]{0,23}$") && t.Label.Length > 0).DistinctBy(t => t.Id).Take(12)
+                            .Select(t => new GameFileType(t.Id, Clip(t.Label, 40), t.Description is null ? null : Clip(t.Description, 200))).ToList(),
                     });
                     readFolders[$"{plugin.Id}:{g.GameType}"] = (g.Artwork?.ReadFolders ?? []).Select(f => f.Replace('\\', '/').Trim('/'))
                         .Where(f => f.Length is > 0 and <= 100 && !f.Split('/').Any(s => s is "" or "." or "..") && !f.Contains(':')).Take(5).ToList();
@@ -424,6 +426,8 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
             {
                 Requires = result.Requires.Where(r => r.Mod.Length is > 0 and <= 200 && r.Requires.Length is > 0 and <= 200 && r.Mod != r.Requires)
                     .Take(20_000).Select(r => (r.Mod, r.Requires)).Distinct().ToList(),
+                FoundSettings = result.FoundSettings.Where(p => System.Text.RegularExpressions.Regex.IsMatch(p.Key, "^[A-Za-z][A-Za-z0-9_]{0,31}$") && p.Value.Length is > 0 and <= 60 && !p.Value.Any(char.IsControl))
+                    .Take(8).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
             };
         }
         catch (PluginUnavailableException ex)
@@ -449,7 +453,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
 
     private static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
 
-    private static readonly HashSet<string> ActionKinds = new(StringComparer.Ordinal) { "remove", "install", "change-version" };
+    private static readonly HashSet<string> ActionKinds = new(StringComparer.Ordinal) { "remove", "install", "change-version", "settings" };
 
     /// <summary>A plugin's diagnostic with its text clipped and only well-formed actions of known kinds kept.</summary>
     private static GameDiagnostic MapDiagnostic(DiagnosticDto d) =>
@@ -460,6 +464,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                 .Where(a => a.Kind switch
                 {
                     "install" => a.ModId is { Length: > 0 and <= 100 },
+                    "settings" => true,
                     _ => a.Mods.Count is > 0 and <= 20 && a.Mods.All(m => m.Length is > 0 and <= 200),
                 })
                 .Take(6)
@@ -502,12 +507,16 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
     }
 
     public InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint,
-        IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken)
+        IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) =>
+        PlanInstall(pluginId, gameType, extractedRoot, files, archiveFileName, packageHint, settings, null, cancellationToken);
+
+    public InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint,
+        IReadOnlyDictionary<string, string> settings, string? fileType, CancellationToken cancellationToken)
     {
         var handle = manager.Handles.Register(pluginId, extractedRoot);
         try
         {
-            var request = new PlanInstallParams { GameType = gameType, Files = files, ArchiveHandle = handle, ArchiveFileName = archiveFileName, PackageHint = packageHint, Settings = settings };
+            var request = new PlanInstallParams { GameType = gameType, Files = files, ArchiveHandle = handle, ArchiveFileName = archiveFileName, PackageHint = packageHint, Settings = settings, FileType = fileType };
             var node = manager.RequestAsync(pluginId, Methods.GamePlanInstall, request, TimeSpan.FromSeconds(60), cancellationToken)
                 .GetAwaiter().GetResult(); // called on a background job thread, never the UI thread
             var result = ProtocolJson.Read<PlanInstallResult>(node)

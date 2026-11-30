@@ -88,7 +88,7 @@ public sealed class GitHubModsTests : IAsyncDisposable
 
         // Not configured yet: clear message.
         var unset = Assert.Throws<ModItException>(() => core.Sources.Search(Source, key, "", 10, CancellationToken.None));
-        Assert.Contains("Upload Mods page", unset.Message, StringComparison.Ordinal);
+        Assert.Contains("Upload Files page", unset.Message, StringComparison.Ordinal);
 
         await manager.SetSettingsAsync(Source, new Dictionary<string, string> { ["repository"] = "https://github.com/alex/our-mods" });
         Assert.Empty(core.Sources.Search(Source, key, "", 10, CancellationToken.None));
@@ -132,6 +132,15 @@ public sealed class GitHubModsTests : IAsyncDisposable
         // Downloads went to GitHub's file host anonymously (no token after the redirect).
         Assert.Contains(_web.Requests, r => r.Host == "release-assets.githubusercontent.com" && r.Auth is null);
         Assert.DoesNotContain(_web.Requests, r => r.Host.EndsWith("githubusercontent.com", StringComparison.Ordinal) && r.Auth is not null);
+
+        // A file uploaded as another kind (Upload Files → File type) shows on that kind's browse tab, not with the mods,
+        // and keeps its kind, so a friend's install puts it in the right folder.
+        core.Sources.Publish(Source, key, new ModToPublish(ModZip("Glow.zip", "glow"), "Glow Pack", "1.0.0", null) { FileType = "resourcepack" }, null, CancellationToken.None);
+        Assert.DoesNotContain(core.Sources.Search(Source, key, "", 10, CancellationToken.None), p => p.PackageId == "glow-pack");
+        var packs = core.Sources.Search(Source, key, "", 10, CancellationToken.None, new Dictionary<string, string> { ["contentType"] = "resourcepack" });
+        Assert.Equal("glow-pack", Assert.Single(packs).PackageId);
+        Assert.Equal("resourcepack", core.Sources.Resolve(Source, key, "glow-pack", null, CancellationToken.None).FileType);
+        Assert.Null(core.Sources.Resolve(Source, key, "cool-mod", null, CancellationToken.None).FileType);
 
         // Other games don't see it.
         Assert.Empty(core.Sources.Search(Source, "modit.game.repo:repo", "", 10, CancellationToken.None));

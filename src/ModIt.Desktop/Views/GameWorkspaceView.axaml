@@ -219,78 +219,6 @@
             </Border>
           </UniformGrid>
 
-          <Border Classes="card" IsVisible="{Binding HasSettings}">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Spacing="4">
-                <TextBlock Classes="subheading" Text="Game settings" />
-                <TextBlock Classes="muted" Text="{Binding SettingsSummary}" TextWrapping="Wrap" />
-              </StackPanel>
-              <Button Grid.Column="1" VerticalAlignment="Center" Content="Open settings" Command="{Binding ChangeSettingsCommand}" />
-            </Grid>
-          </Border>
-
-          <!-- Editable files in the game folder (e.g. the server list and options.txt). -->
-          <ItemsControl ItemsSource="{Binding Documents}" IsVisible="{Binding HasDocuments}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:DocumentEditorViewModel">
-                <Border Classes="card" Margin="0,0,0,12">
-                  <Expander Header="{Binding Label}" IsExpanded="{Binding IsOpen}" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Label}">
-                    <StackPanel Spacing="10" Margin="0,6,0,0">
-                      <TextBlock Classes="caption" Text="{Binding Description}" TextWrapping="Wrap" />
-                      <TextBox Classes="search" Width="300" HorizontalAlignment="Left" Text="{Binding Search}" IsVisible="{Binding HasSearch}"
-                               PlaceholderText="Find" AutomationProperties.Name="{Binding Label, StringFormat='Find in {0}'}" />
-                      <Grid ColumnDefinitions="*,2*,Auto" Margin="0,0,0,-4">
-                        <TextBlock Classes="label" Text="{Binding ColumnA}" />
-                        <TextBlock Grid.Column="1" Classes="label" Text="{Binding ColumnB}" Margin="10,0,0,0" />
-                      </Grid>
-                      <TextBlock Classes="muted" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" />
-                      <ScrollViewer MaxHeight="420">
-                        <ItemsControl ItemsSource="{Binding VisibleRows}">
-                          <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:DocumentRowViewModel">
-                              <Grid ColumnDefinitions="*,2*,Auto" Margin="0,3">
-                                <TextBox Text="{Binding A}" AutomationProperties.Name="{Binding $parent[ItemsControl].((vm:DocumentEditorViewModel)DataContext).ColumnA}" />
-                                <TextBox Grid.Column="1" Text="{Binding B}" Margin="10,0,0,0"
-                                         AutomationProperties.Name="{Binding $parent[ItemsControl].((vm:DocumentEditorViewModel)DataContext).ColumnB}" />
-                                <Button Grid.Column="2" Classes="icon" Margin="6,0,0,0" ToolTip.Tip="Remove"
-                                        AutomationProperties.Name="{Binding A, StringFormat='Remove {0}'}"
-                                        Command="{Binding $parent[ItemsControl].((vm:DocumentEditorViewModel)DataContext).RemoveRowCommand}" CommandParameter="{Binding}">
-                                  <PathIcon Data="{StaticResource IconTrash}" />
-                                </Button>
-                              </Grid>
-                            </DataTemplate>
-                          </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                      </ScrollViewer>
-                      <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button Command="{Binding AddRowCommand}" AutomationProperties.Name="{Binding Label, StringFormat='Add to {0}'}">
-                          <StackPanel Orientation="Horizontal" Spacing="8">
-                            <PathIcon Data="{StaticResource IconPlus}" />
-                            <TextBlock Text="Add" />
-                          </StackPanel>
-                        </Button>
-                        <Button Classes="primary" Content="{Binding SaveText}" Command="{Binding SaveCommand}" IsEnabled="{Binding HasChanges}"
-                                ToolTip.Tip="Writes the file in the game folder. Close the game first: it rewrites this file when it closes." />
-                        <TextBlock Classes="caption" Text="{Binding Status}" VerticalAlignment="Center" />
-                      </StackPanel>
-                    </StackPanel>
-                  </Expander>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-
-          <Border Classes="card">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Spacing="4">
-                <TextBlock Classes="subheading" Text="Installation" />
-                <TextBlock Classes="muted small" Text="{Binding InstallPath}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding InstallPath}" />
-                <TextBlock Classes="caption" Text="{Binding Kind}" TextTrimming="CharacterEllipsis" />
-              </StackPanel>
-              <Button Grid.Column="1" VerticalAlignment="Center" Content="Open folder" Command="{Binding OpenFolderCommand}" />
-            </Grid>
-          </Border>
-
           <Expander Header="How deploying works">
             <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="21" Margin="0,4,0,0"
                        Text="Mods are stored once in ModIt's library. Deploying makes the game folder match the selected profile: files are linked (or copied), originals that would be overwritten are backed up first, and every step is recorded so an interruption can be undone. Restore game folder removes everything ModIt placed and puts the originals back." />
@@ -538,16 +466,81 @@
 
       <!-- ============================================================ Settings (all at once; locked ones shown) -->
       <ScrollViewer IsVisible="{Binding IsGameSettings}">
-        <StackPanel Spacing="16" MaxWidth="760" HorizontalAlignment="Left">
-          <StackPanel Spacing="3">
-            <TextBlock Classes="heading" Text="Settings" />
-            <TextBlock Classes="caption" TextWrapping="Wrap"
-                       Text="Change any of these, then Save. Settings chosen when this was made (like the mod loader and game version) are shown but can't be changed." />
+        <StackPanel Spacing="20" MaxWidth="900" HorizontalAlignment="Left">
+          <StackPanel Spacing="16" IsVisible="{Binding HasSettings}">
+            <StackPanel Spacing="3">
+              <TextBlock Classes="heading" Text="Game settings" />
+              <TextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="Change any of these, then Save. Settings chosen when this was made (like the mod loader and game version) are shown but can't be changed. Changing the mod loader version installs that version and warns you first if any mods won't work with it." />
+            </StackPanel>
+            <Border Classes="surface" Padding="20,14">
+              <ItemsControl ItemsSource="{Binding SettingsFields}" />
+            </Border>
+            <Button Classes="primary" Content="Save settings" Command="{Binding SaveSettingsCommand}" HorizontalAlignment="Left" />
           </StackPanel>
-          <Border Classes="surface" Padding="20,14">
-            <ItemsControl ItemsSource="{Binding SettingsFields}" />
+
+          <!-- Editable files in the game folder (e.g. the server list and options.txt). -->
+          <ItemsControl ItemsSource="{Binding Documents}" IsVisible="{Binding HasDocuments}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DocumentEditorViewModel">
+                <Border Classes="card" Margin="0,0,0,12">
+                  <Expander Header="{Binding Label}" IsExpanded="{Binding IsOpen}" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Label}">
+                    <StackPanel Spacing="10" Margin="0,6,0,0">
+                      <TextBlock Classes="caption" Text="{Binding Description}" TextWrapping="Wrap" />
+                      <TextBox Classes="search" Width="300" HorizontalAlignment="Left" Text="{Binding Search}" IsVisible="{Binding HasSearch}"
+                               PlaceholderText="Find" AutomationProperties.Name="{Binding Label, StringFormat='Find in {0}'}" />
+                      <Grid ColumnDefinitions="*,2*,Auto" Margin="0,0,0,-4">
+                        <TextBlock Classes="label" Text="{Binding ColumnA}" />
+                        <TextBlock Grid.Column="1" Classes="label" Text="{Binding ColumnB}" Margin="10,0,0,0" />
+                      </Grid>
+                      <TextBlock Classes="muted" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" />
+                      <ScrollViewer MaxHeight="420">
+                        <ItemsControl ItemsSource="{Binding VisibleRows}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:DocumentRowViewModel">
+                              <Grid ColumnDefinitions="*,2*,Auto" Margin="0,3">
+                                <TextBox Text="{Binding A}" AutomationProperties.Name="{Binding $parent[ItemsControl].((vm:DocumentEditorViewModel)DataContext).ColumnA}" />
+                                <TextBox Grid.Column="1" Text="{Binding B}" Margin="10,0,0,0"
+                                         AutomationProperties.Name="{Binding $parent[ItemsControl].((vm:DocumentEditorViewModel)DataContext).ColumnB}" />
+                                <Button Grid.Column="2" Classes="icon" Margin="6,0,0,0" ToolTip.Tip="Remove"
+                                        AutomationProperties.Name="{Binding A, StringFormat='Remove {0}'}"
+                                        Command="{Binding $parent[ItemsControl].((vm:DocumentEditorViewModel)DataContext).RemoveRowCommand}" CommandParameter="{Binding}">
+                                  <PathIcon Data="{StaticResource IconTrash}" />
+                                </Button>
+                              </Grid>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </ScrollViewer>
+                      <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Command="{Binding AddRowCommand}" AutomationProperties.Name="{Binding Label, StringFormat='Add to {0}'}">
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <PathIcon Data="{StaticResource IconPlus}" />
+                            <TextBlock Text="Add" />
+                          </StackPanel>
+                        </Button>
+                        <Button Classes="primary" Content="{Binding SaveText}" Command="{Binding SaveCommand}" IsEnabled="{Binding HasChanges}"
+                                ToolTip.Tip="Writes the file in the game folder. Close the game first: it rewrites this file when it closes." />
+                        <TextBlock Classes="caption" Text="{Binding Status}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Expander>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <Border Classes="card">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="subheading" Text="Installation" />
+                <TextBlock Classes="muted small" Text="{Binding InstallPath}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding InstallPath}" />
+                <TextBlock Classes="caption" Text="{Binding Kind}" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <Button Grid.Column="1" VerticalAlignment="Center" Content="Open folder" Command="{Binding OpenFolderCommand}" />
+            </Grid>
           </Border>
-          <Button Classes="primary" Content="Save settings" Command="{Binding SaveSettingsCommand}" HorizontalAlignment="Left" />
+
         </StackPanel>
       </ScrollViewer>
 

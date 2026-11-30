@@ -73,13 +73,70 @@ public sealed partial class SettingFieldViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasNote), nameof(NoteText))]
     public partial string? Status { get; set; }
 
-    /// <summary>Replaces a dependent setting's options (newest first); the first is selected.</summary>
-    public void SetOptions(IReadOnlyList<(string Value, string Label)> options)
+    /// <summary>
+    /// Replaces a dependent setting's options (newest first). <paramref name="keep"/> stays selected (listed first if the
+    /// plugin no longer lists it); otherwise the first is selected.
+    /// </summary>
+    public void SetOptions(IReadOnlyList<(string Value, string Label)> options, string? keep = null)
     {
-        _values = options.Select(o => o.Value).ToList();
-        Choices = options.Select(o => o.Label).ToList();
-        SelectedIndex = 0;
-        Status = options.Count == 0 ? "No versions found for this choice; ModIt will install the newest it can." : null;
+        var list = options.ToList();
+        if (keep is { Length: > 0 } && !list.Any(o => o.Value == keep))
+        {
+            list.Insert(0, (keep, keep));
+        }
+
+        _values = list.Select(o => o.Value).ToList();
+        Choices = list.Select(o => o.Label).ToList();
+        SelectedIndex = keep is { Length: > 0 } ? Math.Max(0, list.FindIndex(o => o.Value == keep)) : 0;
+        Status = list.Count == 0 ? "No versions found for this choice; ModIt will install the newest it can." : null;
+    }
+
+    /// <summary>
+    /// Loads the choices of fields that depend on others (e.g. the mod loader version on the loader and game version),
+    /// now and whenever those change. <paramref name="keepCurrent"/>: keep each field's present value selected at first.
+    /// </summary>
+    public static void WireDynamic(IReadOnlyList<SettingFieldViewModel> fields, Func<string, IReadOnlyDictionary<string, string>, IReadOnlyList<(string Value, string Label)>> load,
+        bool keepCurrent)
+    {
+        foreach (var dynamic in fields.Where(f => f.IsDynamic && !f.IsLocked))
+        {
+            var version = 0;
+            var keep = keepCurrent ? dynamic.Value : null;
+            async Task ReloadAsync()
+            {
+                var mine = ++version;
+                dynamic.Status = "Looking up versions…";
+                var current = fields.ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal);
+                IReadOnlyList<(string Value, string Label)> options;
+                try
+                {
+                    options = await Task.Run(() => load(dynamic.Key, current));
+                }
+                catch (Exception ex) when (ex is ModItException or IOException or InvalidOperationException)
+                {
+                    options = [];
+                }
+
+                if (mine == version)
+                {
+                    dynamic.SetOptions(options, keep);
+                    keep = null; // after a dependency changes, the newest fits again
+                }
+            }
+
+            foreach (var source in fields.Where(f => dynamic.DependsOn.Contains(f.Key)))
+            {
+                source.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName is nameof(SelectedIndex) or nameof(Text))
+                    {
+                        _ = ReloadAsync();
+                    }
+                };
+            }
+
+            _ = ReloadAsync();
+        }
     }
 
     /// <summary>The current value as shown (e.g. "8 GB").</summary>

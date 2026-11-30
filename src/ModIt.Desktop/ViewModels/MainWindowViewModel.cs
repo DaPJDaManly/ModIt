@@ -65,7 +65,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, INavigator
             new("games", "My Games", "IconGames", () => new GamesViewModel(services)),
             new("modlists", "Modlists", "IconModlists", () => new ModlistsViewModel(services)),
             new("downloads", "Downloads", "IconDownloads", () => new DownloadsViewModel(services)) { ShowsActivity = true },
-            new("upload", "Upload Mods", "IconUpload", () => new UploadViewModel(services)),
+            new("upload", "Upload Files", "IconUpload", () => new UploadViewModel(services)),
             new("community", "Community", "IconCommunity", () => new CommunityViewModel(services)),
             new("plugins", "Plugins", "IconPlugins", () => new PluginsViewModel(services)) { Secondary = true },
             new("settings", "Settings", "IconSettings", () => new SettingsViewModel(services)) { Secondary = true },

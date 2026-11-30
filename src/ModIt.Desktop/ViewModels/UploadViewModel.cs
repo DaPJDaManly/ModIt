@@ -31,7 +31,7 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
 {
     public const string TokenHelpUrl = "https://github.com/settings/personal-access-tokens/new";
 
-    public override string Title => "Upload Mods";
+    public override string Title => "Upload Files";
 
     private string? _pluginId;
     private string? _listKey;
@@ -68,6 +68,47 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(UploadCommand))]
     public partial GameSummary? SelectedGame { get; set; }
+
+    partial void OnSelectedGameChanged(GameSummary? value) => LoadFileTypes();
+
+    /// <summary>The kinds of file the selected game takes (from its game plugin, e.g. mods, resource packs, shader packs).</summary>
+    public ObservableCollection<GameFileType> FileTypes { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FileTypeDescription))]
+    public partial GameFileType? SelectedFileType { get; set; }
+
+    public string? FileTypeDescription => SelectedFileType?.Description;
+
+    /// <summary>Used when a game names no kinds of file: everything is a mod.</summary>
+    private static readonly GameFileType ModsOnly = new("mod", "Mods", null);
+
+    private void LoadFileTypes()
+    {
+        var keep = SelectedFileType?.Id;
+        FileTypes.Clear();
+        IReadOnlyList<GameFileType> types = [];
+        if (SelectedGame is { } game)
+        {
+            try
+            {
+                var row = Services.Core.ResolveGame(game.GameId);
+                var gameType = GameDefinition.FromJson(row.DefinitionJson).GameType;
+                types = Services.Core.Integrations.GameTypes.FirstOrDefault(t => t.PluginId == row.PluginId && t.GameType == gameType)?.FileTypes ?? [];
+            }
+            catch (ModItException)
+            {
+                // the game is gone; nothing to offer but mods
+            }
+        }
+
+        foreach (var t in types.Count > 0 ? types : [ModsOnly])
+        {
+            FileTypes.Add(t);
+        }
+
+        SelectedFileType = FileTypes.FirstOrDefault(t => t.Id == keep) ?? FileTypes.FirstOrDefault();
+    }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(UploadCommand))]
@@ -297,7 +338,7 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
     [RelayCommand]
     private async Task ChooseFile()
     {
-        var path = await Services.Dialogs.PickArchiveAsync("Choose the mod file to upload");
+        var path = await Services.Dialogs.PickArchiveAsync("Choose the file to upload");
         if (path is null)
         {
             return;
@@ -380,7 +421,11 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
         IsUploading = true;
         ResultText = null;
         ResultUrl = null;
-        var mod = new ModToPublish(FilePath!, ModName.Trim(), Version.Trim(), string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim()) { Target = repo.Name };
+        var mod = new ModToPublish(FilePath!, ModName.Trim(), Version.Trim(), string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim())
+        {
+            Target = repo.Name,
+            FileType = SelectedFileType is { } kind && !ReferenceEquals(kind, ModsOnly) ? kind.Id : null,
+        };
         try
         {
             var outcome = await Services.Jobs.Run($"Upload {mod.Name} {mod.Version}", (core, progress, ct) =>

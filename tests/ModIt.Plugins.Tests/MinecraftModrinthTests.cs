@@ -304,6 +304,49 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         return ms.ToArray();
     }
 
+    /// <summary>
+    /// The kinds of file an uploader can choose (Upload Files) put each file where it belongs, even when it couldn't be
+    /// told from its contents; and an instance made before the loader version was recorded gets it from the game's log.
+    /// </summary>
+    [Fact]
+    public void FileTypes_PutFilesWhereTheUploaderSaid_AndTheLoaderVersionIsFoundInTheLog()
+    {
+        var (core, type, instance) = Start();
+        Assert.Equal(["mod", "resourcepack", "shader", "config", "bundle"], type.FileTypes.Select(t => t.Id));
+        var loaderVersion = type.Settings.Single(s => s.Key == "loaderVersion");
+        Assert.False(loaderVersion.Locked); // can be changed later…
+        Assert.True(loaderVersion.NeedsSetup); // …which installs that version
+
+        var dir = Path.Combine(_root, "uploads");
+        Directory.CreateDirectory(dir);
+        // A shader pack inside a wrapper folder: not recognisable from its files, but the uploader said what it is.
+        var shader = Path.Combine(dir, "Soft Shadows.zip");
+        File.WriteAllBytes(shader, FakeThunderstore.Zip(("Soft Shadows/shaders/final.fsh", "void main() {}")));
+        Assert.Throws<ModItException>(() => core.InstallMod("mc", shader));
+        core.InstallMod("mc", shader, "Soft Shadows", "1.0", fileType: "shader");
+        // Config files: the zip's files are the config folder's.
+        var config = Path.Combine(dir, "our-settings.zip");
+        File.WriteAllBytes(config, FakeThunderstore.Zip(("sodium-options.json", "{\"quality\":\"fast\"}")));
+        core.InstallMod("mc", config, "Our settings", "1.0", fileType: "config");
+        core.AddModToProfile("mc", "Main", "Soft Shadows");
+        core.AddModToProfile("mc", "Main", "Our settings");
+        core.Deploy("mc", "Main");
+        Assert.Equal(File.ReadAllBytes(shader), File.ReadAllBytes(Path.Combine(instance, "shaderpacks", "Soft_Shadows.zip")));
+        Assert.Equal("{\"quality\":\"fast\"}", File.ReadAllText(Path.Combine(instance, "config", "sodium-options.json")));
+
+        // Not recorded yet: once the game has run, its log says which loader version it started with.
+        Assert.False(core.SettingsOf("mc").ContainsKey("loaderVersion"));
+        Directory.CreateDirectory(Path.Combine(instance, "logs"));
+        File.WriteAllText(Path.Combine(instance, "logs", "latest.log"), "[12:00:01] [main/INFO]: Loading Minecraft 1.21.1 with Fabric Loader 0.16.9\n");
+        core.PreviewDeploy("mc", "Main");
+        Assert.Equal("0.16.9", core.SettingsOf("mc")["loaderVersion"]);
+
+        // A value someone chose is never replaced by what the log says.
+        core.UpdateGameSettings("mc", new Dictionary<string, string>(core.SettingsOf("mc")) { ["loaderVersion"] = "0.16.10" });
+        core.PreviewDeploy("mc", "Main");
+        Assert.Equal("0.16.10", core.SettingsOf("mc")["loaderVersion"]);
+    }
+
     [Fact]
     public void LocalFiles_ModsResourcePacksAndDataPacks()
     {

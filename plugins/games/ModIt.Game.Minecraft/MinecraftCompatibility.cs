@@ -48,6 +48,18 @@ public sealed partial class MinecraftGame
             return new GenerateFilesResult();
         }
 
+        var loader = request.Settings.GetValueOrDefault("loader") is { Length: > 0 } l ? l : "";
+        var gameVersion = request.Settings.GetValueOrDefault("gameVersion")?.Trim() ?? "";
+
+        // The loader version: as chosen, or (an instance made before it was recorded) as the game's last log says.
+        var loaderVersion = request.Settings.GetValueOrDefault("loaderVersion") is { Length: > 0 } lv ? lv : null;
+        var found = new Dictionary<string, string>();
+        if (loaderVersion is null && await LoaderVersionFromLogAsync(root.Handle, loader, cancellationToken) is { } logged)
+        {
+            loaderVersion = logged;
+            found["loaderVersion"] = logged;
+        }
+
         IReadOnlyList<string> names;
         try
         {
@@ -55,7 +67,7 @@ public sealed partial class MinecraftGame
         }
         catch (RemoteRpcException)
         {
-            return new GenerateFilesResult(); // no mods folder
+            return new GenerateFilesResult { FoundSettings = found }; // no mods folder
         }
 
         var jars = names.Where(n => n.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)).Select(n => "mods/" + n).ToList();
@@ -76,14 +88,12 @@ public sealed partial class MinecraftGame
             }
         }
 
-        var loader = request.Settings.GetValueOrDefault("loader") is { Length: > 0 } l ? l : "";
-        var gameVersion = request.Settings.GetValueOrDefault("gameVersion")?.Trim() ?? "";
         // Which ModIt mod each jar belongs to, so fixes can name it.
         var modOfFile = request.Files.Where(x => x.RootId == "instance" && x.RelPath.Replace('\\', '/').StartsWith("mods/", StringComparison.OrdinalIgnoreCase))
             .GroupBy(x => Path.GetFileName(x.RelPath), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Last().ModName, StringComparer.OrdinalIgnoreCase);
         var requires = new List<ModRequiresDto>();
-        var problems = Check(infos, loader, gameVersion, modOfFile, requires);
+        var problems = Check(infos, loader, gameVersion, modOfFile, requires, loaderVersion);
         if (await CheckCrashAsync(root.Handle, infos, modOfFile, cancellationToken) is { } crash)
         {
             problems.Insert(0, crash); // the game's own word on what broke comes first
@@ -94,7 +104,59 @@ public sealed partial class MinecraftGame
             problems.Add(servers);
         }
 
-        return new GenerateFilesResult { Diagnostics = problems, Requires = requires.Distinct().ToList() };
+        return new GenerateFilesResult { Diagnostics = problems, Requires = requires.Distinct().ToList(), FoundSettings = found };
+    }
+
+    /// <summary>The dependency id a mod uses for the instance's own mod loader.</summary>
+    private static bool IsLoaderId(string id, string loader) => loader switch
+    {
+        "fabric" => id is "fabricloader" or "fabric-loader",
+        "quilt" => id is "quilt_loader",
+        "neoforge" => id is "neoforge",
+        "forge" => id is "forge",
+        _ => false,
+    };
+
+    public static string LoaderName(string loader) => loader switch
+    {
+        "fabric" => "Fabric Loader",
+        "quilt" => "Quilt Loader",
+        "neoforge" => "NeoForge",
+        "forge" => "Forge",
+        _ => loader,
+    };
+
+    /// <summary>
+    /// The loader version the game last started with, from logs/latest.log: Fabric and Quilt write "Loading Minecraft
+    /// 1.21.1 with Fabric Loader 0.16.9"; (Neo)Forge pass "--fml.neoForgeVersion, 21.1.77" / "--fml.forgeVersion, 47.3.0".
+    /// </summary>
+    private async Task<string?> LoaderVersionFromLogAsync(string handle, string loader, CancellationToken cancellationToken)
+    {
+        string text;
+        try
+        {
+            text = (await Host.ReadTextAsync(handle, "logs/latest.log", 256 * 1024, cancellationToken)).Text;
+        }
+        catch (Exception ex) when (ex is RpcErrorException or RemoteRpcException)
+        {
+            return null; // the game hasn't run yet
+        }
+
+        return LoaderVersionInLog(text, loader);
+    }
+
+    public static string? LoaderVersionInLog(string text, string loader)
+    {
+        var pattern = loader switch
+        {
+            "fabric" => @"with Fabric Loader (\S+)",
+            "quilt" => @"with Quilt Loader (\S+)",
+            "neoforge" => @"--fml\.neoForgeVersion, ([^,\]\s]+)",
+            "forge" => @"--fml\.forgeVersion, ([^,\]\s]+)",
+            _ => null,
+        };
+        var m = pattern is null ? null : System.Text.RegularExpressions.Regex.Match(text, pattern);
+        return m is { Success: true } && LoaderVersionPattern().IsMatch(m.Groups[1].Value) ? m.Groups[1].Value : null;
     }
 
     /// <summary>
@@ -192,7 +254,7 @@ public sealed partial class MinecraftGame
     /// <paramref name="modOfFile"/> maps a jar's file name to the ModIt mod it belongs to (fixes name mods by that).
     /// </summary>
     public static List<DiagnosticDto> Check(IReadOnlyList<JarInfo> jars, string loader, string gameVersion, IReadOnlyDictionary<string, string>? modOfFile = null,
-        List<ModRequiresDto>? requires = null)
+        List<ModRequiresDto>? requires = null, string? loaderVersion = null)
     {
         var problems = new List<DiagnosticDto>();
         string? ModOf(JarInfo jar) => modOfFile is null ? Path.GetFileNameWithoutExtension(jar.File) : modOfFile.GetValueOrDefault(jar.File);
@@ -358,6 +420,20 @@ public sealed partial class MinecraftGame
                         });
                     }
 
+                    continue;
+                }
+
+                // The mod loader itself (e.g. "fabricloader >=0.16.10"): checked against the modlist's loader version.
+                if (dep.Kind == "required" && loaderVersion is { Length: > 0 } && IsLoaderId(dep.Id, loader) && Satisfies(loaderVersion, dep.Range, declared.Loader) == false)
+                {
+                    var loaderName = LoaderName(loader);
+                    var wantedLoader = InWords(dep.Range, declared.Loader);
+                    problems.Add(new DiagnosticDto("error", "wrong-loader-version", $"{plain} needs {loaderName} {wantedLoader}, but this modlist has {loaderName} {loaderVersion}.")
+                    {
+                        Details = $"{name} requires {loaderName} {wantedLoader} ({Describe(dep.Range)}). This modlist runs {loaderName} {loaderVersion}, so the game won't start with it. " +
+                                  $"Choose a {loaderName} version that fits in the modlist's Settings, get another version of the mod, or remove it.",
+                        Actions = Actions(new DiagnosticActionDto("settings", "Change loader version"), ChangeVersion(jar, mod, $"Change {Short(jar, mod)} version"), Remove(jar, mod)),
+                    });
                     continue;
                 }
 

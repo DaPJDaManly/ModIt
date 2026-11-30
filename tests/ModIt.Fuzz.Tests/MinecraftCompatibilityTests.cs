@@ -71,6 +71,38 @@ public sealed class MinecraftCompatibilityTests
         Assert.Empty(MinecraftGame.Check(withIt, "neoforge", "1.21.1"));
     }
 
+    /// <summary>A mod that needs a newer mod loader than the modlist has is reported, with a button to the settings.</summary>
+    [Fact]
+    public void ModNeedingAnotherLoaderVersion_IsReported_WithAWayToChangeIt()
+    {
+        var needsNew = Jar("sodium-fabric-0.6.5.jar", "fabric.mod.json", """
+            { "schemaVersion": 1, "id": "sodium", "version": "0.6.5", "name": "Sodium",
+              "depends": { "fabricloader": ">=0.16.0", "minecraft": "1.21.1" } }
+            """);
+        var problem = Assert.Single(MinecraftGame.Check([needsNew], "fabric", "1.21.1", loaderVersion: "0.15.11"));
+        Assert.Equal(("error", "wrong-loader-version"), (problem.Severity, problem.Code));
+        Assert.Equal("Sodium needs Fabric Loader 0.16.0 or newer, but this modlist has Fabric Loader 0.15.11.", problem.Message);
+        Assert.Equal("settings", problem.Actions[0].Kind);
+
+        // A fitting version, or one not known yet (nothing to compare with): no problem.
+        Assert.Empty(MinecraftGame.Check([needsNew], "fabric", "1.21.1", loaderVersion: "0.16.9"));
+        Assert.Empty(MinecraftGame.Check([needsNew], "fabric", "1.21.1"));
+
+        // NeoForge mods name "neoforge" with a Maven range.
+        var neo = NeoMod("create-6.0.jar", "create", "Create", "6.0");
+        Assert.Equal("wrong-loader-version", Assert.Single(MinecraftGame.Check([neo], "neoforge", "1.21.1", loaderVersion: "21.0.167")).Code);
+        Assert.Empty(MinecraftGame.Check([neo], "neoforge", "1.21.1", loaderVersion: "21.1.77"));
+    }
+
+    [Theory]
+    [InlineData("fabric", "[12:00:01] [main/INFO]: Loading Minecraft 1.21.1 with Fabric Loader 0.16.9", "0.16.9")]
+    [InlineData("quilt", "[main/INFO]: Loading Minecraft 1.20.1 with Quilt Loader 0.26.4-beta.1", "0.26.4-beta.1")]
+    [InlineData("neoforge", "[main/INFO] [cpw.mods.modlauncher.Launcher/MODLAUNCHER]: ModLauncher running: args [--fml.neoForgeVersion, 21.1.77, --fml.fmlVersion, 4.0.24]", "21.1.77")]
+    [InlineData("forge", "ModLauncher running: args [--launchTarget, forgeclient, --fml.forgeVersion, 47.3.0, --fml.mcVersion, 1.20.1]", "47.3.0")]
+    [InlineData("fabric", "[main/INFO]: Loading Minecraft 1.21.1 with Quilt Loader 0.26.0", null)]
+    public void LoaderVersion_IsReadFromTheGameLog(string loader, string log, string? expected) =>
+        Assert.Equal(expected, MinecraftGame.LoaderVersionInLog(log, loader));
+
     [Fact]
     public void WrongLoader_WrongMinecraft_Incompatible_Duplicate_AndTooOldDependency_AreReported()
     {

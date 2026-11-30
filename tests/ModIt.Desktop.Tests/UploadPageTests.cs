@@ -4,7 +4,7 @@ using ModIt.Desktop.ViewModels;
 
 namespace ModIt.Desktop.Tests;
 
-/// <summary>The Upload Mods page's helpers: understanding what people paste, and filling the form from the mod file.</summary>
+/// <summary>The Upload Files page's helpers: understanding what people paste, and filling the form from the mod file.</summary>
 public sealed class UploadPageTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "modit-tests", "upload-" + Guid.NewGuid().ToString("N")[..10]);

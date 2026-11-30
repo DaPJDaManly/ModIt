@@ -122,7 +122,8 @@ public sealed class MinecraftSetupTests : IAsyncDisposable
     {
         var (core, type) = Start();
         var setting = Assert.Single(type.Settings, s => s.Key == "loaderVersion");
-        Assert.True(setting.Locked);
+        Assert.False(setting.Locked); // can be changed later
+        Assert.True(setting.NeedsSetup); // which installs that version
         Assert.Equal(["loader", "gameVersion"], setting.OptionsFrom);
 
         // Stable builds first (newest first), then test builds marked "(beta)".

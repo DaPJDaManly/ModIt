@@ -552,34 +552,7 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
 
         // Settings whose choices depend on others (e.g. the mod loader version on the loader and game version) reload
         // whenever those change, and once now.
-        foreach (var dynamic in fields.Where(f => f.IsDynamic))
-        {
-            var version = 0;
-            async Task ReloadAsync()
-            {
-                var mine = ++version;
-                dynamic.Status = "Looking up versions…";
-                var current = fields.ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal);
-                var options = await Task.Run(() => services.Core.SettingOptions(type, dynamic.Key, current));
-                if (mine == version)
-                {
-                    dynamic.SetOptions(options);
-                }
-            }
-
-            foreach (var source in fields.Where(f => dynamic.DependsOn.Contains(f.Key)))
-            {
-                source.PropertyChanged += (_, e) =>
-                {
-                    if (e.PropertyName is nameof(SettingFieldViewModel.SelectedIndex) or nameof(SettingFieldViewModel.Text))
-                    {
-                        _ = ReloadAsync();
-                    }
-                };
-            }
-
-            _ = ReloadAsync();
-        }
+        SettingFieldViewModel.WireDynamic(fields, (key, current) => services.Core.SettingOptions(type, key, current), keepCurrent: false);
 
         if (!await services.Dialogs.EditSettingsAsync(type.DisplayName, message, fields))
         {
