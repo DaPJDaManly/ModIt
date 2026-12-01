@@ -459,7 +459,7 @@ public sealed class ModItApp
     public bool CanLaunch(string gameId)
     {
         var definition = GameDefinition.FromJson(ResolveGame(gameId).DefinitionJson);
-        return definition.LaunchUri is not null || definition.Launch is not null;
+        return definition.LaunchUri is not null || definition.Launch is not null || LaunchProgramFor(gameId) is not null;
     }
 
     /// <summary>Starts the game through its store client (or its managed launcher). Refuses while an interrupted operation is pending.</summary>
@@ -517,8 +517,42 @@ public sealed class ModItApp
             return;
         }
 
+        // A program the game's plugin names (e.g. a script extender's loader) when it's in the game's folder: it starts
+        // the game with the extender, which the store launch wouldn't.
+        if (LaunchProgramFor(gameId) is { } extender)
+        {
+            launcher.Start(extender.Path, [], Path.GetDirectoryName(extender.Path));
+            return;
+        }
+
         var uri = definition.LaunchUri ?? throw new ModItException("This game has no launch method.");
         launcher.Open(new Uri(uri));
+    }
+
+    /// <summary>
+    /// The program Play starts in place of the store launch, if one the game's plugin names is present: only that file
+    /// name, at the top of that root of this installation (e.g. the game folder), never a path from anywhere else.
+    /// </summary>
+    public (string Name, string Path)? LaunchProgramFor(string gameId)
+    {
+        var game = ResolveGame(gameId);
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        if (definition.Managed)
+        {
+            return null;
+        }
+
+        var type = Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType);
+        var roots = RootsOf(ResolveInstallation(gameId));
+        foreach (var program in type?.LaunchPrograms ?? [])
+        {
+            if (roots.TryGetValue(program.Root, out var root) && Path.GetFileName(program.Exe) == program.Exe && File.Exists(Path.Combine(root, program.Exe)))
+            {
+                return (program.Name, Path.GetFullPath(Path.Combine(root, program.Exe)));
+            }
+        }
+
+        return null;
     }
 
     /// <summary>"${setting:key}" in a start-time edit becomes that setting's current value.</summary>

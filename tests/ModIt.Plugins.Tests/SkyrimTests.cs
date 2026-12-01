@@ -17,6 +17,17 @@ public sealed class SkyrimTests : IAsyncDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "modit-tests", "skyrim-" + Guid.NewGuid().ToString("N")[..10]);
     private PluginManager? _manager;
+    private readonly RecordingLauncher _launcher = new();
+
+    /// <summary>Records what Play would start (nothing runs).</summary>
+    private sealed class RecordingLauncher : ModIt.Platform.IUriLauncher
+    {
+        public List<string> Started { get; } = [];
+
+        public void Open(Uri uri) => Started.Add(uri.AbsoluteUri);
+
+        public void Start(string program, IReadOnlyList<string> args, string? workingDirectory) => Started.Add(program);
+    }
 
     /// <summary>Writes a minimal plugin with a real TES4 header (flags + MAST subrecords).</summary>
     public static byte[] Plugin(uint flags, params string[] masters)
@@ -92,7 +103,7 @@ public sealed class SkyrimTests : IAsyncDisposable
         var games = new PluginGameIntegrations(_manager);
         games.RefreshAsync().GetAwaiter().GetResult();
         var core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), integrations: games,
-            services: new ModItServices { KnownFolderOverrides = new Dictionary<string, string> { ["LocalAppData"] = localAppData } });
+            services: new ModItServices { KnownFolderOverrides = new Dictionary<string, string> { ["LocalAppData"] = localAppData }, Launcher = _launcher });
         var type = games.GameTypes.Single(t => t.PluginId == "modit.game.skyrimse");
         Assert.Equal("489830", type.SteamAppId);
         Assert.True(type.GeneratesFiles);
@@ -248,7 +259,15 @@ public sealed class SkyrimTests : IAsyncDisposable
         Assert.False(Directory.Exists(Path.Combine(game, "Data", "Root")));
         Assert.False(Directory.Exists(Path.Combine(game, "Root")));
         Assert.DoesNotContain(core.PreviewDeploy("skyrimse", "Default").Generated!.Diagnostics, d => d.Code == "SKY-SKSE-MISSING"); // the loader counts as installed
+
+        // Play starts the game through SKSE while its loader is deployed, and through Steam without it.
+        Assert.Equal(("SKSE", Path.Combine(game, "skse64_loader.exe")), core.LaunchProgramFor("skyrimse"));
+        core.Launch("skyrimse");
+        Assert.Equal(Path.Combine(game, "skse64_loader.exe"), _launcher.Started[^1]);
         core.Purge("skyrimse"); // undo takes the game folder files out too
+        Assert.Null(core.LaunchProgramFor("skyrimse"));
+        core.Launch("skyrimse");
+        Assert.Equal("steam://rungameid/489830", _launcher.Started[^1]);
         Assert.False(File.Exists(Path.Combine(game, "skse64_loader.exe")));
         Assert.False(File.Exists(Path.Combine(game, "d3d11.dll")));
 

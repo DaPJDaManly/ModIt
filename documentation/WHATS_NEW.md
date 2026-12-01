@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-01 · Script extender launch
+Version: 0.8.0-alpha
+Summary: Play now starts Skyrim through SKSE whenever SKSE is installed.
+
+### Game Integrations
+- SKSE Launch [Skyrim]: Starts the game through skse64_loader.exe when present, so SKSE plugins load.
+
 ## 2026-12-01 · Game folder files and deletion progress
 Version: 0.8.0-alpha
 Summary: Mods can now place files in the game folder, and modlist deletion shows its progress.

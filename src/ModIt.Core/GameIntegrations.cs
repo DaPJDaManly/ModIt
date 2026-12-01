@@ -65,6 +65,9 @@ public sealed record GameTypeDescriptor(
     /// <summary>Programs people use with this game, which ModIt can download (or point to) and start.</summary>
     public IReadOnlyList<GameTool> Tools { get; init; } = [];
 
+    /// <summary>Programs that start the game in place of its store launch when present (the first present one is used).</summary>
+    public IReadOnlyList<LaunchProgram> LaunchPrograms { get; init; } = [];
+
     /// <summary>Key identifying this game type across plugins ("pluginId:gameType").</summary>
     public string Key => $"{PluginId}:{GameType}";
 }
@@ -278,3 +281,6 @@ public sealed record GameTool(string Id, string Name, string Description)
 
     public bool CanDownload => Package is not null && Asset is not null && Exe is not null;
 }
+
+/// <summary>A program at the top of one of the game's roots that starts the game in place of its store launch (e.g. a script extender's loader).</summary>
+public sealed record LaunchProgram(string Root, string Exe, string Name);

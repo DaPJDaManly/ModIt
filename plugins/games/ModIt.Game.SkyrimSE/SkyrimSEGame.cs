@@ -101,6 +101,7 @@ public sealed class SkyrimSEGame : GamePlugin
                     new GameViewDto("files", "Conflicts", "files"),
                 ],
                 Tools = Tools,
+                LaunchPrograms = [new LaunchProgramDto("game", "skse64_loader.exe", "SKSE")], // Play starts the game with SKSE when it's installed
                 ManagerImport = new ManagerImportDto("Mod Organizer 2 or Vortex", "Choose the Mod Organizer 2 instance folder (the one with ModOrganizer.ini), or Vortex's Mod Staging Folder"),
             },
         ]));
@@ -136,7 +137,7 @@ public sealed class SkyrimSEGame : GamePlugin
         {
             // Script extender: loader and DLLs go next to SkyrimSE.exe; its Data folder (scripts) into Data.
             rules = [new MappingRuleDto(prefix + "Data", "data", ""), new MappingRuleDto(prefix.TrimEnd('/'), "game", "")];
-            notes.Add("Script extender: start the game with skse64_loader.exe for it to take effect (ModIt's Play button starts the game through Steam, without it).");
+            notes.Add("Script extender: Play starts the game through skse64_loader.exe once it's deployed.");
         }
         else if (inner.Any(f => f.StartsWith("Data/", StringComparison.OrdinalIgnoreCase)))
         {
@@ -314,7 +315,7 @@ public sealed class SkyrimSEGame : GamePlugin
         }
         else if (hasLoader)
         {
-            diagnostics.Add(new DiagnosticDto("info", "SKY-SKSE-LAUNCH", "SKSE is installed. Start the game with skse64_loader.exe; ModIt's Play button starts it through Steam, without SKSE."));
+            diagnostics.Add(new DiagnosticDto("info", "SKY-SKSE-LAUNCH", "SKSE is installed: Play starts the game through skse64_loader.exe, so SKSE plugins load."));
         }
 
         var text = new StringBuilder("# This file is used by Skyrim to keep track of your downloaded content.\r\n# Please do not modify this file.\r\n");

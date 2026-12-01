@@ -103,6 +103,12 @@ public sealed record GameTypeInfo
     /// and what folder to choose (e.g. "Choose the instance folder").
     /// </summary>
     public ManagerImportDto? ManagerImport { get; init; }
+
+    /// <summary>
+    /// Programs that start the game in place of its store launch when they're in one of its roots (e.g. a script
+    /// extender's loader in the game folder). Play uses the first one present.
+    /// </summary>
+    public IReadOnlyList<LaunchProgramDto> LaunchPrograms { get; init; } = [];
     /// <summary>Programs people use with this game (e.g. a load-order sorter): ModIt downloads, keeps and starts them.</summary>
     public IReadOnlyList<GameToolDto> Tools { get; init; } = [];
 
@@ -802,3 +808,6 @@ public sealed record GameToolDto(string Id, string Name, string Description)
 
     public string? PageUrl { get; init; }
 }
+
+/// <summary>A program in a root of the game (Exe: a file name at that root's top) that starts the game; Name is what to call it.</summary>
+public sealed record LaunchProgramDto(string Root, string Exe, string Name);

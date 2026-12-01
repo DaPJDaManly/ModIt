@@ -97,6 +97,9 @@ On Skyrim's page, click **Import… → Mods from Mod Organizer 2 or Vortex** an
 - or **Vortex's Mod Staging Folder**. Vortex keeps which mods are enabled, and their order, in its own database, so
   every mod is imported enabled; disable the ones you didn't use.
 
+**Play** starts Skyrim through SKSE (`skse64_loader.exe`) whenever SKSE is in the game folder, so SKSE plugins load;
+without it, Play starts the game through Steam.
+
 A mod's **Root** folder (Root Builder's convention, used e.g. for SKSE's loader or an ENB) holds files for the game
 folder itself: ModIt deploys them next to `SkyrimSE.exe`, and takes them out again when you undo a deploy, so nothing
 has to be copied there by hand. Any Skyrim mod with a top-level `Root` folder is handled this way, imported or not.
@@ -266,7 +269,7 @@ own work, or mods you have permission to share.
 
 ## 8. Not there yet
 
-- **Skyrim:** Nexus Mods, FOMOD installers, manual load-order editing, LOOT, launching through SKSE.
+- **Skyrim:** Nexus Mods, FOMOD installers, manual load-order editing.
 - **Minecraft:** CurseForge; installing mod loaders and launching. For now, create an installation in the official launcher and set its game directory to your instance folder.
 - **Releases:** signed releases and automatic updates.
 - **Sharing:** links (`modit://`) and online sharing.

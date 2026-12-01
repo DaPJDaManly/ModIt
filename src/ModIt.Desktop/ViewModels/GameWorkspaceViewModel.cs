@@ -728,10 +728,14 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             }
         }
 
+        var via = await Task.Run(() => Services.Core.LaunchProgramFor(_gameId));
         var outcome = await Services.Jobs.Run($"Start {DisplayName}", (core, _, _) => core.Launch(_gameId));
         if (outcome.Succeeded)
         {
-            Services.Notifications.Show(NotificationLevel.Info, $"Starting {DisplayName}", IsManaged ? "The game's launcher is opening with this instance selected; press Play there." : "The game is starting through Steam.");
+            Services.Notifications.Show(NotificationLevel.Info, $"Starting {DisplayName}",
+                IsManaged ? "The game's launcher is opening with this instance selected; press Play there."
+                : via is { } program ? $"The game is starting through {program.Name}, so its plugins load."
+                : "The game is starting through Steam.");
             if (IsManaged)
             {
                 IsRunning = true; // until the first check confirms it either way (the launcher takes a moment to appear)

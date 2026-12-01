@@ -25,7 +25,7 @@ public interface IUriLauncher
 {
     void Open(Uri uri);
 
-    /// <summary>Starts a program ModIt set up itself (the core checks it lies in ModIt's own folder for that game).</summary>
+    /// <summary>Starts a program the core chose: one ModIt set up in its own folder for a game, or a launcher the game's plugin names in the game's folder.</summary>
     void Start(string program, IReadOnlyList<string> args, string? workingDirectory) =>
         throw new PlatformNotSupportedException("Starting programs isn't available on this platform.");
 

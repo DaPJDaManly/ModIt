@@ -58,6 +58,8 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         ManagerImportLabel = g.ManagerImport is { Label.Length: > 0 } mi ? Clip(mi.Label, 60) : null,
                         ManagerImportHint = g.ManagerImport is { FolderHint.Length: > 0 } mh ? Clip(mh.FolderHint, 200) : null,
                         Tools = SafeTools(g.Tools, g.Roots.Keys),
+                        LaunchPrograms = g.LaunchPrograms.Where(p => g.Roots.ContainsKey(p.Root) && System.Text.RegularExpressions.Regex.IsMatch(p.Exe, @"^[A-Za-z0-9 _.()+-]{1,80}\.exe$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) && p.Name.Length is > 0 and <= 40)
+                            .Take(4).Select(p => new LaunchProgram(p.Root, p.Exe, p.Name)).ToList(),
                     });
                     readFolders[$"{plugin.Id}:{g.GameType}"] = (g.Artwork?.ReadFolders ?? []).Select(f => f.Replace('\\', '/').Trim('/'))
                         .Where(f => f.Length is > 0 and <= 100 && !f.Split('/').Any(s => s is "" or "." or "..") && !f.Contains(':')).Take(5).ToList();
