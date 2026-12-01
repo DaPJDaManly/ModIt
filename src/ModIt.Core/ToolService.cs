@@ -1,0 +1,149 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using ModIt.Installation;
+
+namespace ModIt.Core;
+
+/// <summary>A tool ModIt has downloaded: its version and where its program is.</summary>
+public sealed record InstalledTool(string Version, string ExePath)
+{
+    /// <summary>The person agreed to start it (asked once: it runs as a normal program, outside the plugin sandbox).</summary>
+    public bool Trusted { get; init; }
+}
+
+/// <summary>How to start a tool: the program, its arguments (with the game's folders filled in) and its folder.</summary>
+public sealed record ToolCommand(string ExePath, IReadOnlyList<string> Arguments, string WorkingDirectory);
+
+/// <summary>
+/// Programs people use with a game (GameTypeDescriptor.Tools). A source offering content type "tool" finds the newest
+/// release file matching the tool's pattern; ModIt downloads it (checked like any download), unpacks it with the usual
+/// archive checks into its own tools folder (one folder per tool, the previous version replaced), and remembers where
+/// the program is. Starting it is up to the app (and the person, who is asked once).
+/// </summary>
+public sealed class ToolService(ModItApp app)
+{
+    public const string Content = "tool";
+    private const string StateFile = "modit-tool.json";
+
+    private static readonly string[] ArchiveExtensions = [".zip", ".7z", ".rar"];
+
+    private string FolderOf(GameTypeDescriptor type, GameTool tool) => Path.Combine(app.Paths.Home, "tools", $"{type.PluginId}.{tool.Id}");
+
+    /// <summary>The source that downloads tools for this game type, if one is turned on.</summary>
+    public ModSourceInfo? SourceFor(GameTypeDescriptor type) => app.Sources.SourcesFor(type.Key).FirstOrDefault(s => s.ContentTypes.Contains(Content));
+
+    public InstalledTool? Installed(GameTypeDescriptor type, GameTool tool)
+    {
+        var state = Path.Combine(FolderOf(type, tool), StateFile);
+        try
+        {
+            if (File.Exists(state) && JsonSerializer.Deserialize<InstalledTool>(File.ReadAllText(state)) is { } t && File.Exists(t.ExePath))
+            {
+                return t;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+        }
+
+        return null;
+    }
+
+    private Dictionary<string, string> Context(GameTool tool) => new(StringComparer.Ordinal) { ["contentType"] = Content, ["asset"] = tool.Asset! };
+
+    /// <summary>The newest version the source has (to offer an update), or null when it can't tell.</summary>
+    public string? Latest(GameTypeDescriptor type, GameTool tool, CancellationToken cancellationToken = default)
+    {
+        if (!tool.CanDownload || SourceFor(type) is not { } source)
+        {
+            return null;
+        }
+
+        return app.Sources.Resolve(source.PluginId, type.Key, tool.Package!, null, cancellationToken, Context(tool)).Version;
+    }
+
+    /// <summary>Downloads the newest version of the tool and unpacks it, replacing the one kept before.</summary>
+    public InstalledTool Install(GameTypeDescriptor type, GameTool tool, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        if (!tool.CanDownload)
+        {
+            throw new ModItException($"{tool.Name} can't be downloaded automatically; get it from its page.");
+        }
+
+        var source = SourceFor(type) ?? throw new ModItException("No plugin that downloads tools is turned on. Turn on Tool downloads in Plugins.");
+        var context = Context(tool);
+        var release = app.Sources.Resolve(source.PluginId, type.Key, tool.Package!, null, cancellationToken, context);
+        var folder = FolderOf(type, tool);
+        var temp = Path.Combine(app.Paths.TempDir, "tool-" + Storage.Ids.New());
+        var target = Path.Combine(folder, Safe(release.Version) + "-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            Directory.CreateDirectory(temp);
+            var file = app.Sources.Download(source.PluginId, type.Key, release, temp, progress, cancellationToken, context);
+            if (ArchiveExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
+            {
+                Archives.SafeArchiveExtractor.Extract(file, target, new Archives.ExtractionLimits { MaxTotalBytes = 4L * 1024 * 1024 * 1024, MaxEntries = 100_000 }, cancellationToken);
+            }
+            else
+            {
+                Directory.CreateDirectory(target);
+                File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
+            }
+
+            // The program: the file with the tool's name nearest the top.
+            var exe = Directory.EnumerateFiles(target, tool.Exe!, SearchOption.AllDirectories)
+                .OrderBy(f => f.Count(c => c == Path.DirectorySeparatorChar)).FirstOrDefault()
+                ?? throw new ModItException($"{tool.Name} {release.Version} was downloaded, but {tool.Exe} isn't in it. The project may have changed how it's packaged.");
+            var installed = new InstalledTool(release.Version, exe) { Trusted = Installed(type, tool)?.Trusted ?? false };
+            File.WriteAllText(Path.Combine(folder, StateFile), JsonSerializer.Serialize(installed));
+
+            // The version kept before goes (its folder, not this one).
+            foreach (var old in Directory.EnumerateDirectories(folder).Where(d => !Path.GetFullPath(d).Equals(Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)))
+            {
+                ContentStore.DeleteDirectoryPublic(old);
+            }
+
+            return installed;
+        }
+        catch
+        {
+            ContentStore.DeleteDirectoryPublic(target);
+            throw;
+        }
+        finally
+        {
+            ContentStore.DeleteDirectoryPublic(temp);
+        }
+    }
+
+    /// <summary>Remembers that the person agreed to start the tool.</summary>
+    public void Trust(GameTypeDescriptor type, GameTool tool)
+    {
+        if (Installed(type, tool) is { } t)
+        {
+            File.WriteAllText(Path.Combine(FolderOf(type, tool), StateFile), JsonSerializer.Serialize(t with { Trusted = true }));
+        }
+    }
+
+    /// <summary>Removes the tool's folder.</summary>
+    public void Remove(GameTypeDescriptor type, GameTool tool) => ContentStore.DeleteDirectoryPublic(FolderOf(type, tool));
+
+    /// <summary>How to start the tool for a game: its arguments with the game's folders filled in.</summary>
+    public ToolCommand CommandFor(string gameId, GameTool tool)
+    {
+        var game = app.ResolveGame(gameId);
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        var type = app.Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType)
+                   ?? throw new ModItException("This game's plugin isn't turned on.");
+        var installed = Installed(type, tool) ?? throw new ModItException($"{tool.Name} isn't downloaded yet.");
+        var roots = ModItApp.RootsOf(app.ResolveInstallation(gameId));
+        var args = tool.Arguments.Select(a => Regex.Replace(a, @"\$\{root:([^}]+)\}", m => roots.TryGetValue(m.Groups[1].Value, out var path) ? path.TrimEnd('\\') : m.Value)).ToList();
+        return new ToolCommand(installed.ExePath, args, Path.GetDirectoryName(installed.ExePath)!);
+    }
+
+    private static string Safe(string version)
+    {
+        var s = string.Concat(version.Where(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_'));
+        return s.Length == 0 ? "tool" : s.Length > 40 ? s[..40] : s;
+    }
+}

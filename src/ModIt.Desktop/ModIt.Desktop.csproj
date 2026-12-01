@@ -27,6 +27,7 @@
     <BundledPlugin Include="..\..\plugins\games\ModIt.Game.Minecraft\ModIt.Game.Minecraft.csproj" />
     <BundledPlugin Include="..\..\plugins\sources\ModIt.Source.Modrinth\ModIt.Source.Modrinth.csproj" />
     <BundledPlugin Include="..\..\plugins\sources\ModIt.Source.GitHub\ModIt.Source.GitHub.csproj" />
+    <BundledPlugin Include="..\..\plugins\sources\ModIt.Source.Tools\ModIt.Source.Tools.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ModIt.Desktop.Tests" />

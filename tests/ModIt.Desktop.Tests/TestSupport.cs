@@ -166,6 +166,15 @@ public sealed class FakeDialogs : IDialogService
 
     public void OpenFolder(string path) => OpenedFolders.Add(path);
 
+    /// <summary>Programs started (none is actually run in tests).</summary>
+    public List<ModIt.Core.ToolCommand> Started { get; } = [];
+
+    public void StartProgram(ModIt.Core.ToolCommand command) => Started.Add(command);
+
+    public List<string> OpenedPages { get; } = [];
+
+    public void OpenWebPage(string url) => OpenedPages.Add(url);
+
     /// <summary>Information shown with one button (title, message).</summary>
     public List<(string Title, string Message)> InfoShown { get; } = [];
 

@@ -312,16 +312,113 @@ public sealed partial class GameGroupViewModel
     [RelayCommand]
     private async Task Import()
     {
-        string[] choices = CanImport ? ["A modlist (.mwlist)", $"A {ImportLabel}"] : ["A modlist (.mwlist)"];
-        var choice = choices.Length == 1 ? 0 : await Services.Dialogs.ChooseAsync("Import", "What are you importing?", choices);
-        if (choice == 0)
+        List<string> choices = ["A modlist (.mwlist)"];
+        if (CanImport)
+        {
+            choices.Add($"A {ImportLabel}");
+        }
+
+        var manager = IsSingleGame && Type?.ManagerImportLabel is { } label ? $"Mods from {label}" : null;
+        if (manager is not null)
+        {
+            choices.Add(manager);
+        }
+
+        var choice = choices.Count == 1 ? 0 : await Services.Dialogs.ChooseAsync("Import", "What are you importing?", choices);
+        if (choice is not { } i)
+        {
+            return;
+        }
+
+        if (choices[i] == manager)
+        {
+            await ImportFromManagerAsync();
+        }
+        else if (i == 0)
         {
             await ImportModlistFile();
         }
-        else if (choice == 1)
+        else
         {
             await ImportPackCommand.ExecuteAsync(null);
         }
+    }
+
+    /// <summary>
+    /// Another mod manager's mods (e.g. a Mod Organizer instance) become a new modlist: choose its folder, then the
+    /// profile, confirm, and each mod is installed from its folder (nothing in that folder changes). The modlist is
+    /// then checked as a deploy would and opened, with what the checks found.
+    /// </summary>
+    private async Task ImportFromManagerAsync()
+    {
+        if (SingleGameId is not { } gameId || Type is not { ManagerImportLabel: { } label } type)
+        {
+            return;
+        }
+
+        var folder = await Services.Dialogs.PickFolderAsync(type.ManagerImportHint ?? $"Choose the {label} folder");
+        if (folder is null)
+        {
+            return;
+        }
+
+        var read = await Services.Jobs.Run($"Read {label}", (core, _, ct) => core.Modlists.ReadManagerFolder(gameId, folder, ct));
+        if (!read.Succeeded || read.Value is not { } found)
+        {
+            return;
+        }
+
+        var profile = found.Profiles[0];
+        if (found.Profiles.Count > 1)
+        {
+            var pick = await Services.Dialogs.ChooseAsync($"Which {found.Format} profile?", "Each becomes its own modlist; pick one to import now.",
+                found.Profiles.Select(p => $"{p.Name} ({p.Mods.Count} mods, {p.Mods.Count(m => m.Enabled)} enabled)").ToList());
+            if (pick is not { } p)
+            {
+                return;
+            }
+
+            profile = found.Profiles[p];
+        }
+
+        var existing = Services.Core.Library.ListProfiles(Services.Core.ResolveInstallation(gameId).Id).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var name = profile.Name;
+        for (var (n, baseName) = (2, name); existing.Contains(name); n++)
+        {
+            name = $"{baseName} {n}";
+        }
+
+        var message = $"{profile.Mods.Count} mods ({profile.Mods.Count(m => m.Enabled)} enabled) become the new modlist \"{name}\". " +
+                      $"Each mod's files are copied into ModIt's library; nothing in the {found.Format} folder is changed.\n\n" +
+                      string.Join("\n\n", profile.Notes.Concat(found.Notes).Take(5)) +
+                      "\n\nAfterwards ModIt checks the modlist (missing masters, file conflicts) without deploying it.";
+        if (!await Services.Dialogs.ConfirmAsync($"Import {profile.Mods.Count} mods from {found.Format}?", message, "Import"))
+        {
+            return;
+        }
+
+        var outcome = await Services.Jobs.Run($"Import from {found.Format}", (core, progress, ct) =>
+            core.Modlists.ImportManagerProfile(gameId, folder, found, profile, name, progress, ct));
+        if (!outcome.Succeeded || outcome.Value is not { } result)
+        {
+            await LoadAsync();
+            return;
+        }
+
+        var items = result.Import.Items;
+        var installed = items.Count(i => i.Outcome == ImportOutcome.Installed);
+        var checks = result.Problems.Count == 0 && result.Conflicts == 0
+            ? "The checks found no problems."
+            : $"The checks found {(result.Problems.Count == 1 ? "1 problem" : $"{result.Problems.Count} problems")} and {result.Conflicts} file conflict(s): see the Overview and Conflicts tabs.";
+        Services.Notifications.Show(result.Problems.Any(p => p.Severity == "error") ? NotificationLevel.Warning : NotificationLevel.Success,
+            $"Imported \"{name}\"", $"{installed} of {items.Count} mods imported. {checks}");
+        if (items.Where(i => i.Outcome != ImportOutcome.Installed).ToList() is { Count: > 0 } left)
+        {
+            await Services.Dialogs.ShowInfoAsync(left.Count == 1 ? "1 mod wasn't imported" : $"{left.Count} mods weren't imported",
+                string.Join("\n", left.Take(25).Select(i => $"• {i.Key}: {i.Detail}")) + (left.Count > 25 ? $"\n…and {left.Count - 25} more" : ""), "OK");
+        }
+
+        Services.Navigator.OpenGame(gameId, name);
     }
 
     [RelayCommand]

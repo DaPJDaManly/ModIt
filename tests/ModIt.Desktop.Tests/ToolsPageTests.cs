@@ -1,0 +1,108 @@
+using System.IO.Compression;
+using ModIt.Core;
+using ModIt.Desktop.ViewModels;
+using ModIt.Installation;
+
+namespace ModIt.Desktop.Tests;
+
+/// <summary>
+/// A game's Tools page: tools its plugin lists, downloaded into ModIt's folder, run for the game (asked once, since a
+/// tool runs as a normal program), removed; tools only on another site link to their page.
+/// </summary>
+public sealed class ToolsPageTests
+{
+    private static readonly GameTypeDescriptor Type = new("test.game", "tg", "Test Game", null, new Dictionary<string, string> { ["game"] = "", ["data"] = "Data" }, "folder")
+    {
+        Tools =
+        [
+            new GameTool("sorter", "Plugin Sorter", "Sorts plugins.") { Package = "someone/sorter", Asset = @"^sorter-.*\.zip$", Exe = "Sorter.exe", Arguments = ["--data=${root:data}"] },
+            new GameTool("lod", "LOD Builder", "Builds LOD. Published elsewhere.") { PageUrl = "https://example.test/lod" },
+        ],
+    };
+
+    [Fact]
+    public Task ToolsPage_Downloads_RunsOnceAsked_Removes_AndLinksToPages() => Ui.Run(() =>
+    {
+        var sources = new ToolSource();
+        using var env = new DesktopTestEnv(gameTypes: new TypesOnly(), sources: sources);
+        env.Core.AddGame(Type, "Test Game", env.GameDir, "tg");
+
+        var group = new GameGroupViewModel(env.Services, GameGroupViewModel.SingleGamePrefix + "tg");
+        Ui.Wait(group.LoadAsync());
+        Assert.True(group.CanOpenTools);
+
+        var page = new ToolsViewModel(env.Services, "tg");
+        Ui.Wait(page.LoadAsync());
+        Assert.Equal(["Plugin Sorter", "LOD Builder"], page.Tools.Select(t => t.Name));
+        var sorter = page.Tools[0];
+        var lod = page.Tools[1];
+        Assert.True(sorter is { IsNotInstalled: true, IsInstalled: false, CanDownload: true });
+        Assert.True(lod is { IsManual: true, HasPage: true, IsNotInstalled: false });
+        Assert.Null(page.Status);
+
+        // Download, then run: asked the first time only, with the game's folders filled in.
+        Ui.Wait(page.DownloadCommand.ExecuteAsync(sorter));
+        Assert.True(sorter.IsInstalled);
+        Assert.Equal("Version 2.0", sorter.StatusText);
+        env.Dialogs.Confirms.Enqueue(false);
+        Ui.Wait(page.RunCommand.ExecuteAsync(sorter));
+        Assert.Empty(env.Dialogs.Started); // declined
+        env.Dialogs.Confirms.Enqueue(true);
+        Ui.Wait(page.RunCommand.ExecuteAsync(sorter));
+        Ui.Wait(page.RunCommand.ExecuteAsync(sorter));
+        Assert.Equal(["Run Plugin Sorter?", "Run Plugin Sorter?"], env.Dialogs.ConfirmTitles);
+        Assert.Equal(2, env.Dialogs.Started.Count);
+        Assert.Equal([$"--data={Path.Combine(env.GameDir, "Data")}"], env.Dialogs.Started[0].Arguments);
+        Assert.EndsWith("Sorter.exe", env.Dialogs.Started[0].ExePath, StringComparison.Ordinal);
+
+        page.OpenPageCommand.Execute(lod);
+        Assert.Equal(["https://example.test/lod"], env.Dialogs.OpenedPages);
+
+        // Rendered (MODIT_SCREENSHOTS saves page-tools.png).
+        var window = new Avalonia.Controls.Window { Content = new Views.ToolsView { DataContext = page }, Width = 1100, Height = 600 };
+        window.Show();
+        RenderingTests.Capture(window, "page-tools");
+        RenderingTests.AssertInteractiveControlsLabelled(window, "tools page");
+        window.Close();
+
+        env.Dialogs.Confirms.Enqueue(true);
+        Ui.Wait(page.RemoveCommand.ExecuteAsync(sorter));
+        Assert.True(sorter.IsNotInstalled);
+        Assert.Null(env.Core.Tools.Installed(Type, sorter.Tool));
+    });
+
+    private sealed class TypesOnly : IGameIntegrations
+    {
+        public IReadOnlyList<GameTypeDescriptor> GameTypes => [Type];
+
+        public bool IsAvailable(string pluginId) => true;
+
+        public InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint,
+            IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    /// <summary>A source that downloads tools: version 2.0 of whatever is asked, a zip with the program in a folder.</summary>
+    private sealed class ToolSource : IModSources
+    {
+        public IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey) => [new ModSourceInfo("test.tools", "Tools", "*") { ContentTypes = ["tool"] }];
+
+        public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) => [];
+
+        public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
+            context?.GetValueOrDefault("contentType") == "tool" ? new PackageRelease(packageId, "2.0", [], null) : throw new ModItException("not a tool");
+
+        public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
+        {
+            var path = Path.Combine(targetDirectory, "sorter-2.0.zip");
+            using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+            using (var s = zip.CreateEntry("Sorter 2.0/Sorter.exe").Open())
+            {
+                s.Write("exe"u8);
+            }
+
+            return path;
+        }
+
+        public ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+}

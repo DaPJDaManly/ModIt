@@ -56,6 +56,15 @@ public sealed record GameTypeDescriptor(
     /// <summary>Small files or folders that can be shared with a modlist (e.g. game options, mod configs).</summary>
     public IReadOnlyList<GameShareableFile> ShareableFiles { get; init; } = [];
 
+    /// <summary>Set when the integration can read another mod manager's folder for this game: what it's called.</summary>
+    public string? ManagerImportLabel { get; init; }
+
+    /// <summary>Which folder to choose for that import.</summary>
+    public string? ManagerImportHint { get; init; }
+
+    /// <summary>Programs people use with this game, which ModIt can download (or point to) and start.</summary>
+    public IReadOnlyList<GameTool> Tools { get; init; } = [];
+
     /// <summary>Key identifying this game type across plugins ("pluginId:gameType").</summary>
     public string Key => $"{PluginId}:{GameType}";
 }
@@ -188,6 +197,10 @@ public interface IGameIntegrations
     /// <summary>Reads an editable document from the game folder.</summary>
     IReadOnlyList<DocumentRow> ReadDocument(string pluginId, string gameType, string documentId, string gameFolder, CancellationToken cancellationToken) => [];
 
+    /// <summary>Reads another mod manager's folder for this game (read-only): its profiles and their mods (each a folder in it).</summary>
+    ManagerFolder ReadManagerFolder(string pluginId, string gameType, string folder, CancellationToken cancellationToken) =>
+        throw new ModItException("This game can't import from other mod managers.");
+
     /// <summary>Turns a document's edited rows into file contents (relative path to bytes), for the core to write.</summary>
     IReadOnlyDictionary<string, byte[]> WriteDocument(string pluginId, string gameType, string documentId, string gameFolder, IReadOnlyList<DocumentRow> rows, CancellationToken cancellationToken) =>
         new Dictionary<string, byte[]>();
@@ -226,4 +239,42 @@ public sealed record GameDocument(string Id, string Label, string ColumnA, strin
 public sealed record DocumentRow(string A, string B)
 {
     public IReadOnlyDictionary<string, string> Extra { get; init; } = new Dictionary<string, string>();
+}
+
+/// <summary>Another mod manager's folder as read by a game integration: its profiles, and notes for the user.</summary>
+public sealed record ManagerFolder(string Format, IReadOnlyList<ManagerProfile> Profiles)
+{
+    public IReadOnlyList<string> Notes { get; init; } = [];
+
+    /// <summary>File names inside mod folders that belong to that manager, not the mod; left out when importing.</summary>
+    public IReadOnlyList<string> IgnoreFiles { get; init; } = [];
+}
+
+/// <summary>A profile: its mods, lowest priority first (a later mod's files win).</summary>
+public sealed record ManagerProfile(string Name, IReadOnlyList<ManagerMod> Mods)
+{
+    public IReadOnlyList<string> Notes { get; init; } = [];
+}
+
+/// <summary>A mod: a folder (relative to the chosen one) whose files are the mod.</summary>
+public sealed record ManagerMod(string Name, string Folder, bool Enabled, string? Version = null);
+
+/// <summary>
+/// A program people use with a game. Downloadable when Package, Asset (a regex for the release file) and Exe are set
+/// (by a source offering content type "tool"); otherwise people get it from PageUrl. Arguments may name a root of the
+/// game as ${root:id}.
+/// </summary>
+public sealed record GameTool(string Id, string Name, string Description)
+{
+    public string? Package { get; init; }
+
+    public string? Asset { get; init; }
+
+    public string? Exe { get; init; }
+
+    public IReadOnlyList<string> Arguments { get; init; } = [];
+
+    public string? PageUrl { get; init; }
+
+    public bool CanDownload => Package is not null && Asset is not null && Exe is not null;
 }

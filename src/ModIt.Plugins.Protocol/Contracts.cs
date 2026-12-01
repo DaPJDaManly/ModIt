@@ -28,6 +28,7 @@ public static class Methods
     public const string GameSettingOptions = "game/settingOptions";
     public const string GameReadDocument = "game/readDocument";
     public const string GameWriteDocument = "game/writeDocument";
+    public const string GameReadManagerFolder = "game/readManagerFolder";
 
     // source contract (host â plugin)
     public const string SourceDescribe = "source/describe";
@@ -96,6 +97,14 @@ public sealed record GameTypeInfo
     /// which to include when sharing; ModIt copies them (size-limited) and recreates them for whoever imports it.
     /// </summary>
     public IReadOnlyList<ShareableFileDto> ShareableFiles { get; init; } = [];
+
+    /// <summary>
+    /// Set when the plugin can read another mod manager's folder for this game (game/readManagerFolder): what to call it
+    /// and what folder to choose (e.g. "Choose the instance folder").
+    /// </summary>
+    public ManagerImportDto? ManagerImport { get; init; }
+    /// <summary>Programs people use with this game (e.g. a load-order sorter): ModIt downloads, keeps and starts them.</summary>
+    public IReadOnlyList<GameToolDto> Tools { get; init; } = [];
 
     public required string DisplayName { get; init; }
 
@@ -747,3 +756,49 @@ public sealed record GameWriteDocumentParams(string GameType, string DocumentId,
 public sealed record GameWriteDocumentResult(IReadOnlyList<DocumentFileDto> Files);
 
 public sealed record DocumentFileDto(string Path, string ContentBase64);
+
+/// <summary>Another mod manager's folder the plugin can read: what it's called, and what folder the user should choose.</summary>
+public sealed record ManagerImportDto(string Label, string FolderHint);
+
+/// <summary>Reads another mod manager's folder (Handle: read-only, the folder the user chose).</summary>
+public sealed record GameReadManagerFolderParams(string GameType, string Handle);
+
+/// <summary>
+/// What the folder holds: one or more profiles (each a list of mods, lowest priority first, so a later mod's files win)
+/// and notes for the user. Each mod is a folder (relative to the chosen one) whose files are the mod.
+/// </summary>
+public sealed record GameReadManagerFolderResult(string Format, IReadOnlyList<ManagerProfileDto> Profiles)
+{
+    public IReadOnlyList<string> Notes { get; init; } = [];
+
+    /// <summary>File names inside mod folders that belong to the other manager, not the mod (e.g. its own notes file); left out.</summary>
+    public IReadOnlyList<string> IgnoreFiles { get; init; } = [];
+}
+
+public sealed record ManagerProfileDto(string Name, IReadOnlyList<ManagerModDto> Mods)
+{
+    public IReadOnlyList<string> Notes { get; init; } = [];
+}
+
+public sealed record ManagerModDto(string Name, string Folder, bool Enabled)
+{
+    public string? Version { get; init; }
+}
+
+/// <summary>
+/// A program people use with a game. With Package (e.g. a project "owner/name"), Asset (a regex for the release file)
+/// and Exe (the program's file name), a source plugin offering content type "tool" downloads it; without them, people
+/// get it themselves from PageUrl. Arguments may name a root of the game as ${root:id} (e.g. ${root:game}).
+/// </summary>
+public sealed record GameToolDto(string Id, string Name, string Description)
+{
+    public string? Package { get; init; }
+
+    public string? Asset { get; init; }
+
+    public string? Exe { get; init; }
+
+    public IReadOnlyList<string> Arguments { get; init; } = [];
+
+    public string? PageUrl { get; init; }
+}

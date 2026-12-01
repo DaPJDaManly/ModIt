@@ -1,0 +1,63 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ModIt.Desktop.ViewModels"
+             x:Class="ModIt.Desktop.Views.ToolsView"
+             x:DataType="vm:ToolsViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="{StaticResource PagePadding}" Spacing="20" MaxWidth="{StaticResource PageMaxWidth}">
+      <Button Classes="subtle" Command="{Binding BackCommand}" HorizontalAlignment="Left" Padding="10,6" Margin="-10,-8,0,-8"
+              AutomationProperties.Name="{Binding BackText, StringFormat='Back to {0}'}" ToolTip.Tip="{Binding BackText, StringFormat='Back to {0}'}">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <PathIcon Data="{StaticResource IconBack}" Width="14" Height="14" />
+          <TextBlock Text="{Binding BackText}" />
+        </StackPanel>
+      </Button>
+
+      <StackPanel Spacing="4">
+        <TextBlock Classes="title" Text="Tools" />
+        <TextBlock Classes="muted" TextWrapping="Wrap"
+                   Text="Programs people use with this game. ModIt downloads them into its own folder, keeps them up to date and starts them for this game." />
+      </StackPanel>
+
+      <Border Classes="callout warning" IsVisible="{Binding HasStatus}">
+        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+      </Border>
+
+      <Border Classes="surface" Padding="6">
+        <ItemsControl ItemsSource="{Binding Tools}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ToolRowViewModel">
+              <Grid ColumnDefinitions="*,Auto" Margin="14,12">
+                <StackPanel Spacing="3" VerticalAlignment="Center" Margin="0,0,16,0">
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                  <TextBlock Classes="muted small" Text="{Binding Description}" TextWrapping="Wrap" />
+                  <TextBlock Classes="caption tertiary" Text="{Binding StatusText}" TextWrapping="Wrap" />
+                </StackPanel>
+                <WrapPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" MaxWidth="420">
+                  <Button Classes="subtle" Content="Page" Margin="0,4,8,4" IsVisible="{Binding HasPage}"
+                          Command="{Binding $parent[UserControl].((vm:ToolsViewModel)DataContext).OpenPageCommand}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Name, StringFormat='Open the page of {0}'}" />
+                  <Button Classes="subtle" Content="Folder" Margin="0,4,8,4" IsVisible="{Binding IsInstalled}"
+                          Command="{Binding $parent[UserControl].((vm:ToolsViewModel)DataContext).OpenFolderCommand}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Name, StringFormat='Open the folder of {0}'}" />
+                  <Button Classes="subtle" Content="Remove" Margin="0,4,8,4" IsVisible="{Binding IsInstalled}"
+                          Command="{Binding $parent[UserControl].((vm:ToolsViewModel)DataContext).RemoveCommand}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}" />
+                  <Button Content="{Binding DownloadText}" Margin="0,4,8,4" IsVisible="{Binding HasUpdate}"
+                          Command="{Binding $parent[UserControl].((vm:ToolsViewModel)DataContext).DownloadCommand}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Name, StringFormat='Update {0}'}" />
+                  <Button Classes="primary" Content="Download" Margin="0,4,0,4" IsVisible="{Binding IsNotInstalled}"
+                          Command="{Binding $parent[UserControl].((vm:ToolsViewModel)DataContext).DownloadCommand}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Name, StringFormat='Download {0}'}" />
+                  <Button Classes="primary" Content="Run" Margin="0,4,0,4" IsVisible="{Binding IsInstalled}"
+                          Command="{Binding $parent[UserControl].((vm:ToolsViewModel)DataContext).RunCommand}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Name, StringFormat='Run {0}'}" />
+                </WrapPanel>
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -26,6 +26,45 @@ public sealed class SkyrimSEGame : GamePlugin
         "shadersfx", "source", "materials", "dialogueviews", "calientetools", "platform", "netscriptframework",
     };
 
+    /// <summary>
+    /// Tools people use with Skyrim. Those with public GitHub releases are downloaded by ModIt (checked against GitHub's
+    /// SHA-256); those only published on Nexus Mods link to their page (they'll download through Nexus once ModIt can).
+    /// </summary>
+    public static readonly GameToolDto[] Tools =
+    [
+        new("loot", "LOOT", "Sorts your plugin load order and warns about known problems (dirty plugins, incompatibilities).")
+        {
+            Package = "loot/loot", Asset = @"^loot_[0-9.]+-win64\.7z$", Exe = "LOOT.exe",
+            Arguments = ["--game=Skyrim Special Edition", "--game-path=${root:game}"], PageUrl = "https://loot.github.io/",
+        },
+        new("xedit", "SSEEdit (xEdit)", "Looks inside plugins: finds conflicts, cleans dirty plugins, makes patches.")
+        {
+            Package = "TES5Edit/TES5Edit", Asset = @"^xEdit\..*\.7z$", Exe = "xTESEdit64.exe", Arguments = ["-SSE"],
+            PageUrl = "https://github.com/TES5Edit/TES5Edit",
+        },
+        new("pandora", "Pandora Behaviour Engine+", "Builds the animation behaviour files that animation mods need (the newer alternative to Nemesis).")
+        {
+            Package = "Monitor221hz/Pandora-Behaviour-Engine-Plus", Asset = @"^Pandora_Behaviour_Engine_v[0-9][^_]*\.zip$", Exe = "Pandora Behaviour Engine+.exe",
+            PageUrl = "https://github.com/Monitor221hz/Pandora-Behaviour-Engine-Plus",
+        },
+        new("synthesis", "Synthesis", "Runs patchers that build a patch plugin for your whole load order.")
+        {
+            Package = "Mutagen-Modding/Synthesis", Asset = @"^Synthesis\.zip$", Exe = "Synthesis.exe", PageUrl = "https://mutagen-modding.github.io/Synthesis/",
+        },
+        new("nemesis", "Nemesis Unlimited Behavior Engine", "Builds animation behaviour files (older; Pandora replaces it for most setups). Published on Nexus Mods.")
+        {
+            PageUrl = "https://www.nexusmods.com/skyrimspecialedition/mods/60033",
+        },
+        new("bodyslide", "BodySlide and Outfit Studio", "Builds body and outfit meshes for body mods. Published on Nexus Mods.")
+        {
+            PageUrl = "https://www.nexusmods.com/skyrimspecialedition/mods/201",
+        },
+        new("dyndolod", "DynDOLOD and TexGen", "Builds distant terrain, object and tree detail (LOD). Published on Nexus Mods; always use the latest version.")
+        {
+            PageUrl = "https://www.nexusmods.com/skyrimspecialedition/mods/68518",
+        },
+    ];
+
     public override Task<GameDescribeResult> DescribeAsync(CancellationToken cancellationToken) =>
         Task.FromResult(new GameDescribeResult(
         [
@@ -58,6 +97,8 @@ public sealed class SkyrimSEGame : GamePlugin
                     new GameViewDto("browse", "Get mods", "browse"),
                     new GameViewDto("files", "Conflicts", "files"),
                 ],
+                Tools = Tools,
+                ManagerImport = new ManagerImportDto("Mod Organizer 2 or Vortex", "Choose the Mod Organizer 2 instance folder (the one with ModOrganizer.ini), or Vortex's Mod Staging Folder"),
             },
         ]));
 
@@ -152,6 +193,11 @@ public sealed class SkyrimSEGame : GamePlugin
 
         return top is null || top.Equals("Data", StringComparison.OrdinalIgnoreCase) || DataFolderNames.Contains(top) ? "" : top + "/";
     }
+
+    // ------------------------------------------------------------------ importing another mod manager's mods
+
+    public override Task<GameReadManagerFolderResult> ReadManagerFolderAsync(GameReadManagerFolderParams request, CancellationToken cancellationToken) =>
+        ManagerFolders.ReadAsync(Host, request.Handle, cancellationToken);
 
     // ------------------------------------------------------------------ deploy: load order + Plugins.txt
 

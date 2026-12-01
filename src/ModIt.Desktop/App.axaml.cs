@@ -100,6 +100,25 @@ internal sealed class AvaloniaDialogService(Window owner, DialogHost host) : IDi
     public Task ShowInfoAsync(string title, string message, string buttonText) =>
         host.ShowAsync(new DialogViewModel { Title = title, Message = message, ConfirmText = buttonText, InfoOnly = true });
 
+    public void StartProgram(ModIt.Core.ToolCommand command)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo(command.ExePath) { WorkingDirectory = command.WorkingDirectory, UseShellExecute = false };
+        foreach (var arg in command.Arguments)
+        {
+            start.ArgumentList.Add(arg);
+        }
+
+        System.Diagnostics.Process.Start(start)?.Dispose();
+    }
+
+    public void OpenWebPage(string url)
+    {
+        if (url.StartsWith("https://", StringComparison.Ordinal))
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+        }
+    }
+
     public void OpenFolder(string path)
     {
         if (OperatingSystem.IsWindows() && Directory.Exists(path))

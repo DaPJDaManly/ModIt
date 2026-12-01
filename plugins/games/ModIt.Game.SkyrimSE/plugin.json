@@ -5,7 +5,7 @@
   "version": "1.1.0",
   "publisher": { "id": "modit", "name": "ModIt" },
   "license": "MPL-2.0",
-  "description": "Skyrim Special Edition / Anniversary Edition (Steam): installs mods into Data and SKSE into the game folder, orders plugins (masters first, dependencies respected) and writes Plugins.txt, and checks for missing masters and plugin limits.",
+  "description": "Skyrim Special Edition / Anniversary Edition (Steam): installs mods into Data and SKSE into the game folder, orders plugins (masters first, dependencies respected) and writes Plugins.txt, checks for missing masters and plugin limits, and imports mods from a Mod Organizer 2 instance or Vortex's mods folder (read only).",
   "api": { "version": "^1.0" },
   "entry": { "runtime": "dotnet", "path": "ModIt.Game.SkyrimSE.dll" },
   "permissions": [

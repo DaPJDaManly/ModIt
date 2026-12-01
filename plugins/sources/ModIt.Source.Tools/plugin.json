@@ -1,0 +1,19 @@
+{
+  "id": "modit.source.tools",
+  "kind": "source",
+  "name": "Tool downloads (GitHub)",
+  "version": "1.0.0",
+  "publisher": { "id": "modit", "name": "ModIt" },
+  "license": "MPL-2.0",
+  "description": "Downloads the programs a game plugin lists as its tools (e.g. LOOT for Skyrim) from their projects' public GitHub releases: the newest release file the game plugin names, checked against the SHA-256 GitHub publishes when it has one. Needs no account.",
+  "api": { "version": "^1.0" },
+  "entry": { "runtime": "dotnet", "path": "ModIt.Source.Tools.dll" },
+  "permissions": [
+    {
+      "name": "net.http",
+      "scope": [ "api.github.com", "github.com", "*.githubusercontent.com" ],
+      "reason": "Read a tool's public releases and download the release file"
+    }
+  ],
+  "platforms": [ "windows-x64" ]
+}

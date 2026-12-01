@@ -243,6 +243,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, INavigator
         Show(new ModpacksViewModel(Services, typeKey));
     }
 
+    public void OpenTools(string gameId)
+    {
+        _openingGame = true;
+        SelectedNav = NavItems.First(n => n.Key == "games");
+        _openingGame = false;
+        Show(new ToolsViewModel(Services, gameId));
+    }
+
     public void GoHome() => Navigate("home");
 
     public void GoToGames() => Navigate("games");

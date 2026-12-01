@@ -109,6 +109,10 @@ public abstract class GamePlugin : PluginBase
     public virtual Task<GameSettingOptionsResult> SettingOptionsAsync(GameSettingOptionsParams request, CancellationToken cancellationToken) =>
         Task.FromResult(new GameSettingOptionsResult([]));
 
+    /// <summary>Optional: reads another mod manager's folder for this game (set GameTypeInfo.ManagerImport). Default: not supported.</summary>
+    public virtual Task<GameReadManagerFolderResult> ReadManagerFolderAsync(GameReadManagerFolderParams request, CancellationToken cancellationToken) =>
+        throw new RpcErrorException(RpcErrorCodes.MethodNotFound, "This game plugin can't read other mod managers' folders.");
+
     /// <summary>Optional: which mod-site version to recommend for a version fix. Default: the newest when no range is given.</summary>
     public virtual Task<GamePickVersionResult> PickVersionAsync(GamePickVersionParams request, CancellationToken cancellationToken) =>
         Task.FromResult(new GamePickVersionResult(request.Range is null ? request.Candidates.FirstOrDefault() : null));
@@ -208,6 +212,8 @@ public static class PluginRuntime
                 return Serialize(await game.WriteDocumentAsync(Deserialize<GameWriteDocumentParams>(parameters), ct).ConfigureAwait(false));
             case Methods.GameSettingOptions when plugin is GamePlugin game:
                 return Serialize(await game.SettingOptionsAsync(Deserialize<GameSettingOptionsParams>(parameters), ct).ConfigureAwait(false));
+            case Methods.GameReadManagerFolder when plugin is GamePlugin game:
+                return Serialize(await game.ReadManagerFolderAsync(Deserialize<GameReadManagerFolderParams>(parameters), ct).ConfigureAwait(false));
             case Methods.GamePickVersion when plugin is GamePlugin game:
                 return Serialize(await game.PickVersionAsync(Deserialize<GamePickVersionParams>(parameters), ct).ConfigureAwait(false));
             case Methods.SourceDescribe when plugin is SourcePlugin source:

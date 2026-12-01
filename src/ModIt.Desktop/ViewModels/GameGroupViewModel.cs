@@ -55,6 +55,18 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
     [RelayCommand]
     private void GetModpacks() => Services.Navigator.OpenModpacks(TypeKey);
 
+    /// <summary>A game with one folder whose plugin lists tools (e.g. a load-order sorter): Tools opens them.</summary>
+    public bool CanOpenTools => SingleGameId is { } id && ToolsViewModel.HasTools(Services.Core, id);
+
+    [RelayCommand]
+    private void OpenTools()
+    {
+        if (SingleGameId is { } id)
+        {
+            Services.Navigator.OpenTools(id);
+        }
+    }
+
     public string EmptyText => IsSingleGame
         ? "No modlists yet. Create one, then add mods to it; deploy it to put it in the game folder. You can make several and switch between them."
         : $"No {TermPlural} yet. Create one, or import a modpack: ModIt sets everything up for you.";
@@ -95,6 +107,7 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(CanImport));
         OnPropertyChanged(nameof(CanGetModpacks));
+        OnPropertyChanged(nameof(CanOpenTools));
         OnPropertyChanged(nameof(ImportText));
     }
 

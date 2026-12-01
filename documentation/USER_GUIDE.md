@@ -86,6 +86,33 @@ To **delete** a modlist, right-click its tile and choose **Delete…**, or use *
 If something fails part-way (for example the internet drops), the instance is still listed: open it and choose **Set up now** (or **⋯ → Repair**). Files that were already downloaded and verified aren't downloaded again. Changing the loader or version under **Game settings** offers to set the instance up again.
 | Custom folder | Any folder | Archive contents are copied as they are. Don't point it at a real game unless you know the layout |
 
+### Skyrim: importing from Mod Organizer 2 or Vortex
+
+On Skyrim's page, click **Import… → Mods from Mod Organizer 2 or Vortex** and choose:
+
+- a **Mod Organizer 2 instance folder** (the one with `ModOrganizer.ini`). If it has several profiles, pick one; each
+  becomes its own modlist. Mods keep their order (lower wins) and whether they were enabled. Separators, DLC entries
+  and Mod Organizer's own `meta.ini` files are left out. Files in its **overwrite** folder (made by tools such as
+  Nemesis or BodySlide) become a last mod called "Overwrite (Mod Organizer)";
+- or **Vortex's Mod Staging Folder**. Vortex keeps which mods are enabled, and their order, in its own database, so
+  every mod is imported enabled; disable the ones you didn't use.
+
+Nothing in the other manager's folder is changed: each mod's files are copied into ModIt's library. ModIt works out the
+plugin load order itself (masters first). After importing it checks the new modlist without deploying it: missing
+masters, too many plugins, and files two mods both replace (see the **Overview** and **Conflicts** tabs).
+
+### Skyrim: tools
+
+On Skyrim's page, **Tools** lists programs people use with the game:
+
+- **LOOT, SSEEdit (xEdit), Pandora and Synthesis** come from their projects' public GitHub releases. **Download** gets
+  the newest release (checked against GitHub's SHA-256) into ModIt's `tools` folder; **Update to …** appears when
+  there's a newer one. **Run** starts it for your game; the first time, ModIt asks, because a tool runs as a normal
+  program on your PC, outside ModIt's plugin sandbox. Files a tool writes into the game folder (e.g. generated
+  animations or LOD) aren't managed by ModIt, so they stay when you undo a deploy.
+- **Nemesis, BodySlide and DynDOLOD/TexGen** are published on Nexus Mods, so for now **Page** opens their page to get
+  them yourself.
+
 ## 2. Get mods
 
 - **Browse** (R.E.P.O. through Thunderstore, Minecraft through Modrinth). Minecraft modlists also have **Get resource packs** and **Get shader packs** tabs:

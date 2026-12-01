@@ -47,7 +47,14 @@
               <TextBlock Text="Get modpacks" />
             </StackPanel>
           </Button>
-          <Button Command="{Binding ImportCommand}" Margin="0,0,8,8" ToolTip.Tip="A modlist file, or another mod manager's pack">
+          <Button Command="{Binding OpenToolsCommand}" Margin="0,0,8,8" IsVisible="{Binding CanOpenTools}"
+                  ToolTip.Tip="Programs people use with this game (e.g. LOOT): download, update and run them">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="{StaticResource IconPackage}" />
+              <TextBlock Text="Tools" />
+            </StackPanel>
+          </Button>
+          <Button Command="{Binding ImportCommand}" Margin="0,0,8,8" ToolTip.Tip="A modlist file, another mod manager's pack, or its mods folder">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <PathIcon Data="{StaticResource IconDownloads}" />
               <TextBlock Text="Import…" />

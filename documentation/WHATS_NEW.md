@@ -4,6 +4,12 @@
   changes, in plain words. Add an entry with every push that changes what people see.
 -->
 
+## 1 December 2026 · Skyrim: import from Mod Organizer 2 or Vortex, and Tools
+- Skyrim: Import… → Mods from Mod Organizer 2 or Vortex makes a modlist from their mods, keeping order and enabled mods.
+- After importing, ModIt checks the modlist for missing masters, plugin limits and file conflicts.
+- Skyrim's new Tools page downloads, updates and runs LOOT, SSEEdit, Pandora and Synthesis.
+- Nemesis, BodySlide and DynDOLOD link to their pages for now.
+
 ## 1 December 2026 · What's new, and better modpack browsing
 - ModIt now shows this list once after each update.
 - Get modpacks: sort like Modrinth does, and click tags (Adventure, Magic, Quests…) to see packs with all of them.

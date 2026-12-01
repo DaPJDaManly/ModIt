@@ -121,6 +121,11 @@ public sealed class ModItApp
 
     public ModlistService Modlists => _modlists ??= new ModlistService(this);
 
+    private ToolService? _tools;
+
+    /// <summary>Programs people use with their games: downloaded, kept and started by ModIt.</summary>
+    public ToolService Tools => _tools ??= new ToolService(this);
+
     public IGameStoreLocator Stores { get; }
 
     private readonly IUriLauncher? _launcher;

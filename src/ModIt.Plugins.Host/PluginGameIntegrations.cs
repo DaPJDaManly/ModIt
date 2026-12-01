@@ -55,6 +55,9 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                             .Select(s => new GameShareableFile(s.Root, s.Path.Replace('\\', '/').Trim('/'), Clip(s.Label, 60))).ToList(),
                         FileTypes = g.FileTypes.Where(t => System.Text.RegularExpressions.Regex.IsMatch(t.Id, "^[a-z][a-z0-9-]{0,23}$") && t.Label.Length > 0).DistinctBy(t => t.Id).Take(12)
                             .Select(t => new GameFileType(t.Id, Clip(t.Label, 40), t.Description is null ? null : Clip(t.Description, 200))).ToList(),
+                        ManagerImportLabel = g.ManagerImport is { Label.Length: > 0 } mi ? Clip(mi.Label, 60) : null,
+                        ManagerImportHint = g.ManagerImport is { FolderHint.Length: > 0 } mh ? Clip(mh.FolderHint, 200) : null,
+                        Tools = SafeTools(g.Tools, g.Roots.Keys),
                     });
                     readFolders[$"{plugin.Id}:{g.GameType}"] = (g.Artwork?.ReadFolders ?? []).Select(f => f.Replace('\\', '/').Trim('/'))
                         .Where(f => f.Length is > 0 and <= 100 && !f.Split('/').Any(s => s is "" or "." or "..") && !f.Contains(':')).Take(5).ToList();
@@ -82,6 +85,49 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
     /// (from a file, or an entry in a zip/jar), checks it's a PNG or JPEG, and caches it. Remembered for two minutes.
     /// </summary>
     /// <summary>A plain relative path inside the game folder ("options.txt", "config/x.json"): no "..", no root, no drive.</summary>
+    /// <summary>
+    /// Tools as a plugin declared them, checked: plain ids, a project "owner/name", a release-file pattern that compiles,
+    /// a plain .exe file name, https pages only, and arguments that name only the game's own roots.
+    /// </summary>
+    private static List<GameTool> SafeTools(IReadOnlyList<GameToolDto> tools, IEnumerable<string> roots)
+    {
+        var rootIds = roots.ToHashSet(StringComparer.Ordinal);
+        var result = new List<GameTool>();
+        foreach (var t in tools.Take(20))
+        {
+            if (!System.Text.RegularExpressions.Regex.IsMatch(t.Id, "^[a-z0-9][a-z0-9-]{0,39}$") || t.Name.Length is 0 or > 60 || result.Any(r => r.Id == t.Id))
+            {
+                continue;
+            }
+
+            var package = t.Package is { } p && System.Text.RegularExpressions.Regex.IsMatch(p, "^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$") ? p : null;
+            var asset = t.Asset is { Length: > 0 and <= 200 } a && Compiles(a) ? a : null;
+            var exe = t.Exe is { } e && System.Text.RegularExpressions.Regex.IsMatch(e, @"^[A-Za-z0-9 _.()+-]{1,80}\.exe$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? e : null;
+            var page = Uri.TryCreate(t.PageUrl, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && t.PageUrl!.Length <= 300 ? u.AbsoluteUri : null;
+            var args = t.Arguments.Take(10).Where(arg => arg.Length <= 300 && !arg.Any(char.IsControl) &&
+                System.Text.RegularExpressions.Regex.Matches(arg, @"\$\{([^}]*)\}").All(m => m.Groups[1].Value.StartsWith("root:", StringComparison.Ordinal) && rootIds.Contains(m.Groups[1].Value[5..]))).ToList();
+            result.Add(new GameTool(t.Id, Clip(t.Name, 60), Clip(t.Description, 300))
+            {
+                Package = package, Asset = asset, Exe = exe, PageUrl = page, Arguments = args,
+            });
+        }
+
+        return result;
+
+        static bool Compiles(string pattern)
+        {
+            try
+            {
+                _ = new System.Text.RegularExpressions.Regex(pattern, System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromMilliseconds(100));
+                return true;
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+        }
+    }
+
     private static bool SafeRelative(string path) =>
         path.Length is > 0 and <= 200 && !Path.IsPathRooted(path) && !path.Contains(':', StringComparison.Ordinal) &&
         path.Replace('\\', '/').Split('/').All(s => s.Length > 0 && s is not ("." or ".."));
@@ -101,6 +147,39 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
         catch (Exception ex) when (ex is PluginUnavailableException or RemoteRpcException or JsonException)
         {
             throw new ModItException($"The game plugin couldn't read this: {ex.Message}");
+        }
+        finally
+        {
+            manager.Handles.Revoke(handle);
+        }
+    }
+
+    /// <summary>
+    /// Reads another mod manager's folder the user chose: a read-only handle to it (as for archives, fs.archive.read),
+    /// revoked straight after. Names and folders the plugin returns are checked: folders must stay inside the chosen one.
+    /// </summary>
+    public ManagerFolder ReadManagerFolder(string pluginId, string gameType, string folder, CancellationToken cancellationToken)
+    {
+        var handle = manager.Handles.Register(pluginId, folder, "import");
+        try
+        {
+            var node = manager.RequestAsync(pluginId, Methods.GameReadManagerFolder, new GameReadManagerFolderParams(gameType, handle), TimeSpan.FromMinutes(2), cancellationToken)
+                .GetAwaiter().GetResult();
+            var r = ProtocolJson.Read<GameReadManagerFolderResult>(node);
+            return new ManagerFolder(Clip(r.Format, 80), r.Profiles.Take(100).Select(p => new ManagerProfile(Clip(p.Name, 100),
+                    p.Mods.Where(m => m.Name.Length > 0 && SafeRelative(m.Folder)).Take(20_000)
+                        .Select(m => new ManagerMod(Clip(m.Name, 200), m.Folder.Replace('\\', '/').Trim('/'), m.Enabled, m.Version is null ? null : Clip(m.Version, 60))).ToList())
+                {
+                    Notes = p.Notes.Take(20).Select(n => Clip(n, 300)).ToList(),
+                }).ToList())
+            {
+                Notes = r.Notes.Take(20).Select(n => Clip(n, 300)).ToList(),
+                IgnoreFiles = r.IgnoreFiles.Where(n => n.Length is > 0 and <= 100 && !n.Contains('/') && !n.Contains('\\')).Take(20).ToList(),
+            };
+        }
+        catch (Exception ex) when (ex is PluginUnavailableException or RemoteRpcException or JsonException)
+        {
+            throw new ModItException($"The game plugin couldn't read this folder: {ex.Message}");
         }
         finally
         {

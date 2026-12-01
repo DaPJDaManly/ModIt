@@ -30,6 +30,16 @@ public interface IDialogService
     /// <summary>Shows information with one button (e.g. "Got it"); returns when it's closed.</summary>
     Task ShowInfoAsync(string title, string message, string buttonText) => Task.CompletedTask;
 
+    /// <summary>Starts a program (a tool the person chose to run).</summary>
+    void StartProgram(ModIt.Core.ToolCommand command)
+    {
+    }
+
+    /// <summary>Opens an https page in the browser.</summary>
+    void OpenWebPage(string url)
+    {
+    }
+
     /// <summary>Shows a folder in File Explorer.</summary>
     void OpenFolder(string path)
     {

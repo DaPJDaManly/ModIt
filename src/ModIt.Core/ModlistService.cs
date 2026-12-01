@@ -561,6 +561,111 @@ public sealed class ModlistService(ModItApp app)
         return new ModlistImportResult(profileName, results) { PackFiles = packFiles };
     }
 
+    /// <summary>Reads another mod manager's folder for this game (its profiles and mods), through the game's integration.</summary>
+    public ManagerFolder ReadManagerFolder(string gameId, string folder, CancellationToken cancellationToken = default)
+    {
+        var (type, _) = TypeAndRoots(gameId);
+        if (type?.ManagerImportLabel is null)
+        {
+            throw new ModItException("This game can't import from other mod managers.");
+        }
+
+        if (!Directory.Exists(folder))
+        {
+            throw new ModItException("That folder doesn't exist.");
+        }
+
+        return app.Integrations.ReadManagerFolder(type.PluginId, type.GameType, Path.GetFullPath(folder), cancellationToken);
+    }
+
+    /// <summary>
+    /// Makes another mod manager's profile a new ModIt profile: each mod's folder (inside <paramref name="folder"/>) is
+    /// packed as it is and installed through the game's integration like any archive, then added in the same order
+    /// (later wins) and enabled as it was there. The other manager's own files in mod folders are left out. Nothing in
+    /// <paramref name="folder"/> is changed. Afterwards the new profile is checked as a deploy would (problems the game
+    /// reports, e.g. missing masters, and files two mods both replace), without deploying.
+    /// </summary>
+    public ManagerImportResult ImportManagerProfile(string gameId, string folder, ManagerFolder read, ManagerProfile profile, string profileName,
+        IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        app.CreateProfile(gameId, profileName);
+        var root = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
+        var ignore = read.IgnoreFiles.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var results = new List<ImportItemResult>();
+        var work = Path.Combine(app.Paths.TempDir, "manager-" + Storage.Ids.New());
+        Directory.CreateDirectory(work);
+        try
+        {
+            var n = 0;
+            foreach (var mod in profile.Mods)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new JobProgress("import", ++n, profile.Mods.Count, mod.Name));
+                var source = Path.GetFullPath(Path.Combine(folder, mod.Folder));
+                if (!source.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !Directory.Exists(source))
+                {
+                    results.Add(new ImportItemResult(mod.Name, mod.Version ?? "", ImportOutcome.Failed, "Its folder wasn't found."));
+                    continue;
+                }
+
+                var files = new DirectoryInfo(source).EnumerateFiles("*", SearchOption.AllDirectories)
+                    .Where(f => (f.Attributes & FileAttributes.ReparsePoint) == 0 && !ignore.Contains(f.Name)).ToList();
+                if (files.Count == 0)
+                {
+                    results.Add(new ImportItemResult(mod.Name, mod.Version ?? "", ImportOutcome.Skipped, "Its folder is empty."));
+                    continue;
+                }
+
+                // Packed without compression (fast; the library keeps it like a downloaded archive), named after the mod.
+                var safe = string.Concat(mod.Name.Where(c => !Path.GetInvalidFileNameChars().Contains(c))).Trim();
+                var zip = Path.Combine(work, (safe.Length == 0 ? "mod" : safe.Length > 80 ? safe[..80] : safe) + ".zip");
+                try
+                {
+                    using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+                    {
+                        foreach (var file in files)
+                        {
+                            System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(archive, file.FullName, Path.GetRelativePath(source, file.FullName).Replace('\\', '/'), System.IO.Compression.CompressionLevel.NoCompression);
+                        }
+                    }
+
+                    var installed = app.InstallMod(gameId, zip, mod.Name, mod.Version, cancellationToken: cancellationToken);
+                    app.AddModToProfile(gameId, profileName, installed.Mod.Name, installed.Version.Version, mod.Enabled);
+                    results.Add(new ImportItemResult(installed.Mod.Name, installed.Version.Version, ImportOutcome.Installed,
+                        installed.Notes.FirstOrDefault()));
+                }
+                catch (Exception ex) when (ex is ModItException or IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    results.Add(new ImportItemResult(mod.Name, mod.Version ?? "", ImportOutcome.Failed, ex.Message));
+                }
+                finally
+                {
+                    File.Delete(zip);
+                }
+            }
+        }
+        finally
+        {
+            ContentStore.DeleteDirectoryPublic(work);
+        }
+
+        // The checks a deploy would run, without deploying.
+        IReadOnlyList<GameDiagnostic> problems = [];
+        var conflicts = 0;
+        try
+        {
+            var preview = app.PreviewDeploy(gameId, profileName);
+            problems = preview.Generated?.Diagnostics.Where(d => d.Severity is "error" or "warning").ToList() ?? [];
+            conflicts = preview.Conflicts.Count;
+        }
+        catch (ModItException)
+        {
+            // checked again when the profile is opened or deployed
+        }
+
+        return new ManagerImportResult(new ModlistImportResult(profileName, results), problems, conflicts);
+    }
+
     /// <summary>
     /// Puts a modpack's own files into the new profile. The pack is extracted again (with the usual archive checks) and
     /// its file folders merged in order. Files where the game type shares files with modlists (e.g. configs) are written
@@ -709,3 +814,6 @@ public sealed class ModlistService(ModItApp app)
     private static bool HashMatches(string path, string expectedHex) =>
         string.Equals(Hashing.Hex(Hashing.Sha256File(path)), expectedHex, StringComparison.OrdinalIgnoreCase);
 }
+
+/// <summary>Another mod manager's profile imported: each mod's outcome, and what the checks found (problems the game reports, file conflicts).</summary>
+public sealed record ManagerImportResult(ModlistImportResult Import, IReadOnlyList<GameDiagnostic> Problems, int Conflicts);
