@@ -3,6 +3,18 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-01 · Morrowind through OpenMW
+Version: 0.8.0-alpha
+Summary: Morrowind joins the supported games, played through the OpenMW engine.
+
+### Game Integrations
+- Morrowind Support [Morrowind]: Installs mods into Data Files and writes the plugin load order into OpenMW's configuration.
+- Load Order Checks [Morrowind]: Orders plugins by their masters and detects missing masters before deploying.
+- OpenMW Setup [Morrowind]: Downloads and installs OpenMW from its official releases; Play starts the game through it.
+
+### Improvements
+- Option Folders [Morrowind]: Installs the core folder of mods packed with numbered option folders.
+
 ## 2026-12-01 · Script extender launch
 Version: 0.8.0-alpha
 Summary: Play now starts Skyrim through SKSE whenever SKSE is installed.

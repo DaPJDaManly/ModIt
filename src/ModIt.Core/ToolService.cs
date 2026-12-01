@@ -24,6 +24,7 @@ public sealed class ToolService(ModItApp app)
 {
     public const string Content = "tool";
     private const string StateFile = "modit-tool.json";
+    private const string TrustFile = "modit-trusted";
 
     private static readonly string[] ArchiveExtensions = [".zip", ".7z", ".rar"];
 
@@ -39,7 +40,7 @@ public sealed class ToolService(ModItApp app)
         {
             if (File.Exists(state) && JsonSerializer.Deserialize<InstalledTool>(File.ReadAllText(state)) is { } t && File.Exists(t.ExePath))
             {
-                return t;
+                return t.Trusted || !IsTrusted(type, tool) ? t : t with { Trusted = true };
             }
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
@@ -79,8 +80,17 @@ public sealed class ToolService(ModItApp app)
         try
         {
             Directory.CreateDirectory(temp);
+            if (tool.IsInstaller && !IsTrusted(type, tool))
+            {
+                throw new ModItException($"{tool.Name} comes as a setup program; agree to run it first.");
+            }
+
             var file = app.Sources.Download(source.PluginId, type.Key, release, temp, progress, cancellationToken, context);
-            if (ArchiveExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
+            if (tool.IsInstaller)
+            {
+                RunInstaller(tool, file, target, cancellationToken);
+            }
+            else if (ArchiveExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
             {
                 Archives.SafeArchiveExtractor.Extract(file, target, new Archives.ExtractionLimits { MaxTotalBytes = 4L * 1024 * 1024 * 1024, MaxEntries = 100_000 }, cancellationToken);
             }
@@ -94,7 +104,7 @@ public sealed class ToolService(ModItApp app)
             var exe = Directory.EnumerateFiles(target, tool.Exe!, SearchOption.AllDirectories)
                 .OrderBy(f => f.Count(c => c == Path.DirectorySeparatorChar)).FirstOrDefault()
                 ?? throw new ModItException($"{tool.Name} {release.Version} was downloaded, but {tool.Exe} isn't in it. The project may have changed how it's packaged.");
-            var installed = new InstalledTool(release.Version, exe) { Trusted = Installed(type, tool)?.Trusted ?? false };
+            var installed = new InstalledTool(release.Version, exe) { Trusted = IsTrusted(type, tool) || (Installed(type, tool)?.Trusted ?? false) };
             File.WriteAllText(Path.Combine(folder, StateFile), JsonSerializer.Serialize(installed));
 
             // The version kept before goes (its folder, not this one).
@@ -116,12 +126,50 @@ public sealed class ToolService(ModItApp app)
         }
     }
 
-    /// <summary>Remembers that the person agreed to start the tool.</summary>
+    /// <summary>
+    /// Runs a tool's setup program into <paramref name="target"/> and waits for it. The arguments are the plugin's (checked
+    /// when it was loaded) with ${folder} filled in; each is quoted when it has spaces, except the last, which setup
+    /// programs read as written.
+    /// </summary>
+    private void RunInstaller(GameTool tool, string installer, string target, CancellationToken cancellationToken)
+    {
+        if (!Path.GetExtension(installer).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ModItException($"{tool.Name}'s release file isn't a setup program. The project may have changed how it's packaged.");
+        }
+
+        var launcher = app.ProgramLauncher ?? throw new ModItException("Running setup programs isn't available on this platform.");
+        var args = tool.InstallerArguments.Select(a => a.Replace("${folder}", target, StringComparison.Ordinal)).ToList();
+        var commandLine = string.Join(' ', args.Select((a, i) => i < args.Count - 1 && a.Contains(' ', StringComparison.Ordinal) ? $"\"{a}\"" : a));
+        Directory.CreateDirectory(target);
+        int exitCode;
+        try
+        {
+            exitCode = launcher.RunAndWait(installer, commandLine, cancellationToken);
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            throw new ModItException($"{tool.Name}'s setup was cancelled, so it wasn't installed.");
+        }
+
+        if (exitCode != 0)
+        {
+            throw new ModItException($"{tool.Name}'s setup ended with an error (code {exitCode}), so it wasn't installed.");
+        }
+    }
+
+    /// <summary>Whether the person agreed to run the tool (its setup program, or the tool itself).</summary>
+    public bool IsTrusted(GameTypeDescriptor type, GameTool tool) => File.Exists(Path.Combine(FolderOf(type, tool), TrustFile));
+
+    /// <summary>Remembers that the person agreed to run the tool; asked before its first start, or before running its setup.</summary>
     public void Trust(GameTypeDescriptor type, GameTool tool)
     {
+        var folder = FolderOf(type, tool);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, TrustFile), "yes");
         if (Installed(type, tool) is { } t)
         {
-            File.WriteAllText(Path.Combine(FolderOf(type, tool), StateFile), JsonSerializer.Serialize(t with { Trusted = true }));
+            File.WriteAllText(Path.Combine(folder, StateFile), JsonSerializer.Serialize(t with { Trusted = true }));
         }
     }
 

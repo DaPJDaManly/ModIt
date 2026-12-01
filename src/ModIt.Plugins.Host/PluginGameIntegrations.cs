@@ -58,8 +58,8 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         ManagerImportLabel = g.ManagerImport is { Label.Length: > 0 } mi ? Clip(mi.Label, 60) : null,
                         ManagerImportHint = g.ManagerImport is { FolderHint.Length: > 0 } mh ? Clip(mh.FolderHint, 200) : null,
                         Tools = SafeTools(g.Tools, g.Roots.Keys),
-                        LaunchPrograms = g.LaunchPrograms.Where(p => g.Roots.ContainsKey(p.Root) && System.Text.RegularExpressions.Regex.IsMatch(p.Exe, @"^[A-Za-z0-9 _.()+-]{1,80}\.exe$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) && p.Name.Length is > 0 and <= 40)
-                            .Take(4).Select(p => new LaunchProgram(p.Root, p.Exe, p.Name)).ToList(),
+                        LaunchPrograms = g.LaunchPrograms.Where(p => g.Roots.ContainsKey(p.Root) && (p.Tool is null || g.Tools.Any(t => t.Id == p.Tool)) && System.Text.RegularExpressions.Regex.IsMatch(p.Exe, @"^[A-Za-z0-9 _.()+-]{1,80}\.exe$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) && p.Name.Length is > 0 and <= 40)
+                            .Take(4).Select(p => new LaunchProgram(p.Root, p.Exe, p.Name) { Tool = p.Tool }).ToList(),
                     });
                     readFolders[$"{plugin.Id}:{g.GameType}"] = (g.Artwork?.ReadFolders ?? []).Select(f => f.Replace('\\', '/').Trim('/'))
                         .Where(f => f.Length is > 0 and <= 100 && !f.Split('/').Any(s => s is "" or "." or "..") && !f.Contains(':')).Take(5).ToList();
@@ -108,9 +108,13 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
             var page = Uri.TryCreate(t.PageUrl, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && t.PageUrl!.Length <= 300 ? u.AbsoluteUri : null;
             var args = t.Arguments.Take(10).Where(arg => arg.Length <= 300 && !arg.Any(char.IsControl) &&
                 System.Text.RegularExpressions.Regex.Matches(arg, @"\$\{([^}]*)\}").All(m => m.Groups[1].Value.StartsWith("root:", StringComparison.Ordinal) && rootIds.Contains(m.Groups[1].Value[5..]))).ToList();
+            // A setup program's arguments: plain switches, the only placeholder being the folder ModIt chose. All or none.
+            var installer = t.InstallerArguments.Count <= 8 && t.InstallerArguments.All(arg => arg.Length is > 0 and <= 100 &&
+                System.Text.RegularExpressions.Regex.IsMatch(arg.Replace("${folder}", "", StringComparison.Ordinal), @"^[A-Za-z0-9/=_.:+-]*$"))
+                ? t.InstallerArguments.ToList() : [];
             result.Add(new GameTool(t.Id, Clip(t.Name, 60), Clip(t.Description, 300))
             {
-                Package = package, Asset = asset, Exe = exe, PageUrl = page, Arguments = args,
+                Package = package, Asset = asset, Exe = exe, PageUrl = page, Arguments = args, InstallerArguments = installer,
             });
         }
 
@@ -483,6 +487,12 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                     .GroupBy(f => f.RelPath.Replace('\\', '/').ToLowerInvariant())
                     .ToDictionary(g => g.Key, g => g.Last().StagedPath);
                 var hidden = context.Removed.Where(r => r.RootId == rootId).Select(r => r.PathKey).ToHashSet();
+                foreach (var original in context.Originals.Where(o => o.RootId == rootId && hidden.Contains(o.PathKey) && !overlay.ContainsKey(o.PathKey)))
+                {
+                    // The file there before ModIt deployed comes back, so that's what the plugin sees.
+                    overlay[original.PathKey] = original.BlobPath;
+                    hidden.Remove(original.PathKey);
+                }
                 var handle = manager.Handles.RegisterView(pluginId, new MergedView(path, overlay, hidden));
                 handles.Add(handle);
                 roots.Add(new RootViewDto(rootId, handle));

@@ -138,6 +138,20 @@ public sealed partial class WindowsUriLauncher : IUriLauncher
         using var _ = Process.Start(info);
     }
 
+    public int RunAndWait(string program, string commandLine, CancellationToken cancellationToken)
+    {
+        // Through the shell, so a setup program that needs administrator rights gets Windows' prompt.
+        var info = new ProcessStartInfo(program)
+        {
+            UseShellExecute = true,
+            WorkingDirectory = Path.GetDirectoryName(program)!,
+            Arguments = commandLine,
+        };
+        using var process = Process.Start(info) ?? throw new InvalidOperationException($"{Path.GetFileName(program)} didn't start.");
+        process.WaitForExitAsync(cancellationToken).GetAwaiter().GetResult();
+        return process.ExitCode;
+    }
+
     /// <summary>Quotes one argument the way the Windows C runtime splits a command line.</summary>
     internal static string Quote(string arg)
     {

@@ -91,6 +91,104 @@ public sealed class ToolDownloadsTests : IAsyncDisposable
         Assert.DoesNotContain(_web.Requests, r => r.Contains("nexusmods", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// A tool that comes as a setup program (OpenMW for Morrowind): ModIt runs it only after the person agrees, into its
+    /// own tools folder, then finds the program there; Play starts the game through it, and explains what to do before.
+    /// </summary>
+    [Fact]
+    public async Task OpenMw_IsInstalledWithItsSetupProgram_OnlyOnceAgreed_AndPlayStartsIt()
+    {
+        var game = Path.Combine(_root, "Morrowind");
+        Directory.CreateDirectory(Path.Combine(game, "Data Files"));
+        File.WriteAllText(Path.Combine(game, "Morrowind.exe"), "exe");
+        File.WriteAllText(Path.Combine(game, "Data Files", "Morrowind.esm"), "esm");
+        var home = Path.Combine(_root, "home");
+        _manager = new PluginManager(new PluginHostOptions
+        {
+            PluginsRoot = Path.Combine(home, "plugins"),
+            DataRoot = Path.Combine(home, "plugin-data"),
+            LogsRoot = Path.Combine(home, "logs"),
+            BundledDirectories = [Path.Combine(AppContext.BaseDirectory, "plugins")],
+            Sandbox = new AppContainerSandbox(),
+            HttpHandler = _web,
+        });
+        _manager.InstallBundledAndDiscover();
+        var games = new PluginGameIntegrations(_manager);
+        var sources = new PluginModSources(_manager);
+        await games.RefreshAsync();
+        await sources.RefreshAsync();
+        var launcher = new FakeSetupLauncher();
+        var core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), integrations: games, services: new ModItServices { Sources = sources, Launcher = launcher });
+        var type = games.GameTypes.Single(t => t.PluginId == "modit.game.morrowind");
+        core.AddGame(type, "Morrowind", game, "morrowind");
+
+        var openmw = Assert.Single(type.Tools);
+        Assert.True(openmw.IsInstaller);
+        _web.Add("OpenMW/openmw", "openmw-0.51.0", prerelease: false, ("OpenMW-0.51.0-Windows-x64.exe", Encoding.UTF8.GetBytes("setup")), ("openmw-0.51.0-Linux-64Bit.tar.gz", [1]));
+        _web.Add("OpenMW/openmw", "openmw-52-rc1", prerelease: true, ("OpenMW-0.52.0-RC1-Windows-x64.exe", Encoding.UTF8.GetBytes("rc")));
+
+        // Before OpenMW is there, Play says what to do (it never starts the original engine).
+        Assert.True(core.CanLaunch("morrowind"));
+        Assert.Null(core.LaunchProgramFor("morrowind"));
+        Assert.Contains("Tools page", Assert.Throws<ModItException>(() => core.Launch("morrowind")).Message, StringComparison.Ordinal);
+
+        // Its setup program never runs before the person agrees.
+        Assert.Throws<ModItException>(() => core.Tools.Install(type, openmw));
+        Assert.Empty(launcher.Ran);
+
+        core.Tools.Trust(type, openmw);
+        var installed = core.Tools.Install(type, openmw);
+        Assert.Equal("openmw-0.51.0", installed.Version);
+        Assert.True(installed.Trusted);
+        var (setup, commandLine) = Assert.Single(launcher.Ran);
+        Assert.Equal("setup", launcher.SetupContent);
+        Assert.EndsWith("OpenMW-0.51.0-Windows-x64.exe", setup, StringComparison.Ordinal);
+        var folder = Path.GetDirectoryName(installed.ExePath)!;
+        Assert.Equal($"/S /D={folder}", commandLine);
+        Assert.StartsWith(Path.Combine(home, "tools"), folder, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("openmw-launcher.exe", Path.GetFileName(installed.ExePath));
+
+        // Play now starts openmw.exe from there.
+        Assert.Equal(("OpenMW", Path.Combine(folder, "openmw.exe")), core.LaunchProgramFor("morrowind"));
+        core.Launch("morrowind");
+        Assert.Equal([Path.Combine(folder, "openmw.exe")], launcher.Started);
+
+        // A setup program that fails leaves nothing behind, and the working copy stays.
+        launcher.ExitCode = 2;
+        Assert.Contains("code 2", Assert.Throws<ModItException>(() => core.Tools.Install(type, openmw)).Message, StringComparison.Ordinal);
+        Assert.Equal(installed.ExePath, core.Tools.Installed(type, openmw)?.ExePath);
+    }
+
+    /// <summary>Plays a setup program: copies in the files an install would, into the folder named by /D=.</summary>
+    private sealed class FakeSetupLauncher : ModIt.Platform.IUriLauncher
+    {
+        public List<(string Program, string CommandLine)> Ran { get; } = [];
+
+        public List<string> Started { get; } = [];
+
+        public string? SetupContent { get; private set; }
+
+        public int ExitCode { get; set; }
+
+        public void Open(Uri uri) => Started.Add(uri.AbsoluteUri);
+
+        public void Start(string program, IReadOnlyList<string> args, string? workingDirectory) => Started.Add(program);
+
+        public int RunAndWait(string program, string commandLine, CancellationToken cancellationToken)
+        {
+            Ran.Add((program, commandLine));
+            SetupContent = File.ReadAllText(program);
+            if (ExitCode == 0)
+            {
+                var folder = commandLine[(commandLine.IndexOf("/D=", StringComparison.Ordinal) + 3)..];
+                File.WriteAllText(Path.Combine(folder, "openmw-launcher.exe"), "launcher");
+                File.WriteAllText(Path.Combine(folder, "openmw.exe"), "engine");
+            }
+
+            return ExitCode;
+        }
+    }
+
     private static byte[] Zip(params (string Path, string Content)[] files) => FakeThunderstore.Zip(files);
 
     public async ValueTask DisposeAsync()

@@ -4,6 +4,7 @@
     <Project Path="plugins/games/ModIt.Game.Generic/ModIt.Game.Generic.csproj" />
     <Project Path="plugins/games/ModIt.Game.Repo/ModIt.Game.Repo.csproj" />
     <Project Path="plugins/games/ModIt.Game.SkyrimSE/ModIt.Game.SkyrimSE.csproj" />
+    <Project Path="plugins/games/ModIt.Game.Morrowind/ModIt.Game.Morrowind.csproj" />
     <Project Path="plugins/games/ModIt.Game.Minecraft/ModIt.Game.Minecraft.csproj" />
   </Folder>
   <Folder Name="/plugins/sources/">

@@ -734,7 +734,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         {
             Services.Notifications.Show(NotificationLevel.Info, $"Starting {DisplayName}",
                 IsManaged ? "The game's launcher is opening with this instance selected; press Play there."
-                : via is { } program ? $"The game is starting through {program.Name}, so its plugins load."
+                : via is { } program ? $"The game is starting through {program.Name}."
                 : "The game is starting through Steam.");
             if (IsManaged)
             {

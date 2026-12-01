@@ -1,0 +1,17 @@
+{
+  "id": "modit.game.morrowind",
+  "kind": "game",
+  "name": "The Elder Scrolls III: Morrowind",
+  "version": "1.0.0",
+  "publisher": { "id": "modit", "name": "ModIt" },
+  "license": "MPL-2.0",
+  "description": "Morrowind (Steam or GOG), played through OpenMW: installs mods into Data Files, orders plugins (masters first, dependencies respected), writes the load order into OpenMW's openmw.cfg while keeping your other settings, checks for missing masters, and downloads OpenMW itself from its official releases.",
+  "api": { "version": "^1.0" },
+  "entry": { "runtime": "dotnet", "path": "ModIt.Game.Morrowind.dll" },
+  "permissions": [
+    { "name": "fs.archive.read", "reason": "Look inside mod archives to decide where files go" },
+    { "name": "fs.game.read", "reason": "Read plugin headers (masters) for the load order, and OpenMW's openmw.cfg to keep your settings" },
+    { "name": "fs.game.deploy", "reason": "Have ModIt write the load order into OpenMW's openmw.cfg when deploying" }
+  ],
+  "platforms": [ "windows-x64" ]
+}

@@ -113,9 +113,18 @@ public sealed record GenerationContext(
 {
     /// <summary>The game's settings (e.g. mod loader and game version).</summary>
     public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Removed paths whose original (the file there before ModIt first deployed) comes back: what the integration sees there
+    /// is that original, e.g. a settings file it rewrites from the version the person had.
+    /// </summary>
+    public IReadOnlyList<GenerationOriginal> Originals { get; init; } = [];
 }
 
-/// <summary>A problem a game integration found. ModId: for Code "missing-mod", the id of the needed mod.</summary>
+/// <summary>An original file ModIt backed up (BlobPath) that returns to RootId/PathKey when the deployed file there goes.</summary>
+public sealed record GenerationOriginal(string RootId, string PathKey, string BlobPath);
+
+/// <summary>A problem a game integration found). ModId: for Code "missing-mod", the id of the needed mod.</summary>
 public sealed record GameDiagnostic(string Severity, string Code, string Message, string? ModId = null)
 {
     /// <summary>A longer explanation shown on request (file names, versions, the author's reason).</summary>
@@ -279,8 +288,19 @@ public sealed record GameTool(string Id, string Name, string Description)
 
     public string? PageUrl { get; init; }
 
+    /// <summary>The release file is a setup program ModIt runs (${folder}: the tool's folder) instead of an archive it unpacks.</summary>
+    public IReadOnlyList<string> InstallerArguments { get; init; } = [];
+
+    public bool IsInstaller => InstallerArguments.Count > 0;
+
     public bool CanDownload => Package is not null && Asset is not null && Exe is not null;
 }
 
-/// <summary>A program at the top of one of the game's roots that starts the game in place of its store launch (e.g. a script extender's loader).</summary>
-public sealed record LaunchProgram(string Root, string Exe, string Name);
+/// <summary>
+/// A program that starts the game in place of its store launch: at the top of one of the game's roots (e.g. a script
+/// extender's loader), or, with Tool set, next to that downloaded tool's program (e.g. a replacement engine).
+/// </summary>
+public sealed record LaunchProgram(string Root, string Exe, string Name)
+{
+    public string? Tool { get; init; }
+}

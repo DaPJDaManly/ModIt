@@ -217,6 +217,21 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
             return;
         }
 
+        // A tool that comes as a setup program: ModIt runs that program, so the person agrees first (once).
+        if (row.Tool.IsInstaller && !Services.Core.Tools.IsTrusted(type, row.Tool))
+        {
+            var from = row.Tool.Package is { } p ? $" from the {p} project's official releases" : "";
+            if (!await Services.Dialogs.ConfirmAsync($"Install {row.Name}?",
+                    $"{row.Name} comes as a setup program. ModIt downloads it{from}, checks it, and runs it to install {row.Name} into ModIt's own tools folder. " +
+                    $"Windows may ask you to allow it. {row.Name} then runs on your PC like any other program, outside ModIt's plugin sandbox.",
+                    "Install"))
+            {
+                return;
+            }
+
+            Services.Core.Tools.Trust(type, row.Tool);
+        }
+
         var done = await Services.Jobs.Run($"Download {row.Name}", (core, progress, ct) => core.Tools.Install(type, row.Tool, progress, ct), source: "Tools");
         if (done.Succeeded && done.Value is { } installed)
         {

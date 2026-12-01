@@ -21,6 +21,7 @@ removing the game removes all its instances; you choose whether their folders ar
 |---|---|---|
 | R.E.P.O. | Steam (detected automatically) | Mods from Thunderstore; BepInEx is installed like any other mod |
 | Skyrim Special Edition / Anniversary Edition | Steam (detected automatically) | The plugin load order and `Plugins.txt` are generated at deploy |
+| Morrowind | Steam (detected automatically) | Played through OpenMW, which ModIt downloads on the **Tools** page; the load order is written into OpenMW's `openmw.cfg` at deploy |
 | Minecraft: Java Edition | **Create new instance** (ModIt sets it up), **Import a modpack**, or **Use existing folder** | You pick the mod loader (Fabric, Quilt, NeoForge, Forge) and Minecraft version. Shown on the modlist's **Settings** tab, where you can also change the mod loader version |
 
 ### Minecraft instances ModIt creates
@@ -122,6 +123,28 @@ the tool: the tool sees exactly that modlist's mods and no other modlist's.
   animations or LOD) aren't managed by ModIt, so they stay when you undo a deploy.
 - **Nemesis, BodySlide and DynDOLOD/TexGen** are published on Nexus Mods, so for now **Page** opens their page to get
   them yourself.
+
+### Morrowind: played through OpenMW
+
+ModIt manages Morrowind for **OpenMW**, the open-source engine that runs Morrowind's own data files with
+modern performance and newer kinds of mods (Lua scripts, shaders). Your copy of Morrowind stays as it is; OpenMW only
+replaces the program that runs it.
+
+1. On Morrowind's page, open **Tools** and click **Download** next to OpenMW. ModIt asks first: OpenMW comes as a setup
+   program, which ModIt downloads from the project's official GitHub releases, checks, and runs to install OpenMW into
+   ModIt's `tools` folder. Windows may ask you to allow it.
+2. Click **Run** once. OpenMW's launcher opens and its first-run setup finds Morrowind and imports its settings into
+   OpenMW's `openmw.cfg` (in `Documents\My Games\OpenMW`). You can close it after that.
+3. Add mods to a modlist and **Deploy**. Mods go into `Data Files`; ModIt works out the plugin load order (the game's
+   masters first, then masters before the plugins that need them) and writes it, with any mod archives (`.bsa`), into
+   `openmw.cfg`. Everything else in `openmw.cfg` stays as you had it, plugins you had turned off stay off, and undoing
+   the deploy puts your original `openmw.cfg` back. Change mods in ModIt rather than in OpenMW's launcher: the next
+   deploy writes the load order again.
+4. **Play** starts the game through OpenMW.
+
+Mods packed with numbered option folders (`00 Core`, `01 Optional …`) install their core folder; ModIt names the
+optional ones it left out. A mod with several folders and no clear core one isn't guessed at: unpack it and add the
+folder you want as its own mod.
 
 ## 2. Get mods
 
@@ -270,6 +293,7 @@ own work, or mods you have permission to share.
 ## 8. Not there yet
 
 - **Skyrim:** Nexus Mods, FOMOD installers, manual load-order editing.
+- **Morrowind:** Nexus Mods and other mod sites, mlox load-order rules, the original engine (Morrowind.exe with MGE XE / MWSE).
 - **Minecraft:** CurseForge; installing mod loaders and launching. For now, create an installation in the official launcher and set its game directory to your instance folder.
 - **Releases:** signed releases and automatic updates.
 - **Sharing:** links (`modit://`) and online sharing.

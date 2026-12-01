@@ -807,7 +807,20 @@ public sealed record GameToolDto(string Id, string Name, string Description)
     public IReadOnlyList<string> Arguments { get; init; } = [];
 
     public string? PageUrl { get; init; }
+
+    /// <summary>
+    /// The release file is a setup program, not an archive: ModIt runs it (after the person agrees) with these arguments,
+    /// ${folder} being the folder ModIt keeps the tool in, then finds Exe there. The last argument is passed exactly as
+    /// written (setup programs such as NSIS read their install folder from it unquoted).
+    /// </summary>
+    public IReadOnlyList<string> InstallerArguments { get; init; } = [];
 }
 
-/// <summary>A program in a root of the game (Exe: a file name at that root's top) that starts the game; Name is what to call it.</summary>
-public sealed record LaunchProgramDto(string Root, string Exe, string Name);
+/// <summary>
+/// A program that starts the game; Name is what to call it. Exe is a file name at the top of Root, or, with Tool set,
+/// next to that tool's program once ModIt has downloaded it (e.g. a replacement engine kept as a tool).
+/// </summary>
+public sealed record LaunchProgramDto(string Root, string Exe, string Name)
+{
+    public string? Tool { get; init; }
+}

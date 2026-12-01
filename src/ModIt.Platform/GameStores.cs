@@ -29,6 +29,13 @@ public interface IUriLauncher
     void Start(string program, IReadOnlyList<string> args, string? workingDirectory) =>
         throw new PlatformNotSupportedException("Starting programs isn't available on this platform.");
 
+    /// <summary>
+    /// Runs a setup program ModIt downloaded (the person agreed) and waits for it to finish; returns its exit code.
+    /// <paramref name="commandLine"/> is passed as written. Windows may ask the person to allow it.
+    /// </summary>
+    int RunAndWait(string program, string commandLine, CancellationToken cancellationToken) =>
+        throw new PlatformNotSupportedException("Running setup programs isn't available on this platform.");
+
     /// <summary>The current user's running programs whose executable lies inside <paramref name="folder"/>.</summary>
     IReadOnlyList<RunningProgram> ProgramsUnder(string folder) => [];
 

@@ -128,6 +128,9 @@ public sealed class ModItApp
 
     public IGameStoreLocator Stores { get; }
 
+    /// <summary>Starts programs (games, tools, setup programs); null where that isn't available.</summary>
+    internal IUriLauncher? ProgramLauncher => _launcher;
+
     private readonly IUriLauncher? _launcher;
     private readonly TimeProvider _time;
 
@@ -459,7 +462,7 @@ public sealed class ModItApp
     public bool CanLaunch(string gameId)
     {
         var definition = GameDefinition.FromJson(ResolveGame(gameId).DefinitionJson);
-        return definition.LaunchUri is not null || definition.Launch is not null || LaunchProgramFor(gameId) is not null;
+        return definition.LaunchUri is not null || definition.Launch is not null || LaunchProgramFor(gameId) is not null || ToolLaunchFor(gameId) is not null;
     }
 
     /// <summary>Starts the game through its store client (or its managed launcher). Refuses while an interrupted operation is pending.</summary>
@@ -525,6 +528,11 @@ public sealed class ModItApp
             return;
         }
 
+        if (definition.LaunchUri is null && ToolLaunchFor(gameId) is { } needed)
+        {
+            throw new ModItException($"Play starts the game through {needed.Name}. Download it on the Tools page and start it there once first.");
+        }
+
         var uri = definition.LaunchUri ?? throw new ModItException("This game has no launch method.");
         launcher.Open(new Uri(uri));
     }
@@ -546,13 +554,40 @@ public sealed class ModItApp
         var roots = RootsOf(ResolveInstallation(gameId));
         foreach (var program in type?.LaunchPrograms ?? [])
         {
-            if (roots.TryGetValue(program.Root, out var root) && Path.GetFileName(program.Exe) == program.Exe && File.Exists(Path.Combine(root, program.Exe)))
+            if (Path.GetFileName(program.Exe) != program.Exe)
+            {
+                continue;
+            }
+
+            if (program.Tool is { } toolId)
+            {
+                // Next to a tool ModIt downloaded and the person agreed to run (e.g. a replacement engine).
+                if (type!.Tools.FirstOrDefault(t => t.Id == toolId) is { } tool && Tools.Installed(type, tool) is { Trusted: true } installed &&
+                    Path.GetDirectoryName(installed.ExePath) is { } folder && File.Exists(Path.Combine(folder, program.Exe)))
+                {
+                    return (program.Name, Path.GetFullPath(Path.Combine(folder, program.Exe)));
+                }
+
+                continue;
+            }
+
+            if (roots.TryGetValue(program.Root, out var root) && File.Exists(Path.Combine(root, program.Exe)))
             {
                 return (program.Name, Path.GetFullPath(Path.Combine(root, program.Exe)));
             }
         }
 
         return null;
+    }
+
+    /// <summary>The tool the game starts through (a launch program next to a tool), whether or not it's downloaded yet.</summary>
+    public GameTool? ToolLaunchFor(string gameId)
+    {
+        var game = ResolveGame(gameId);
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        var type = Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType);
+        return definition.Managed || type is null ? null
+            : type.LaunchPrograms.Where(p => p.Tool is not null).Select(p => type.Tools.FirstOrDefault(t => t.Id == p.Tool)).FirstOrDefault(t => t is not null);
     }
 
     /// <summary>"${setting:key}" in a start-time edit becomes that setting's current value.</summary>
@@ -1840,6 +1875,8 @@ public sealed class ModItApp
             mods.Select(m => (m.ModName, (int)m.Priority)).ToList())
         {
             Settings = settingsOverride is null ? definition.Settings : definition.Settings.Concat(settingsOverride).GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Last().Value, StringComparer.Ordinal),
+            Originals = Library.GetBaselines(installation.Id).Where(b => removed.Contains((b.RootId, b.PathKey)))
+                .Select(b => new GenerationOriginal(b.RootId, b.PathKey, Paths.BaselineBlob(installation.Uid, Hashing.Hex(b.Sha256)))).ToList(),
         };
 
         var generated = Integrations.GenerateFiles(game.PluginId, definition.GameType!, context, cancellationToken);
