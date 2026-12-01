@@ -311,10 +311,37 @@ The owner defined the alpha as "a game successfully runs a modded client". It wa
 
 - Online services (optional accounts, modlist links, community lists, plugin publishing). These are designed as separate, replaceable services, and the app stays fully functional without them.
 - CurseForge source (after API terms review).
-- More games (Fallout 4, Starfield, Lethal Company, Valheim, Cyberpunk 2077, KCD2, Baldur's Gate 3, Stardew Valley…), mostly via the generic and Thunderstore plugins.
+- More games (Fallout 4, Starfield, Lethal Company, Valheim, Cyberpunk 2077, KCD2, Baldur's Gate 3, Stardew Valley…), mostly via the generic and Thunderstore plugins. See the owner's list below.
 - Linux/SteamOS (Proton prefix awareness, bubblewrap sandbox, libsecret).
 - Optional VFS deployment strategy research.
 - Sandboxed web-panel UI escape hatch, if the component catalog proves insufficient.
+
+### Games to support later (owner's list, 2026-12-01)
+
+Not scheduled or in priority order yet. Many of these get their mods mostly from Nexus Mods, so they depend on the Nexus
+integration.
+
+| Game | Notes |
+|---|---|
+| The Sims 4 | Mods and custom content go in the Documents folder, not the game folder |
+| Red Dead Redemption 2 / Red Dead Online | Story mode only. Modding Red Dead Online can get accounts banned, so ModIt should never deploy mods for online play |
+| Dark Messiah of Might and Magic | |
+| Cyberpunk 2077 | |
+| S.T.A.L.K.E.R. | Which games to confirm: Shadow of Chernobyl, Clear Sky, Call of Pripyat, or all three |
+| S.T.A.L.K.E.R. 2 | |
+| Fallout 3 | Plugin load order, like Skyrim |
+| Fallout: New Vegas | Plugin load order, like Skyrim |
+| Fallout 4 | Plugin load order, like Skyrim |
+| The Elder Scrolls IV: Oblivion | Plugin load order, like Skyrim |
+| The Elder Scrolls IV: Oblivion Remastered | Plugin load order plus Unreal Engine mods |
+| Stardew Valley | |
+| Blade & Sorcery | |
+| Ready or Not | |
+| Dragon Age: Origins | |
+| Kingdom Come: Deliverance | |
+| Kingdom Come: Deliverance II | |
+| Halo: The Master Chief Collection | Offline only: mods need the anti-cheat turned off, and online play must stay unmodded |
+| Schedule I | |
 
 ---
 
