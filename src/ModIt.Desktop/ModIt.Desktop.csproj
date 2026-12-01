@@ -5,7 +5,13 @@
     <AssemblyName>ModIt</AssemblyName>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- ModIt.exe's icon in Explorer and shortcuts; drawn by scripts/make-icon.ps1 from the sidebar's brand mark. -->
+    <ApplicationIcon>Assets\ModIt.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- The same icon on the window's title bar and taskbar button. -->
+    <AvaloniaResource Include="Assets\ModIt.ico" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Desktop" />

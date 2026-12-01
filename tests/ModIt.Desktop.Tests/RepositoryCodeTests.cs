@@ -12,18 +12,18 @@ public sealed class RepositoryCodeTests
     [Fact]
     public void Code_RoundTrips_IsFoundInAMessage_AndRejectsAlteredOrForeignText()
     {
-        var code = RepositoryCode.Encode(GitHub, "DaPJDaManly/our-mods");
+        var code = RepositoryCode.Encode(GitHub, "example-owner/our-mods");
         Assert.StartsWith(RepositoryCode.Prefix, code, StringComparison.Ordinal);
         Assert.DoesNotContain(code[RepositoryCode.Prefix.Length..], c => c is 'I' or 'L' or 'O' or 'U' || char.IsLower(c));
-        Assert.Equal((GitHub, "DaPJDaManly/our-mods"), RepositoryCode.Find(code));
-        Assert.Equal((GitHub, "DaPJDaManly/our-mods"), RepositoryCode.Find($"hey! ModIt repository code for our mods:\r\n{code}\r\nsee you online"));
+        Assert.Equal((GitHub, "example-owner/our-mods"), RepositoryCode.Find(code));
+        Assert.Equal((GitHub, "example-owner/our-mods"), RepositoryCode.Find($"hey! ModIt repository code for our mods:\r\n{code}\r\nsee you online"));
 
         // One character changed, or the end cut off: refused, never "close enough".
         var last = code[^1] == '0' ? '1' : '0';
         Assert.Null(RepositoryCode.Find(code[..^1] + last));
         Assert.Null(RepositoryCode.Find(code[..^3]));
         Assert.Null(RepositoryCode.Find(code.Replace("MODIT-R1-", "MODIT-R1-0", StringComparison.Ordinal)));
-        Assert.Null(RepositoryCode.Find("DaPJDaManly/our-mods"));
+        Assert.Null(RepositoryCode.Find("example-owner/our-mods"));
         Assert.Null(RepositoryCode.Find("MODIT-R1-NOTAREALCODEATALL"));
         Assert.Null(RepositoryCode.Find(""));
         Assert.Null(RepositoryCode.Find(null));

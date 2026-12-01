@@ -22,3 +22,7 @@ TestResults/
 *.mitplugin
 *key*.json
 !**/package.json
+
+# Local-only folders: rendered UI pages (may show local data) and Claude Code's working copies
+ui-screenshots/
+.claude/worktrees/

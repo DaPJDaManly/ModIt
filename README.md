@@ -2,7 +2,11 @@
 
 A universal, extensible, user-controlled mod manager for PC games. Licensed under the [Mozilla Public License 2.0](LICENSE).
 
-**Status: 0.8.0-alpha. Alpha reached: a real modded R.E.P.O. client runs through ModIt. Private project (not signed or published).** Implemented so far:
+**Status: 0.8.0-alpha.** ModIt is an early alpha, tested by a small group. There are no official releases yet, and builds aren't code-signed. To report a security problem, see [SECURITY.md](SECURITY.md).
+
+**Not supported:** Nexus Mods (ModIt doesn't download from Nexus in any way yet; that waits for Nexus to register ModIt as an application), CurseForge downloads, Linux and macOS.
+
+Implemented so far:
 - **Core engine:** content store, safe archive extraction, transactional deployment with crash recovery, and profiles.
 - **Desktop app.**
 - **Sandboxed plugin platform.**
@@ -10,6 +14,8 @@ A universal, extensible, user-controlled mod manager for PC games. Licensed unde
 - **Modlists:** every game has a page of modlists. **Share Modlist** uploads one as a `.mwlist` to your group's GitHub repository, **Shared modlists** shows what the group shared, and importing (from there or a `.mwlist` file) is hash-verified with mods fetched from their original sources. You can also import r2modman / Thunderstore Mod Manager profiles and CurseForge modpacks.
 - **Skyrim Special Edition:** found through Steam. Mods go into Data or next to the game (SKSE). The plugin load order is computed from plugin headers and `Plugins.txt` is written at deploy, with diagnostics such as missing masters and plugin limits. Not yet: Nexus Mods, FOMOD installers, or manual load-order editing.
 - **Minecraft: Java Edition:** instance folders with a chosen mod loader (Fabric, Quilt, NeoForge, Forge) and Minecraft version. **Modrinth** browsing and installation is filtered to that loader and version, with dependencies and SHA-512 checks. Mods are deployed as .jar files; resource and shader packs are supported; Modrinth modpacks (.mrpack) can be imported. Not yet: installing the loader or launching (point an official-launcher installation at the instance folder), CurseForge.
+- **Morrowind through OpenMW:** found through Steam. Mods go into Data Files, and the load order is written to OpenMW's `openmw.cfg` at deploy. OpenMW itself is downloaded from its official releases on the Tools page. Not yet: FOMOD installers, or playing through the original Morrowind.exe.
+- **Tools:** LOOT, xEdit and other tools a game needs are downloaded from their official GitHub releases, after you agree, and run from the Tools page.
 - **Hardening for a public alpha:** signed third-party plugin packages (`.mitplugin`) with consent and tamper checks, a signed plugin registry client with revocation, diagnostics bundles and local crash reports (redacted, never uploaded), and a fuzzing pass over every parser of untrusted input. See the [user guide](documentation/USER_GUIDE.md).
 - **Upload Files:** share your own mods, resource packs, shader packs and config files (you pick the file type, so friends get it in the right folder) through one or more GitHub repositories from a dedicated sidebar page; friends browse and install them in ModIt (no account needed), with requirements pulled from Thunderstore. Tokens are kept in Windows Credential Manager. See the user guide.
 

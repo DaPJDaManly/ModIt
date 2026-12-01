@@ -6,6 +6,7 @@
         x:Class="ModIt.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="ModIt"
+        Icon="/Assets/ModIt.ico"
         Width="1360" Height="860" MinWidth="900" MinHeight="600"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource SurfaceBaseBrush}">

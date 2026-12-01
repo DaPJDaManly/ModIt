@@ -3,6 +3,14 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-01 · App icon and plugin folder safety
+Version: 0.8.0-alpha
+Summary: ModIt has its own icon, and plugins can no longer deploy outside the folders they declare.
+
+### Improvements
+- App Icon: Shows the ModIt mark on ModIt.exe, the title bar and the taskbar.
+- Plugin Folder Checks: Refuses game plugins whose deploy folders point outside the game or a named Documents or AppData folder.
+
 ## 2026-12-01 · Morrowind through OpenMW
 Version: 0.8.0-alpha
 Summary: Morrowind joins the supported games, played through the OpenMW engine.

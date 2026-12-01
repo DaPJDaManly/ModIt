@@ -25,7 +25,10 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                 var described = ProtocolJson.Read<GameDescribeResult>(node);
                 foreach (var g in described?.Games ?? [])
                 {
-                    if (g.Roots.Count == 0)
+                    // A game type whose deploy folders could point outside the game or a named Documents/LocalAppData
+                    // subfolder is refused as a whole (SECURITY_AUDIT SEC-01).
+                    if (g.Roots.Count == 0 || g.Roots.Count > 16 ||
+                        g.Roots.Any(r => r.Key.Length is 0 or > 40 || GameDefinition.RootTemplateProblem(r.Value) is not null))
                     {
                         continue;
                     }

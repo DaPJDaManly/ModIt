@@ -56,47 +56,149 @@ public sealed class GameDefinition
     }
 
     /// <param name="knownFolderOverrides">Test hook: replaces known folders (e.g. "LocalAppData") so tests never touch the user's real ones.</param>
-    public Dictionary<string, string> ResolveRoots(string installationRoot, IReadOnlyDictionary<string, string>? knownFolderOverrides = null)
+    /// <param name="protectedFolder">ModIt's own data folder: a known-folder root may not be inside it or contain it.</param>
+    public Dictionary<string, string> ResolveRoots(string installationRoot, IReadOnlyDictionary<string, string>? knownFolderOverrides = null, string? protectedFolder = null)
     {
         var install = Path.GetFullPath(installationRoot);
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (id, template) in Roots)
         {
-            result[id] = ResolveRoot(install, template, knownFolderOverrides);
+            result[id] = ResolveRoot(install, template, knownFolderOverrides, protectedFolder);
         }
 
         return result;
     }
 
-    private static string ResolveRoot(string install, string template, IReadOnlyDictionary<string, string>? overrides)
+    private const string KnownPrefix = "${known:";
+
+    /// <summary>
+    /// Top-level folders a known-folder root may never start with: places Windows or other programs run code from
+    /// (WindowsApps is on PATH, PowerShell profiles run at start-up), other apps' data, and ModIt's own folders.
+    /// </summary>
+    private static readonly Dictionary<string, string[]> ForbiddenFirstFolders = new(StringComparer.Ordinal)
     {
-        const string knownPrefix = "${known:";
-        if (template.StartsWith(knownPrefix, StringComparison.Ordinal))
+        ["Documents"] = ["WindowsPowerShell", "PowerShell"],
+        ["LocalAppData"] = ["Microsoft", "Packages", "Programs", "Temp", "ModIt", "ModIt-build"],
+    };
+
+    /// <summary>
+    /// Why a root template from a plugin isn't acceptable, or null when it is. Roots stay inside the game's
+    /// installation, or inside a named subfolder of Documents or LocalAppData: no "..", ".", drive letters, stream
+    /// names, or the folders in <see cref="ForbiddenFirstFolders"/>.
+    /// </summary>
+    public static string? RootTemplateProblem(string template)
+    {
+        if (template.Length == 0)
+        {
+            return null;
+        }
+
+        if (template.Length > 260)
+        {
+            return "is too long";
+        }
+
+        string rest;
+        string? known = null;
+        if (template.StartsWith(KnownPrefix, StringComparison.Ordinal))
         {
             var end = template.IndexOf('}', StringComparison.Ordinal);
-            var name = template[knownPrefix.Length..end];
-            var rest = template[(end + 1)..].TrimStart('/', '\\');
-            var basePath = overrides is not null && overrides.TryGetValue(name, out var overridden) ? overridden : name switch
+            if (end < 0)
+            {
+                return "has an unfinished ${known:...}";
+            }
+
+            known = template[KnownPrefix.Length..end];
+            if (!ForbiddenFirstFolders.ContainsKey(known))
+            {
+                return $"uses an unknown folder '{known}'";
+            }
+
+            rest = template[(end + 1)..];
+            if (rest.Length < 2 || (rest[0] != '/' && rest[0] != '\\'))
+            {
+                return "must name a subfolder of the known folder";
+            }
+
+            rest = rest[1..];
+        }
+        else
+        {
+            if (Path.IsPathRooted(template) || template.Contains("${", StringComparison.Ordinal))
+            {
+                return "must be relative to the installation or use ${known:...}";
+            }
+
+            rest = template;
+        }
+
+        var segments = rest.Split('/', '\\');
+        foreach (var segment in segments)
+        {
+            if (segment.Length == 0 || segment is "." or ".." || segment.EndsWith('.') || segment.EndsWith(' ') ||
+                segment.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                return $"has an unsafe folder name '{segment}'";
+            }
+        }
+
+        if (known is not null && ForbiddenFirstFolders[known].Contains(segments[0], StringComparer.OrdinalIgnoreCase))
+        {
+            return $"may not use {known}\\{segments[0]}";
+        }
+
+        return null;
+    }
+
+    private static string ResolveRoot(string install, string template, IReadOnlyDictionary<string, string>? overrides, string? protectedFolder)
+    {
+        if (RootTemplateProblem(template) is { } problem)
+        {
+            throw new InvalidDataException($"Root '{template}' {problem}.");
+        }
+
+        if (template.StartsWith(KnownPrefix, StringComparison.Ordinal))
+        {
+            var end = template.IndexOf('}', StringComparison.Ordinal);
+            var name = template[KnownPrefix.Length..end];
+            var rest = template[(end + 2)..];
+            var basePath = Path.GetFullPath(overrides is not null && overrides.TryGetValue(name, out var overridden) ? overridden : name switch
             {
                 "Documents" => KnownFolders.Documents,
                 "LocalAppData" => KnownFolders.LocalAppData,
                 _ => throw new InvalidDataException($"Unknown known-folder '{name}'."),
-            };
-            return Path.GetFullPath(Path.Combine(basePath, ModItPaths.ToOs(rest)));
-        }
+            });
+            var resolved = Path.GetFullPath(Path.Combine(basePath, ModItPaths.ToOs(rest)));
+            if (!IsInside(resolved, basePath))
+            {
+                throw new InvalidDataException($"Root '{template}' escapes its known folder.");
+            }
 
-        if (Path.IsPathRooted(template))
-        {
-            throw new InvalidDataException($"Root '{template}' must be relative to the installation or use ${{known:...}}.");
+            if (protectedFolder is not null)
+            {
+                var home = Path.GetFullPath(protectedFolder).TrimEnd(Path.DirectorySeparatorChar);
+                if (string.Equals(resolved, home, StringComparison.OrdinalIgnoreCase) || IsInside(resolved, home) || IsInside(home, resolved))
+                {
+                    throw new InvalidDataException($"Root '{template}' overlaps ModIt's own data folder.");
+                }
+            }
+
+            return resolved;
         }
 
         var full = Path.GetFullPath(Path.Combine(install, ModItPaths.ToOs(template)));
-        var installWithSep = install.EndsWith(Path.DirectorySeparatorChar) ? install : install + Path.DirectorySeparatorChar;
-        if (full != install && !full.StartsWith(installWithSep, StringComparison.OrdinalIgnoreCase))
+        if (full != install && !IsInside(full, install))
         {
             throw new InvalidDataException($"Root '{template}' escapes the installation folder.");
         }
 
         return full;
+    }
+
+    /// <summary>Whether <paramref name="path"/> is strictly below <paramref name="folder"/>.</summary>
+    private static bool IsInside(string path, string folder)
+    {
+        var withSep = folder.EndsWith(Path.DirectorySeparatorChar) ? folder : folder + Path.DirectorySeparatorChar;
+        return path.Length > withSep.Length && path.StartsWith(withSep, StringComparison.OrdinalIgnoreCase);
     }
 }

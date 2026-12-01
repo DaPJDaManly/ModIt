@@ -71,6 +71,9 @@ public sealed class ModItApp
 {
     public const string AppVersion = "0.8.0-alpha";
 
+    /// <summary>ModIt's public project page (sent in the User-Agent so sites can see who is calling).</summary>
+    public const string ProjectUrl = "https://github.com/DaPJDaManly/ModIt";
+
     private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(30);
     private readonly DeploymentPlanner _planner;
     private readonly DeploymentExecutor _executor;
@@ -683,7 +686,7 @@ public sealed class ModItApp
             throw new ModItException($"Installation folder '{root}' does not exist.");
         }
 
-        var roots = GameDefinition.FromJson(game.DefinitionJson).ResolveRoots(root, _knownFolderOverrides);
+        var roots = GameDefinition.FromJson(game.DefinitionJson).ResolveRoots(root, _knownFolderOverrides, Paths.Home);
         return Library.InsertInstallation(game.Id, root, JsonSerializer.Serialize(roots), store, storeRef, version);
     }
 
