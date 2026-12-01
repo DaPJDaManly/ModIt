@@ -445,7 +445,7 @@ public sealed class ParserFuzzTests : IDisposable
              "files":[{"path":"mods/a.jar","hashes":{},"env":{"client":"required"},"downloads":["https://cdn.modrinth.com/data/AANobbMI/versions/SODFAB01/a.jar"],"fileSize":1}],
              "dependencies":{"minecraft":"1.21.1"}}
             """)],
-        input => ModrinthSource.ParseIndex(Encoding.UTF8.GetString(input), hasOverrides: true),
+        input => ModrinthSource.ParseIndex(Encoding.UTF8.GetString(input), ["overrides"]),
         typeof(JsonException), typeof(RpcErrorException));
 
     [Fact]

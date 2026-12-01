@@ -41,7 +41,16 @@ public sealed record ImportItemResult(string Key, string Version, ImportOutcome 
 public sealed record ModlistImportResult(string ProfileName, IReadOnlyList<ImportItemResult> Items)
 {
     public bool Complete => Items.All(i => i.Outcome == ImportOutcome.Installed);
+
+    /// <summary>What happened to a modpack's own files (its configs and extras), when it had any.</summary>
+    public PackFilesResult? PackFiles { get; init; }
 }
+
+/// <summary>
+/// A modpack's own files: those the game shares with modlists (e.g. configs) written into the game folder, the rest
+/// (e.g. extra mod files) installed as mods of the new profile; and what couldn't be used.
+/// </summary>
+public sealed record PackFilesResult(int Written, IReadOnlyList<string> Mods, IReadOnlyList<string> Problems, int LeftOut);
 
 /// <summary>
 /// Exports profiles as .mwlist modlists and imports them (MODLIST_FORMAT.md §11). Mod files are never put in the
@@ -490,7 +499,8 @@ public sealed class ModlistService(ModItApp app)
         var temp = Path.Combine(app.Paths.TempDir, "foreign-" + Storage.Ids.New());
         try
         {
-            if (Path.GetExtension(path).Equals(".yml", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(path).Equals(".yaml", StringComparison.OrdinalIgnoreCase))
+            var isProfileFile = Path.GetExtension(path).Equals(".yml", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(path).Equals(".yaml", StringComparison.OrdinalIgnoreCase);
+            if (isProfileFile)
             {
                 if (new FileInfo(path).Length > 4 * 1024 * 1024)
                 {
@@ -502,10 +512,12 @@ public sealed class ModlistService(ModItApp app)
             }
             else
             {
-                Archives.SafeArchiveExtractor.Extract(path, temp, new Archives.ExtractionLimits { MaxTotalBytes = 512L * 1024 * 1024, MaxEntries = 20_000 }, cancellationToken);
+                Archives.SafeArchiveExtractor.Extract(path, temp, new Archives.ExtractionLimits { MaxTotalBytes = 2L * 1024 * 1024 * 1024, MaxEntries = 50_000 }, cancellationToken);
             }
 
-            return app.Sources.ReadForeignProfile(sourcePluginId, gameKey, temp, cancellationToken);
+            var profile = app.Sources.ReadForeignProfile(sourcePluginId, gameKey, temp, cancellationToken);
+            // A pack archive is kept track of, so its own files (FileFolders) can be copied when importing it.
+            return isProfileFile ? profile with { FileFolders = [] } : profile with { SourceArchive = Path.GetFullPath(path) };
         }
         finally
         {
@@ -543,7 +555,114 @@ public sealed class ModlistService(ModItApp app)
 
         // Mods the source couldn't offer are listed too, so the result shows everything that's missing.
         results.AddRange(profile.Unavailable.Select(u => new ImportItemResult(u.Name, "", ImportOutcome.Skipped, u.Reason)));
-        return new ModlistImportResult(profileName, results);
+        var packFiles = profile is { FileFolders.Count: > 0, SourceArchive: { } archive } && File.Exists(archive)
+            ? ApplyPackFiles(gameId, profileName, profile.Name, archive, profile.FileFolders, progress, cancellationToken)
+            : null;
+        return new ModlistImportResult(profileName, results) { PackFiles = packFiles };
+    }
+
+    /// <summary>
+    /// Puts a modpack's own files into the new profile. The pack is extracted again (with the usual archive checks) and
+    /// its file folders merged in order. Files where the game type shares files with modlists (e.g. configs) are written
+    /// into the game folder, only inside it; everything else goes through the game plugin like any mod archive (so extra
+    /// mod files are checked and deployed by ModIt, and can be removed), and files the game doesn't use are left out.
+    /// </summary>
+    private PackFilesResult ApplyPackFiles(string gameId, string profileName, string? packName, string archive, IReadOnlyList<string> folders,
+        IProgress<JobProgress>? progress, CancellationToken cancellationToken)
+    {
+        progress?.Report(new JobProgress("import", 0, 0, "The pack's own files"));
+        var work = Path.Combine(app.Paths.TempDir, "packfiles-" + Storage.Ids.New());
+        var extracted = Path.Combine(work, "pack");
+        var merged = Path.Combine(work, "files");
+        var problems = new List<string>();
+        var mods = new List<string>();
+        var written = 0;
+        var leftOut = 0;
+        try
+        {
+            Archives.SafeArchiveExtractor.Extract(archive, extracted, new Archives.ExtractionLimits { MaxTotalBytes = 2L * 1024 * 1024 * 1024, MaxEntries = 50_000 }, cancellationToken);
+            var extractedRoot = Path.GetFullPath(extracted).TrimEnd('\\') + "\\";
+            foreach (var folder in folders)
+            {
+                var from = Path.GetFullPath(Path.Combine(extracted, folder));
+                if (!from.StartsWith(extractedRoot, StringComparison.OrdinalIgnoreCase) || !Directory.Exists(from))
+                {
+                    continue;
+                }
+
+                foreach (var file in new DirectoryInfo(from).EnumerateFiles("*", SearchOption.AllDirectories).Where(f => (f.Attributes & FileAttributes.ReparsePoint) == 0))
+                {
+                    var target = Path.Combine(merged, Path.GetRelativePath(from, file.FullName));
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    file.CopyTo(target, overwrite: true); // a later folder wins
+                }
+            }
+
+            if (!Directory.Exists(merged))
+            {
+                return new PackFilesResult(0, [], [], 0);
+            }
+
+            // 1. Files in the places this game shares with modlists (e.g. configs): written into the game folder.
+            var (type, roots) = TypeAndRoots(gameId);
+            foreach (var file in Directory.GetFiles(merged, "*", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(merged, file).Replace('\\', '/');
+                var entry = type?.ShareableFiles.FirstOrDefault(e => roots.ContainsKey(e.Root) &&
+                    (string.Equals(rel, e.Path, StringComparison.OrdinalIgnoreCase) || rel.StartsWith(e.Path + "/", StringComparison.OrdinalIgnoreCase)));
+                if (entry is null)
+                {
+                    continue;
+                }
+
+                var root = Path.GetFullPath(roots[entry.Root]);
+                var target = Path.GetFullPath(Path.Combine(root, rel));
+                if (!target.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Move(file, target, overwrite: true);
+                written++;
+            }
+
+            // 2. Everything else: one archive through the game plugin, which splits separate mod files into their own mods.
+            var rest = Directory.GetFiles(merged, "*", SearchOption.AllDirectories);
+            if (rest.Length > 0)
+            {
+                var name = string.Concat((packName ?? "Modpack").Where(c => !Path.GetInvalidFileNameChars().Contains(c))).Trim();
+                var zip = Path.Combine(work, (name.Length == 0 ? "Modpack" : name.Length > 80 ? name[..80] : name) + " files.zip");
+                System.IO.Compression.ZipFile.CreateFromDirectory(merged, zip);
+                try
+                {
+                    var installed = app.InstallMods(gameId, zip, progress, cancellationToken);
+                    foreach (var mod in installed.Installed)
+                    {
+                        app.AddModToProfile(gameId, profileName, mod.Mod.Name);
+                        mods.Add(mod.Mod.Name);
+                        leftOut += mod.UnmappedFiles.Count;
+                    }
+
+                    problems.AddRange(installed.Failed.Select(f => $"{f.File}: {f.Error}"));
+                }
+                catch (Exception ex) when (ex is ModItException or IOException or InvalidDataException)
+                {
+                    leftOut += rest.Length;
+                    problems.Add(ex.Message);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ModItException or IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            problems.Add($"The pack's own files couldn't be copied: {ex.Message}");
+        }
+        finally
+        {
+            ContentStore.DeleteDirectoryPublic(work);
+        }
+
+        return new PackFilesResult(written, mods, problems, leftOut);
     }
 
     /// <summary>Differences from a modlist (A) to a profile (B): "Added" = only in the profile, "Removed" = only in the list.</summary>

@@ -22,6 +22,7 @@
     <DataTemplate DataType="vm:CommunityViewModel"><views:CommunityView /></DataTemplate>
     <DataTemplate DataType="vm:GameGroupViewModel"><views:GameGroupView /></DataTemplate>
     <DataTemplate DataType="vm:SupportedGamesViewModel"><views:SupportedGamesView /></DataTemplate>
+    <DataTemplate DataType="vm:ModpacksViewModel"><views:ModpacksView /></DataTemplate>
 
     <!-- One game setting in a form (the settings dialog and a game's Settings tab). -->
     <DataTemplate DataType="vm:SettingFieldViewModel">

@@ -543,6 +543,9 @@ public sealed record SourceVersionsResult(IReadOnlyList<string> Versions)
 {
     /// <summary>Optional, same order as Versions: an https link to each version's main file (null when unknown).</summary>
     public IReadOnlyList<string?> Files { get; init; } = [];
+
+    /// <summary>Optional, same order as Versions: what to show for each version (e.g. "2.1 · Fabric · 1.21.1"), when the value alone isn't readable.</summary>
+    public IReadOnlyList<string?> Labels { get; init; } = [];
 }
 
 /// <summary>Version is the pinned/minimum version, or "" when any compatible version will do.</summary>
@@ -594,6 +597,12 @@ public sealed record SourceReadProfileResult(string? ProfileName, IReadOnlyList<
 
     /// <summary>Mods in the profile the source can't download, with why and (optionally) a page where the user can get them.</summary>
     public IReadOnlyList<UnavailableModDto> Unavailable { get; init; } = [];
+
+    /// <summary>
+    /// Folders in the profile export whose files go into the game folder as they are (e.g. a modpack's configs), in
+    /// order: a later folder's file wins. The host copies them, only inside the installation, after the mods.
+    /// </summary>
+    public IReadOnlyList<string> FileFolders { get; init; } = [];
 }
 
 public sealed record UnavailableModDto(string Name, string Reason, string? Url = null);

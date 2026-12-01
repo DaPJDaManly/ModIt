@@ -24,7 +24,7 @@ public sealed partial class ModrinthSource : SourcePlugin
         Task.FromResult(new SourceDescribeResult("Modrinth", [new SourceGameDto(GameKey, null)], "https://modrinth.com/legal/terms")
         {
             ProfileImport = new ProfileImportDto("modpack (.mrpack or CurseForge .zip)", ["*.mrpack", "*.zip"]),
-            ContentTypes = ["mod", "shader", "resourcepack"],
+            ContentTypes = ["mod", "shader", "resourcepack", "modpack"],
         });
 
     public override async Task<SourceSearchResult> SearchAsync(SourceSearchParams request, CancellationToken cancellationToken)
@@ -142,8 +142,48 @@ public sealed partial class ModrinthSource : SourcePlugin
 
         var url = $"{Api}/project/{Uri.EscapeDataString(request.PackageId)}/version" + (query.Count == 0 ? "" : "?" + string.Join('&', query));
         var versions = await GetAsync<List<MrVersion>>(url, cancellationToken, notFound: $"'{request.PackageId}' was not found on Modrinth.");
+        if (ContentType(request.Context) == "modpack")
+        {
+            // A pack's builds often share a number across loaders and Minecraft versions: each is listed by its id, with
+            // what it's for (an .mrpack only: other files on a pack's page are e.g. server packs).
+            var packs = versions.Where(v => v.Id.Length > 0 && Primary(v)?.Filename?.EndsWith(".mrpack", StringComparison.OrdinalIgnoreCase) == true)
+                .OrderBy(v => v.VersionType is null or "release" ? 0 : 1).Take(50).ToList(); // newest release first, then betas
+            return new SourceVersionsResult(packs.Select(v => v.Id).ToList())
+            {
+                Files = packs.Select(v => Primary(v)?.Url).ToList(),
+                Labels = packs.Select(PackLabel).ToList(),
+            };
+        }
+
         var listed = versions.Where(v => !string.IsNullOrEmpty(v.VersionNumber)).DistinctBy(v => v.VersionNumber).Take(50).ToList();
         return new SourceVersionsResult(listed.Select(v => v.VersionNumber).ToList()) { Files = listed.Select(v => Primary(v)?.Url).ToList() };
+    }
+
+    /// <summary>"2.1.0 · Fabric · Minecraft 1.21.1 (beta)": a pack build with what it's made for.</summary>
+    internal static string PackLabel(MrVersion v)
+    {
+        static string Loader(string l) => l switch
+        {
+            "neoforge" => "NeoForge",
+            "fabric" => "Fabric",
+            "quilt" => "Quilt",
+            "forge" => "Forge",
+            _ => l,
+        };
+
+        var parts = new List<string> { v.VersionNumber.Length > 0 ? v.VersionNumber : v.Name ?? v.Id };
+        if (v.Loaders is { Count: > 0 } loaders)
+        {
+            parts.Add(string.Join("/", loaders.Select(Loader)));
+        }
+
+        if (v.GameVersions is { Count: > 0 } mc)
+        {
+            parts.Add("Minecraft " + (mc.Count > 3 ? $"{mc[0]} … {mc[^1]}" : string.Join(", ", mc)));
+        }
+
+        var label = string.Join(" · ", parts) + (v.VersionType is "beta" or "alpha" ? $" ({v.VersionType})" : "");
+        return label.Length > 200 ? label[..200] : label;
     }
 
     public override async Task<DownloadTicket> DownloadAsync(SourceDownloadParams request, CancellationToken cancellationToken)
@@ -178,8 +218,9 @@ public sealed partial class ModrinthSource : SourcePlugin
         }
 
         var text = await Host.ReadTextAsync(request.Handle, "modrinth.index.json", 8 * 1024 * 1024, cancellationToken);
-        var overrides = Has("overrides") || Has("client-overrides");
-        return ParseIndex(text.Text, overrides);
+        // The pack's own files: overrides for every side, then client-overrides (which win).
+        var folders = new[] { "overrides", "client-overrides" }.Where(Has).ToList();
+        return ParseIndex(text.Text, folders);
     }
 
     private async Task<SourceReadProfileResult> ReadCurseForgeAsync(string handle, IReadOnlyList<string> entries, CancellationToken cancellationToken)
@@ -342,15 +383,11 @@ public sealed partial class ModrinthSource : SourcePlugin
             notes.Add($"{unavailable.Count} can't be downloaded automatically; they're listed with a link to each one's page.");
         }
 
-        if (manifest.Overrides is { Length: > 0 } o && entries.Contains(o, StringComparer.OrdinalIgnoreCase))
-        {
-            notes.Add("The pack's overrides (configuration files and other extras) were not imported; that isn't supported yet.");
-        }
-
-        return new SourceReadProfileResult(manifest.Name, mods, CurseForgePack.Format) { Notes = notes, Settings = context, Unavailable = unavailable };
+        string[] folders = manifest.Overrides is { Length: > 0 } o && entries.Contains(o, StringComparer.OrdinalIgnoreCase) ? new[] { o } : [];
+        return new SourceReadProfileResult(manifest.Name, mods, CurseForgePack.Format) { Notes = notes, Settings = context, Unavailable = unavailable, FileFolders = folders };
     }
 
-    public static SourceReadProfileResult ParseIndex(string json, bool hasOverrides)
+    public static SourceReadProfileResult ParseIndex(string json, IReadOnlyList<string>? fileFolders = null)
     {
         var index = JsonSerializer.Deserialize<MrPackIndex>(json, PackJson) ?? throw new RpcErrorException(RpcErrorCodes.InvalidParams, "The modpack index is empty.");
         if (index.FormatVersion != 1 || index.Game != "minecraft")
@@ -384,12 +421,15 @@ public sealed partial class ModrinthSource : SourcePlugin
             mods.Add(new ForeignModDto(match.Groups["project"].Value, match.Groups["version"].Value, true));
         }
 
-        if (hasOverrides)
+        if (fileFolders is { Count: > 0 })
         {
-            notes.Add("The pack's overrides (configuration files and other extras) were not imported; that isn't supported yet.");
+            notes.Add("The pack's own files (configs and other extras) are copied into the instance too.");
         }
 
-        return new SourceReadProfileResult(index.Name, mods, "Modrinth modpack (.mrpack)") { Notes = notes, Settings = PackSettings(index.Dependencies), Unavailable = unavailable };
+        return new SourceReadProfileResult(index.Name, mods, "Modrinth modpack (.mrpack)")
+        {
+            Notes = notes, Settings = PackSettings(index.Dependencies), Unavailable = unavailable, FileFolders = fileFolders ?? [],
+        };
     }
 
     /// <summary>The loader and Minecraft version an .mrpack was made for (from its "dependencies").</summary>
@@ -408,15 +448,31 @@ public sealed partial class ModrinthSource : SourcePlugin
 
         foreach (var (key, loader) in new[] { ("neoforge", "neoforge"), ("forge", "forge"), ("quilt-loader", "quilt"), ("fabric-loader", "fabric") })
         {
-            if (dependencies.ContainsKey(key))
+            if (dependencies.TryGetValue(key, out var build))
             {
                 settings["loader"] = loader;
+
+                // The loader build the pack was made with (Forge's may be written "1.20.1-47.2.0"; the instance setting is "47.2.0").
+                build = build.Trim();
+                if (loader == "forge" && mc is not null && build.StartsWith(mc + "-", StringComparison.Ordinal))
+                {
+                    build = build[(mc.Length + 1)..];
+                }
+
+                if (LoaderBuildPattern().IsMatch(build))
+                {
+                    settings["loaderVersion"] = build;
+                }
+
                 break;
             }
         }
 
         return settings;
     }
+
+    [GeneratedRegex(@"^[0-9][0-9A-Za-z.+_-]{0,59}$")]
+    private static partial Regex LoaderBuildPattern();
 
     [GeneratedRegex(@"^https://cdn\.modrinth\.com/data/(?<project>[A-Za-z0-9]{8})/versions/(?<version>[A-Za-z0-9]{8})/[^/]+$")]
     private static partial Regex CdnPattern();
@@ -480,18 +536,22 @@ public sealed partial class ModrinthSource : SourcePlugin
     private static string DescribeFilter(List<string> loaders, string? gameVersion) =>
         string.Join(" ", new[] { loaders.FirstOrDefault(), gameVersion }.Where(s => s is not null)) is { Length: > 0 } s ? s : "this game";
 
-    /// <summary>What is browsed: "mod" (default), "shader" or "resourcepack" (Modrinth's project types).</summary>
+    /// <summary>What is browsed: "mod" (default), "shader", "resourcepack" or "modpack" (Modrinth's project types).</summary>
     private static string ContentType(IReadOnlyDictionary<string, string>? context) =>
-        context?.GetValueOrDefault("contentType") is "shader" or "resourcepack" ? context["contentType"] : "mod";
+        context?.GetValueOrDefault("contentType") is "shader" or "resourcepack" or "modpack" ? context["contentType"] : "mod";
 
-    /// <summary>Quilt instances also accept Fabric mods. Shader and resource packs don't depend on the mod loader.</summary>
+    /// <summary>
+    /// Quilt instances also accept Fabric mods (a modpack, though, is for the loader it names). Shader and resource packs
+    /// don't depend on the mod loader.
+    /// </summary>
     private static (List<string> Loaders, string? GameVersion) Filters(IReadOnlyDictionary<string, string>? context)
     {
-        var loader = ContentType(context) == "mod" ? context?.GetValueOrDefault("loader") : null;
+        var content = ContentType(context);
+        var loader = content is "mod" or "modpack" ? context?.GetValueOrDefault("loader") : null;
         var loaders = loader switch
         {
             null or "" => new List<string>(),
-            "quilt" => ["quilt", "fabric"],
+            "quilt" when content == "mod" => ["quilt", "fabric"],
             _ => [loader],
         };
         var gameVersion = context?.GetValueOrDefault("gameVersion") is { Length: > 0 } g ? g : null;
@@ -635,6 +695,12 @@ internal sealed class MrVersion
     public string VersionNumber { get; set; } = "";
 
     public string? VersionType { get; set; }
+
+    public string? Name { get; set; }
+
+    public List<string>? Loaders { get; set; }
+
+    public List<string>? GameVersions { get; set; }
 
     public List<MrDependency> Dependencies { get; set; } = [];
 

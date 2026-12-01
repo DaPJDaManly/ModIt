@@ -49,6 +49,12 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
 
     public string ImportText => $"Import a {ImportLabel}";
 
+    /// <summary>A game ModIt sets up itself, with a mod site offering its modpacks: Get modpacks opens them.</summary>
+    public bool CanGetModpacks => !IsSingleGame && Type is { ManagedFolder: not null } && ModpacksViewModel.PackSources(Services.Core, TypeKey).Count > 0;
+
+    [RelayCommand]
+    private void GetModpacks() => Services.Navigator.OpenModpacks(TypeKey);
+
     public string EmptyText => IsSingleGame
         ? "No modlists yet. Create one, then add mods to it; deploy it to put it in the game folder. You can make several and switch between them."
         : $"No {TermPlural} yet. Create one, or import a modpack: ModIt sets everything up for you.";
@@ -88,6 +94,7 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
         IsLoaded = true;
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(CanImport));
+        OnPropertyChanged(nameof(CanGetModpacks));
         OnPropertyChanged(nameof(ImportText));
     }
 
@@ -387,29 +394,98 @@ internal static class GameAdding
         }
 
         var path = await services.Dialogs.PickFileAsync($"Choose a {source.ProfileImportLabel}", source.ProfileImportLabel!, source.ProfileImportPatterns);
-        if (path is null)
-        {
-            return false;
-        }
+        return path is not null && await InstallPackFileAsync(services, type, source.PluginId, path, null);
+    }
 
-        var read = await services.Jobs.Run($"Read {Path.GetFileName(path)}", (core, _, ct) => core.Modlists.ReadForeignProfileFor(type.Key, source.PluginId, path, ct));
+    /// <summary>
+    /// A modpack file (chosen, or downloaded from a mod source) becomes a new installation: read it, check ModIt can set
+    /// up what it was made for, show what will happen, and on Create set it up with the pack's settings, mods and files.
+    /// </summary>
+    public static async Task<bool> InstallPackFileAsync(AppServices services, GameTypeDescriptor type, string sourceId, string path, string? fallbackName)
+    {
+        var read = await services.Jobs.Run($"Read {Path.GetFileName(path)}", (core, _, ct) => core.Modlists.ReadForeignProfileFor(type.Key, sourceId, path, ct));
         if (!read.Succeeded || read.Value is not { } pack)
         {
             return false;
         }
 
-        var made = string.Join(" ", type.Settings.Select(s => pack.Settings.GetValueOrDefault(s.Key)).Where(v => v is not null));
-        var message = $"{pack.Format}: {pack.Mods.Count} mod(s){(made.Length > 0 ? $", made for {made}" : "")}.\n\n" +
-                      string.Join("\n\n", pack.Notes.Take(4)) +
-                      $"\n\nModIt will create a new {type.InstanceTerm.ToLowerInvariant()} for it, set it up, install the mods and deploy them.";
-        var name = pack.Name ?? Path.GetFileNameWithoutExtension(path);
-        if (!await services.Dialogs.ConfirmAsync($"Create \"{name}\"?", message, "Create"))
+        var check = await services.Jobs.Run("Check the pack", (core, _, ct) => CheckPackSettings(core, type, pack.Settings, ct));
+        if (!check.Succeeded)
         {
             return false;
         }
 
-        await CreateAndSetUpAsync(services, type, name, pack.Settings, (source.PluginId, pack));
+        var (blocking, warnings) = check.Value;
+        var name = pack.Name ?? fallbackName ?? Path.GetFileNameWithoutExtension(path);
+        if (blocking is not null)
+        {
+            services.Notifications.Show(NotificationLevel.Warning, $"ModIt can't set up \"{name}\"", blocking);
+            return false;
+        }
+
+        var made = string.Join(" ", type.Settings.Select(s => pack.Settings.GetValueOrDefault(s.Key)).Where(v => !string.IsNullOrEmpty(v)));
+        var missing = pack.Unavailable.Count > 0 ? $" {pack.Unavailable.Count} can't be downloaded automatically (listed afterwards)." : "";
+        var message = $"{pack.Format}: {pack.Mods.Count} mod(s){(made.Length > 0 ? $", made for {made}" : "")}.{missing}\n\n" +
+                      string.Join("\n\n", warnings.Concat(pack.Notes.Where(n => !n.StartsWith("The pack is made for", StringComparison.Ordinal))).Take(5)) +
+                      $"\n\nModIt will create a new {type.InstanceTerm.ToLowerInvariant()} for it, set it up, install the mods (each checked against the pack's game and loader) and deploy them.";
+        if (!await services.Dialogs.ConfirmAsync($"Create \"{name}\"?", message.Replace("\n\n\n\n", "\n\n", StringComparison.Ordinal), "Create"))
+        {
+            return false;
+        }
+
+        await CreateAndSetUpAsync(services, type, name, pack.Settings, (sourceId, pack));
         return true;
+    }
+
+    /// <summary>
+    /// Whether ModIt can set up what a pack was made for, from the game plugin's own settings: a setting with a fixed
+    /// list of choices must be one of them, a setting chosen once (e.g. the game version) must be given, and a setting
+    /// whose choices depend on others (e.g. the loader build) must have some, else the pack can't be set up. A value the
+    /// plugin doesn't offer is a warning: its own default is used.
+    /// </summary>
+    public static (string? Blocking, IReadOnlyList<string> Warnings) CheckPackSettings(ModItApp core, GameTypeDescriptor type, IReadOnlyDictionary<string, string> settings,
+        CancellationToken cancellationToken = default)
+    {
+        var warnings = new List<string>();
+        foreach (var s in type.Settings.Where(s => s.Locked))
+        {
+            var value = settings.GetValueOrDefault(s.Key);
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return ($"The pack doesn't say which {s.Label.ToLowerInvariant()} it's for.", warnings);
+            }
+
+            if (s.Options.Count > 0 && !s.Options.Contains(value, StringComparer.OrdinalIgnoreCase))
+            {
+                return ($"It's made for {s.Label.ToLowerInvariant()} \"{value}\", which ModIt can't set up (it can: {string.Join(", ", s.Options)}).", warnings);
+            }
+        }
+
+        foreach (var s in type.Settings.Where(s => s.OptionsFrom.Count > 0))
+        {
+            IReadOnlyList<(string Value, string Label)> options;
+            try
+            {
+                options = core.SettingOptions(type, s.Key, settings, cancellationToken);
+            }
+            catch (ModItException)
+            {
+                options = [];
+            }
+
+            var made = string.Join(" ", s.OptionsFrom.Select(k => settings.GetValueOrDefault(k)).Where(v => !string.IsNullOrEmpty(v)));
+            if (options.Count == 0)
+            {
+                return ($"ModIt found no {s.Label.ToLowerInvariant()} for {made}, so it can't set this pack up. That version may not be supported yet, or you may be offline.", warnings);
+            }
+
+            if (settings.GetValueOrDefault(s.Key) is { Length: > 0 } wanted && !options.Any(o => o.Value == wanted))
+            {
+                warnings.Add($"The pack asks for {s.Label.ToLowerInvariant()} {wanted}, which isn't available for {made}; ModIt will use {options[0].Label}.");
+            }
+        }
+
+        return (null, warnings);
     }
 
     private static async Task CreateAndSetUpAsync(AppServices services, GameTypeDescriptor type, string name, IReadOnlyDictionary<string, string> settings,
@@ -440,11 +516,21 @@ internal static class GameAdding
             return;
         }
 
+        List<UnavailableMod> failed = [];
         if (outcome.Succeeded)
         {
             var (setup, imported) = outcome.Value;
             var mods = imported is null ? "" : $" {imported.Items.Count(i => i.Outcome == ImportOutcome.Installed)} of {imported.Items.Count} mods installed.";
-            services.Notifications.Show(NotificationLevel.Success, $"{name} is ready", $"Press Play to open the game's launcher with it selected.{mods} {string.Join(" ", setup.Notes.TakeLast(1))}");
+            var files = imported?.PackFiles is { } pf && pf.Written + pf.Mods.Count > 0
+                ? $" The pack's own files were added ({pf.Written} config file(s){(pf.Mods.Count > 0 ? $", {pf.Mods.Count} extra mod(s) or pack(s)" : "")})."
+                : "";
+            services.Notifications.Show(NotificationLevel.Success, $"{name} is ready", $"Press Play to open the game's launcher with it selected.{mods}{files} {string.Join(" ", setup.Notes.TakeLast(1))}");
+            if (imported?.PackFiles is { Problems.Count: > 0 } withProblems)
+            {
+                services.Notifications.Show(NotificationLevel.Warning, "Some of the pack's own files weren't added", string.Join(" ", withProblems.Problems.Take(3)));
+            }
+
+            failed = imported?.Items.Where(i => i.Outcome == ImportOutcome.Failed).Select(i => new UnavailableMod(i.Key, i.Detail ?? "Couldn't be installed", null)).ToList() ?? [];
         }
         else
         {
@@ -452,9 +538,8 @@ internal static class GameAdding
         }
 
         services.Navigator.OpenGame(gameId);
-        if (pack is { Pack.Unavailable.Count: > 0 } missing)
+        if (pack is { } p2 && p2.Pack.Unavailable.Concat(failed).ToList() is { Count: > 0 } list)
         {
-            var list = missing.Pack.Unavailable;
             var lines = string.Join("\n", list.Take(25).Select(u => $"• {u.Name}: {u.Reason}")) + (list.Count > 25 ? $"\n…and {list.Count - 25} more" : "");
             if (await services.Dialogs.ConfirmAsync(list.Count == 1 ? "1 mod couldn't be downloaded" : $"{list.Count} mods couldn't be downloaded",
                     $"{lines}\n\nDownload these yourself, then use Install from file on the Mods tab. Copy the list to paste it anywhere (with each mod's page link).", "Copy list"))

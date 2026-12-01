@@ -809,7 +809,7 @@ public sealed class RenderingTests : IDisposable
         reposWindow.Close();
     });
 
-    private static void Capture(Window window, string name)
+    internal static void Capture(Window window, string name)
     {
         Ui.Pump(TimeSpan.FromMilliseconds(300)); // page cross-fade + layout
         var frame = window.CaptureRenderedFrame();
@@ -825,7 +825,7 @@ public sealed class RenderingTests : IDisposable
     }
 
     /// <summary>Every visible button, checkbox, combo box and text box must expose a name to assistive technology.</summary>
-    private static void AssertInteractiveControlsLabelled(Window window, string where)
+    internal static void AssertInteractiveControlsLabelled(Window window, string where)
     {
         var unlabelled = window.GetVisualDescendants()
             .OfType<Control>()

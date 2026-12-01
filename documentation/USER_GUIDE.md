@@ -37,6 +37,22 @@ Like the CurseForge app, ModIt keeps a **Minecraft** folder in its data folder (
 
 **Import a modpack** (`.mrpack` or a CurseForge export `.zip`) does the same with the pack's loader and version, then installs its mods and deploys them.
 
+**Get modpacks** (on the Minecraft page) browses Modrinth's modpacks. Search, and filter by mod loader and Minecraft
+version. **Install** takes the newest release that suits your filters; **Versions** lists every build with the Minecraft
+version and loader it's made for. Before anything is created, ModIt:
+
+- downloads the `.mrpack` and checks it against the SHA-512 Modrinth publishes;
+- checks it can set up the pack's Minecraft version, mod loader and loader build. If it can't, it says why and creates
+  nothing. If the exact loader build isn't available, it says which one it will use instead;
+- shows how many mods the pack has and which can't be downloaded, and asks before creating the instance.
+
+The new instance gets the pack's exact loader build and each mod at the exact version the pack names. The usual
+compatibility checks then run on the instance's mods. The pack's own files (its `overrides`) are added too:
+
+- config files (`config`, `defaultconfigs`, `kubejs`, `options.txt`, `servers.dat`) are written into the instance;
+- extra mods, resource packs and shader packs are installed as mods, so ModIt deploys them and can remove them;
+- anything else is left out.
+
 **Play** opens the official launcher with your instance selected. The first time, the launcher asks you to sign in with your Microsoft account and downloads the game; ModIt never sees your account. Your normal `.minecraft` folder isn't touched.
 
 While the launcher or the game is running, **Play** shows **Running…** and is greyed out. The launcher sometimes keeps running in the background after you close its window; when it has had no window and sat idle for about 20 seconds, ModIt ends it so you can press Play again. It leaves programs alone while they're busy, such as a game that's still loading.
@@ -79,8 +95,8 @@ If something fails part-way (for example the internet drops), the instance is st
   - **A zip of several mods** (Minecraft `.jar`s and pack zips, or R.E.P.O. package zips) installs **each mod separately**, so you can turn them on and off one by one. A zip that also has config files stays one mod, because those files belong together.
 - **Imports:**
   - r2modman / Thunderstore Mod Manager profiles (`mods.yml`, `.r2z`) for R.E.P.O.
-  - Modrinth modpacks (`.mrpack`) for Minecraft. Files hosted outside Modrinth, server-only files and the pack's config overrides aren't imported; ModIt lists them.
-  - CurseForge modpack exports (the `.zip` from the CurseForge app's **Export profile**) for Minecraft. ModIt doesn't download from CurseForge, so it finds the same mods on Modrinth and installs their newest builds for the pack's loader and Minecraft version (which may not be the exact versions the pack used). After reading the pack, ModIt shows a **list of the mods it can't download**, each with the reason and an **Open page** button for its CurseForge page. The list stays after the import, and the import results include them too. Config overrides aren't imported yet.
+  - Modrinth modpacks (`.mrpack`) for Minecraft, with their config overrides. Files hosted outside Modrinth and server-only files aren't imported; ModIt lists them.
+  - CurseForge modpack exports (the `.zip` from the CurseForge app's **Export profile**) for Minecraft. ModIt doesn't download from CurseForge, so it finds the same mods on Modrinth and installs their newest builds for the pack's loader and Minecraft version (which may not be the exact versions the pack used). After reading the pack, ModIt shows a **list of the mods it can't download**, each with the reason and an **Open page** button for its CurseForge page. The list stays after the import, and the import results include them too. Its config overrides are imported too.
 
 ## 3. Modlists and deploying
 

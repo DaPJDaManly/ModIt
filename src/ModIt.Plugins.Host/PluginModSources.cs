@@ -157,7 +157,8 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
     public IReadOnlyList<SourceVersion> Versions(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
     {
         var r = Call<SourceVersionsResult>(sourcePluginId, Methods.SourceVersions, new SourceVersionsParams(gameKey, packageId) { Context = context }, SearchTimeout, cancellationToken);
-        return r.Versions.Select((v, i) => new SourceVersion(v, i < r.Files.Count ? HttpsUrl(r.Files[i]) : null))
+        static string? Label(string? text) => text is { Length: > 0 and <= 200 } && !text.Any(char.IsControl) ? text : null;
+        return r.Versions.Select((v, i) => new SourceVersion(v, i < r.Files.Count ? HttpsUrl(r.Files[i]) : null) { Label = i < r.Labels.Count ? Label(r.Labels[i]) : null })
             .Where(v => v.Version.Length is > 0 and <= 100).Take(50).ToList();
     }
 
@@ -301,6 +302,9 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
                     u.Name.Length > 200 ? u.Name[..200] : u.Name,
                     u.Reason.Length > 200 ? u.Reason[..200] : u.Reason,
                     Uri.TryCreate(u.Url, UriKind.Absolute, out var page) && page.Scheme == Uri.UriSchemeHttps && u.Url!.Length <= 500 ? page.AbsoluteUri : null)).ToList(),
+                // Plain folder names only (no paths): the core copies what's inside them, within the installation.
+                FileFolders = r.FileFolders.Where(f => System.Text.RegularExpressions.Regex.IsMatch(f, "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$") && !f.Contains("..", StringComparison.Ordinal))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToList(),
             };
         }
         finally

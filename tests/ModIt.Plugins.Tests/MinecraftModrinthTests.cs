@@ -469,7 +469,7 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
             FakeThunderstore.Zip(("pack.mcmeta", "{}"), ("assets/minecraft/textures/block/stone.png", "x")), []));
         var (core, _, instance) = Start();
         var source = Assert.Single(core.Sources.SourcesFor("modit.game.minecraft:instance"), s => s.PluginId == Source);
-        Assert.Equal(["mod", "shader", "resourcepack"], source.ContentTypes);
+        Assert.Equal(["mod", "shader", "resourcepack", "modpack"], source.ContentTypes);
 
         var shaders = core.Sources.Search(Source, "modit.game.minecraft:instance", "", 20, CancellationToken.None, core.SourceContext("mc", "shader"));
         var shader = Assert.Single(shaders); // only shader packs, and not filtered by the instance's loader (fabric)
@@ -558,7 +558,12 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
             }
             """;
         var mrpack = Path.Combine(_root, "Speedy Pack.mrpack");
-        File.WriteAllBytes(mrpack, FakeThunderstore.Zip(("modrinth.index.json", index), ("overrides/config/sodium-options.json", "{}")));
+        // The pack's own files: configs (written into the instance; client-overrides win), an extra mod jar (installed as a mod),
+        // and a file the game doesn't use (left out).
+        static (string, byte[]) Text(string path, string text) => (path, System.Text.Encoding.UTF8.GetBytes(text));
+        File.WriteAllBytes(mrpack, FakeThunderstore.Zip(Text("modrinth.index.json", index), Text("overrides/config/sodium-options.json", "{\"a\":1}"),
+            Text("client-overrides/config/sodium-options.json", "{\"a\":2}"), ("overrides/mods/extra-1.0.jar", FakeModrinth.Jar("fabric", "extra", "1.0")),
+            Text("overrides/notes/readme.txt", "hello")));
 
         var importer = Assert.Single(core.Modlists.ForeignImporters("mc"));
         Assert.Contains("*.mrpack", importer.ProfileImportPatterns);
@@ -566,7 +571,8 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         Assert.Equal("Speedy Pack", profile.Name);
         Assert.Equal("AANobbMI SODFAB01", Assert.Single(profile.Mods).PackageId + " " + profile.Mods[0].Version);
         Assert.Contains(profile.Notes, n => n.Contains("elsewhere.jar", StringComparison.Ordinal));
-        Assert.Contains(profile.Notes, n => n.Contains("overrides", StringComparison.Ordinal));
+        Assert.Equal(["overrides", "client-overrides"], profile.FileFolders);
+        Assert.Equal(("fabric", "1.21.1", "0.16.9"), (profile.Settings["loader"], profile.Settings["gameVersion"], profile.Settings["loaderVersion"]));
         Assert.Contains(profile.Notes, n => n.Contains("fabric-loader 0.16.9", StringComparison.Ordinal));
 
         Assert.Equal(("elsewhere.jar", "https://github.com/someone/elsewhere/releases/download/1/elsewhere.jar"),
@@ -574,11 +580,63 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         var result = core.Modlists.ImportForeignProfile("mc", Source, profile, "Speedy");
         Assert.Equal(ModIt.Core.ImportOutcome.Installed, Assert.Single(result.Items, i => i.Key != "elsewhere.jar").Outcome);
         Assert.Equal(ModIt.Core.ImportOutcome.Skipped, Assert.Single(result.Items, i => i.Key == "elsewhere.jar").Outcome);
+        var files = Assert.IsType<ModIt.Core.PackFilesResult>(result.PackFiles);
+        Assert.Equal((1, 1), (files.Written, files.LeftOut)); // the config written, the readme left out
+        Assert.Empty(files.Problems);
+        var extra = Assert.Single(files.Mods);
+        Assert.Equal("{\"a\":2}", File.ReadAllText(Path.Combine(instance, "config", "sodium-options.json"))); // client-overrides won
         var mods = core.Library.ListProfileMods(core.ResolveProfile("mc", "Speedy").Id).Select(m => m.ModName).ToList();
-        Assert.Equal(["fabric-api", "sodium"], mods); // named by slug, dependency pulled in
+        Assert.Equal(["fabric-api", "sodium", extra], mods); // named by slug, dependency pulled in; then the pack's own files
 
         core.Deploy("mc", "Speedy");
         Assert.True(File.Exists(Path.Combine(instance, "mods", "sodium-fabric-0.6.0.jar")));
+        Assert.True(File.Exists(Path.Combine(instance, "mods", "extra-1.0.jar"))); // deployed by ModIt like any mod
+        Assert.False(File.Exists(Path.Combine(instance, "notes", "readme.txt")));
+    }
+
+    /// <summary>
+    /// Get modpacks through the plugin: modpacks are searched (filtered by loader and game version), each build is
+    /// listed with what it's made for (newest release first), and the chosen .mrpack is downloaded (the host checks
+    /// it against Modrinth's SHA-512, as for any file) and read with its settings and file folders.
+    /// </summary>
+    [Fact]
+    public void Modpacks_AreSearched_ListedWithLabels_AndDownloaded()
+    {
+        var (core, type, _) = Start();
+        var index = """
+            {"formatVersion":1,"game":"minecraft","versionId":"2.0","name":"Cozy Pack",
+             "files":[{"path":"mods/lithium.jar","hashes":{},"downloads":["https://cdn.modrinth.com/data/gvQqBUqZ/versions/LITHFAB1/lithium-fabric-0.14.0.jar"],"fileSize":10}],
+             "dependencies":{"minecraft":"1.21.1","fabric-loader":"0.16.9"}}
+            """;
+        var pack = FakeThunderstore.Zip(("modrinth.index.json", index), ("overrides/options.txt", "fov:0.5"));
+        _web.Projects.Add(new("COZYPAK1", "cozy-pack", "Cozy Pack", "pat", Type: "modpack"));
+        _web.Versions.Add(new("COZY0001", "COZYPAK1", "1.0", ["fabric"], ["1.20.1"], "cozy-pack-1.0.mrpack", pack, []));
+        _web.Versions.Add(new("COZY0002", "COZYPAK1", "2.0", ["fabric"], ["1.21.1"], "cozy-pack-2.0.mrpack", pack, []));
+        _web.Versions.Add(new("COZY0003", "COZYPAK1", "2.1-beta", ["fabric"], ["1.21.1"], "cozy-pack-2.1.mrpack", pack, [], Type: "beta"));
+        var packs = new Dictionary<string, string> { ["contentType"] = "modpack" };
+        var source = Assert.Single(core.Sources.SourcesFor(type.Key), s => s.PluginId == Source);
+        Assert.Contains("modpack", source.ContentTypes);
+
+        // Search: only modpacks, and only those with a build for the filters.
+        Assert.Equal(["Cozy Pack"], core.Sources.Search(Source, type.Key, "", 20, default, packs).Select(p => p.Name));
+        Assert.Empty(core.Sources.Search(Source, type.Key, "", 20, default, new Dictionary<string, string>(packs) { ["loader"] = "neoforge" }));
+        Assert.DoesNotContain(core.Sources.Search(Source, type.Key, "", 20, default), p => p.Name == "Cozy Pack"); // not among mods
+
+        // Versions: by id, release first, each saying what it's for.
+        var versions = core.Sources.Versions(Source, type.Key, "cozy-pack", default, packs);
+        Assert.Equal(["COZY0002", "COZY0001", "COZY0003"], versions.Select(v => v.Version));
+        Assert.Equal(["2.0 · Fabric · Minecraft 1.21.1", "1.0 · Fabric · Minecraft 1.20.1", "2.1-beta · Fabric · Minecraft 1.21.1 (beta)"], versions.Select(v => v.Label));
+
+        // Download the chosen build (checked against its SHA-512), then read it as a pack with its settings.
+        var folder = Path.Combine(_root, "download");
+        Directory.CreateDirectory(folder);
+        var release = core.Sources.Resolve(Source, type.Key, "cozy-pack", "COZY0002", default, packs);
+        var file = core.Sources.Download(Source, type.Key, release, folder, null, default, packs);
+        Assert.EndsWith(".mrpack", file, StringComparison.Ordinal);
+        var read = core.Modlists.ReadForeignProfileFor(type.Key, Source, file);
+        Assert.Equal(("Cozy Pack", "0.16.9"), (read.Name, read.Settings["loaderVersion"]));
+        Assert.Equal(["overrides"], read.FileFolders);
+        Assert.Equal(Path.GetFullPath(file), read.SourceArchive);
     }
 
     /// <summary>
@@ -639,7 +697,9 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
             profile.Unavailable.Select(u => (u.Name, u.Reason, u.Url)));
         Assert.Contains(profile.Notes, n => n.Contains("3 can't be downloaded automatically", StringComparison.Ordinal));
         Assert.Contains(profile.Notes, n => n.Contains("8 files but modlist.html names only 7", StringComparison.Ordinal));
-        Assert.Contains(profile.Notes, n => n.Contains("overrides", StringComparison.Ordinal));
+        Assert.Equal(["overrides"], profile.FileFolders); // its configs are copied when importing
+        Assert.Equal(1, core.Modlists.ImportForeignProfile("mc", Source, profile, "Friday files").PackFiles?.Written);
+        Assert.True(File.Exists(Path.Combine(instance, "config", "sodium-options.json")));
         Assert.DoesNotContain(_web.Requests, r => r.Contains("curseforge", StringComparison.OrdinalIgnoreCase));
 
         var result = core.Modlists.ImportForeignProfile("mc", Source, profile, "Friday");

@@ -127,6 +127,12 @@ public sealed record ForeignProfile(string? Name, string Format, IReadOnlyList<F
 
     /// <summary>Mods in the profile that can't be downloaded automatically (shown to the user with a page to get them from).</summary>
     public IReadOnlyList<UnavailableMod> Unavailable { get; init; } = [];
+
+    /// <summary>Folders in the export whose files go into the game folder as they are (e.g. a modpack's configs); later ones win.</summary>
+    public IReadOnlyList<string> FileFolders { get; init; } = [];
+
+    /// <summary>The export the profile was read from (set by the core), so its <see cref="FileFolders"/> can be copied when importing.</summary>
+    public string? SourceArchive { get; init; }
 }
 
 public sealed class NoModSources : IModSources
@@ -198,7 +204,11 @@ public sealed record DependencyReport(int Checked, IReadOnlyList<MissingDependen
 }
 
 /// <summary>A version a mod source offers, and an https link to its main file when the source gives one.</summary>
-public sealed record SourceVersion(string Version, string? FileUrl);
+public sealed record SourceVersion(string Version, string? FileUrl)
+{
+    /// <summary>What to show for the version, when the source gave more than its number (e.g. its loader and game version).</summary>
+    public string? Label { get; init; }
+}
 
 /// <summary>
 /// Versions a mod can be switched to (newest first) and the recommended one; Exact when it was judged from the
