@@ -487,7 +487,18 @@ public sealed record SourceDescribeResult(string DisplayName, IReadOnlyList<Sour
     /// (the default) and e.g. "shader", "resourcepack".
     /// </summary>
     public IReadOnlyList<string> ContentTypes { get; init; } = ["mod"];
+
+    /// <summary>
+    /// Per content type, the sort orders and tags search offers (passed back in the search context as "sort", one
+    /// Sorts id, and "tags", Tags ids joined by commas: results have every tag given). None: just relevance, no tags.
+    /// </summary>
+    public IReadOnlyDictionary<string, BrowseOptionsDto> BrowseOptions { get; init; } = new Dictionary<string, BrowseOptionsDto>();
 }
+
+/// <summary>Sort orders (the first is the default) and tags a source's search offers for one content type.</summary>
+public sealed record BrowseOptionsDto(IReadOnlyList<BrowseChoiceDto> Sorts, IReadOnlyList<BrowseChoiceDto> Tags);
+
+public sealed record BrowseChoiceDto(string Id, string Label);
 
 public sealed record ProfileImportDto(string Label, IReadOnlyList<string> FilePatterns);
 

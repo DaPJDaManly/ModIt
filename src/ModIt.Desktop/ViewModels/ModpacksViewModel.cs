@@ -36,9 +36,66 @@ public sealed partial class PackFilterViewModel(GameSetting setting) : Observabl
     public string Placeholder => $"Any {setting.Label.ToLowerInvariant()}";
 }
 
+/// <summary>A tag the mod site lets search by (e.g. "Adventure"); every selected tag must be on a result.</summary>
+public sealed partial class PackTagViewModel(BrowseChoice choice) : ObservableObject
+{
+    public string Id => choice.Id;
+
+    public string Label => choice.Label;
+
+    [ObservableProperty]
+    public partial bool IsSelected { get; set; }
+}
+
+/// <summary>One build of a modpack in its version list; the first entry (no version) means "the newest that suits the filters".</summary>
+public sealed record PackVersionOption(string? Version, string Label)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>A modpack in the results: the package, and its version list (filled when first opened).</summary>
+public sealed partial class PackItemViewModel : ObservableObject
+{
+    public const string NewestLabel = "Newest release";
+
+    private readonly Func<PackItemViewModel, Task> _loadVersions;
+
+    public PackItemViewModel(BrowseItemViewModel item, Func<PackItemViewModel, Task> loadVersions)
+    {
+        Item = item;
+        _loadVersions = loadVersions;
+        Versions.Add(new PackVersionOption(null, NewestLabel));
+        SelectedVersion = Versions[0];
+    }
+
+    public BrowseItemViewModel Item { get; }
+
+    public ObservableCollection<PackVersionOption> Versions { get; } = [];
+
+    [ObservableProperty]
+    public partial PackVersionOption? SelectedVersion { get; set; }
+
+    public bool VersionsLoaded { get; set; }
+
+    /// <summary>Opening the list loads every build on the site (once).</summary>
+    [ObservableProperty]
+    public partial bool IsVersionListOpen { get; set; }
+
+    partial void OnIsVersionListOpenChanged(bool value)
+    {
+        if (value && !VersionsLoaded)
+        {
+            VersionsLoaded = true;
+            _ = _loadVersions(this);
+        }
+    }
+}
+
 /// <summary>
-/// Get modpacks: a game's modpacks on its mod sites. Installing one downloads it (checked against the site's hash),
-/// checks ModIt can set up what it's made for, and creates a new setup with its settings, mods and files.
+/// Get modpacks: a game's modpacks on its mod sites, sorted and filtered the ways the site offers (its sort orders, its
+/// tags, all of which a result must have) and by the game's own settings. Each pack shows its pictures and a list of
+/// every build; installing one downloads it (checked against the site's hash), checks ModIt can set up what it's made
+/// for, and creates a new setup with its settings, mods and files.
 /// </summary>
 public sealed partial class ModpacksViewModel(AppServices services, string typeKey) : PageViewModel(services)
 {
@@ -64,7 +121,21 @@ public sealed partial class ModpacksViewModel(AppServices services, string typeK
 
     public ObservableCollection<PackFilterViewModel> Filters { get; } = [];
 
-    public ObservableCollection<BrowseItemViewModel> Results { get; } = [];
+    /// <summary>The site's sort orders (the first is its default).</summary>
+    public ObservableCollection<BrowseChoice> Sorts { get; } = [];
+
+    [ObservableProperty]
+    public partial BrowseChoice? SelectedSort { get; set; }
+
+    public bool HasSorts => Sorts.Count > 1;
+
+    public ObservableCollection<PackTagViewModel> Tags { get; } = [];
+
+    public bool HasTags => Tags.Count > 0;
+
+    public bool HasSelectedTags => Tags.Any(t => t.IsSelected);
+
+    public ObservableCollection<PackItemViewModel> Results { get; } = [];
 
     public bool HasResults => Results.Count > 0;
 
@@ -82,9 +153,10 @@ public sealed partial class ModpacksViewModel(AppServices services, string typeK
     partial void OnStatusChanged(string? value) => OnPropertyChanged(nameof(HasStatus));
 
     private int _searchRun;
+    private bool _loading;
     private CancellationTokenSource? _iconLoading;
 
-    /// <summary>Game types and their sources that offer modpacks.</summary>
+    /// <summary>Sources that offer modpacks for a game type.</summary>
     public static IReadOnlyList<ModSourceInfo> PackSources(ModItApp core, string typeKey) =>
         core.Sources.SourcesFor(typeKey).Where(s => s.ContentTypes.Contains(Content)).ToList();
 
@@ -92,6 +164,7 @@ public sealed partial class ModpacksViewModel(AppServices services, string typeK
     {
         if (Sources.Count == 0)
         {
+            _loading = true;
             foreach (var s in PackSources(Services.Core, TypeKey))
             {
                 Sources.Add(s);
@@ -112,6 +185,7 @@ public sealed partial class ModpacksViewModel(AppServices services, string typeK
 
             SelectedSource = Sources.FirstOrDefault();
             OnPropertyChanged(nameof(HasSeveralSources));
+            _loading = false;
         }
 
         if (SelectedSource is null)
@@ -123,12 +197,64 @@ public sealed partial class ModpacksViewModel(AppServices services, string typeK
         await SearchAsync();
     }
 
+    /// <summary>The source's own sort orders and tags for modpacks.</summary>
     partial void OnSelectedSourceChanged(ModSourceInfo? value)
     {
-        if (value is not null && Filters.Count > 0)
+        var options = value?.BrowseOptions.GetValueOrDefault(Content);
+        Sorts.Clear();
+        foreach (var s in options?.Sorts ?? [])
+        {
+            Sorts.Add(s);
+        }
+
+        Tags.Clear();
+        foreach (var t in options?.Tags ?? [])
+        {
+            var tag = new PackTagViewModel(t);
+            tag.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(PackTagViewModel.IsSelected))
+                {
+                    OnPropertyChanged(nameof(HasSelectedTags));
+                    _ = SearchAsync();
+                }
+            };
+            Tags.Add(tag);
+        }
+
+        var wasLoading = _loading;
+        _loading = true;
+        SelectedSort = Sorts.FirstOrDefault();
+        _loading = wasLoading;
+        OnPropertyChanged(nameof(HasSorts));
+        OnPropertyChanged(nameof(HasTags));
+        OnPropertyChanged(nameof(HasSelectedTags));
+        if (value is not null && !_loading && Filters.Count > 0)
         {
             _ = SearchAsync();
         }
+    }
+
+    partial void OnSelectedSortChanged(BrowseChoice? value)
+    {
+        if (!_loading && value is not null)
+        {
+            _ = SearchAsync();
+        }
+    }
+
+    [RelayCommand]
+    private Task ClearTags()
+    {
+        _loading = true;
+        foreach (var t in Tags)
+        {
+            t.IsSelected = false;
+        }
+
+        _loading = false;
+        OnPropertyChanged(nameof(HasSelectedTags));
+        return SearchAsync();
     }
 
     private Dictionary<string, string> Context(bool withFilters)
@@ -151,7 +277,7 @@ public sealed partial class ModpacksViewModel(AppServices services, string typeK
     [RelayCommand]
     private async Task SearchAsync()
     {
-        if (SelectedSource is not { } source)
+        if (SelectedSource is not { } source || _loading)
         {
             return;
         }
@@ -161,6 +287,16 @@ public sealed partial class ModpacksViewModel(AppServices services, string typeK
         Status = null;
         var query = SearchText.Trim();
         var context = Context(withFilters: true);
+        if (SelectedSort is { } sort)
+        {
+            context["sort"] = sort.Id;
+        }
+
+        if (Tags.Where(t => t.IsSelected).Select(t => t.Id).ToList() is { Count: > 0 } tags)
+        {
+            context["tags"] = string.Join(',', tags);
+        }
+
         try
         {
             var found = await Task.Run(() => Services.Core.Sources.Search(source.PluginId, TypeKey, query, 30, CancellationToken.None, context));
@@ -172,12 +308,12 @@ public sealed partial class ModpacksViewModel(AppServices services, string typeK
             Results.Clear();
             foreach (var p in found)
             {
-                Results.Add(new BrowseItemViewModel(p, false));
+                Results.Add(new PackItemViewModel(new BrowseItemViewModel(p, false), LoadVersionsAsync));
             }
 
             OnPropertyChanged(nameof(HasResults));
-            Status = Results.Count == 0 ? (query.Length > 0 ? $"No modpacks match \"{query}\"." : "No modpacks found for these filters.") : null;
-            _ = LoadIconsAsync(source.PluginId, Results.ToList());
+            Status = Results.Count == 0 ? (query.Length > 0 ? $"No modpacks match \"{query}\"." : "No modpacks found with these filters.") : null;
+            _ = LoadIconsAsync(source.PluginId, Results.Select(r => r.Item).ToList());
         }
         catch (ModItException ex)
         {
@@ -220,65 +356,66 @@ public sealed partial class ModpacksViewModel(AppServices services, string typeK
         }
     }
 
-    [RelayCommand]
-    private void Back() => Services.Navigator.OpenGameGroup(TypeKey);
-
-    /// <summary>Installs the newest build of the pack that suits the filters (the newest release first).</summary>
-    [RelayCommand]
-    private async Task Install(BrowseItemViewModel item)
-    {
-        var versions = await VersionsOf(item, withFilters: true);
-        if (versions is null)
-        {
-            return;
-        }
-
-        if (versions.Count == 0)
-        {
-            Services.Notifications.Show(NotificationLevel.Warning, $"No build of {item.Name} to install",
-                Filters.Any(f => f.Value is not null) ? "None suits these filters; clear them or pick a version with Versions." : "The site lists no modpack file for it.");
-            return;
-        }
-
-        await InstallVersionAsync(item, versions[0]);
-    }
-
-    /// <summary>Every build of the pack, with what each is made for; the chosen one is installed.</summary>
-    [RelayCommand]
-    private async Task ChooseVersion(BrowseItemViewModel item)
-    {
-        var versions = await VersionsOf(item, withFilters: false);
-        if (versions is not { Count: > 0 })
-        {
-            if (versions is not null)
-            {
-                Services.Notifications.Show(NotificationLevel.Warning, $"No builds of {item.Name}", "The site lists no modpack file for it.");
-            }
-
-            return;
-        }
-
-        var choice = await Services.Dialogs.ChooseAsync($"Install {item.Name}", "Which version? Each says the game version and mod loader it's made for.",
-            versions.Select(v => v.Label ?? v.Version).ToList());
-        if (choice is { } i)
-        {
-            await InstallVersionAsync(item, versions[i]);
-        }
-    }
-
-    private async Task<IReadOnlyList<SourceVersion>?> VersionsOf(BrowseItemViewModel item, bool withFilters)
+    /// <summary>Every build of the pack on the site, newest release first, each saying what it's made for.</summary>
+    public async Task LoadVersionsAsync(PackItemViewModel pack)
     {
         if (SelectedSource is not { } source)
         {
-            return null;
+            return;
         }
 
-        var context = Context(withFilters);
-        var listed = await Services.Jobs.Run($"Find versions of {item.Name}", (core, _, ct) => core.Sources.Versions(source.PluginId, TypeKey, item.PackageId, ct, context));
-        return listed.Succeeded ? listed.Value : null;
+        var context = Context(withFilters: false);
+        try
+        {
+            var listed = await Task.Run(() => Services.Core.Sources.Versions(source.PluginId, TypeKey, pack.Item.PackageId, CancellationToken.None, context));
+            foreach (var v in listed)
+            {
+                pack.Versions.Add(new PackVersionOption(v.Version, v.Label ?? v.Version));
+            }
+        }
+        catch (ModItException ex)
+        {
+            pack.VersionsLoaded = false; // try again next time it's opened
+            Services.Notifications.Show(NotificationLevel.Warning, $"Couldn't list the versions of {pack.Item.Name}", ex.Message);
+        }
     }
 
-    private async Task InstallVersionAsync(BrowseItemViewModel item, SourceVersion version)
+    [RelayCommand]
+    private void Back() => Services.Navigator.OpenGameGroup(TypeKey);
+
+    /// <summary>Installs the build chosen in the pack's version list; "Newest release" takes the newest that suits the filters.</summary>
+    [RelayCommand]
+    private async Task Install(PackItemViewModel pack)
+    {
+        if (SelectedSource is not { } source)
+        {
+            return;
+        }
+
+        if (pack.SelectedVersion?.Version is { } chosen)
+        {
+            await InstallVersionAsync(pack.Item, chosen);
+            return;
+        }
+
+        var context = Context(withFilters: true);
+        var listed = await Services.Jobs.Run($"Find versions of {pack.Item.Name}", (core, _, ct) => core.Sources.Versions(source.PluginId, TypeKey, pack.Item.PackageId, ct, context));
+        if (!listed.Succeeded)
+        {
+            return;
+        }
+
+        if (listed.Value is not { Count: > 0 } versions)
+        {
+            Services.Notifications.Show(NotificationLevel.Warning, $"No build of {pack.Item.Name} to install",
+                Filters.Any(f => f.Value is not null) ? "None suits these filters; clear them or pick a version from its list." : "The site lists no modpack file for it.");
+            return;
+        }
+
+        await InstallVersionAsync(pack.Item, versions[0].Version);
+    }
+
+    private async Task InstallVersionAsync(BrowseItemViewModel item, string version)
     {
         if (SelectedSource is not { } source || Type is not { } type)
         {
@@ -291,12 +428,13 @@ public sealed partial class ModpacksViewModel(AppServices services, string typeK
         {
             var downloaded = await Services.Jobs.Run($"Download {item.Name}", (core, progress, ct) =>
             {
-                var release = core.Sources.Resolve(source.PluginId, TypeKey, item.PackageId, version.Version, ct, context);
+                var release = core.Sources.Resolve(source.PluginId, TypeKey, item.PackageId, version, ct, context);
                 Directory.CreateDirectory(folder);
                 return core.Sources.Download(source.PluginId, TypeKey, release, folder, progress, ct, context);
             }, source: source.DisplayName);
             if (downloaded.Succeeded && downloaded.Value is { } path)
             {
+                ClosePictures();
                 await GameAdding.InstallPackFileAsync(Services, type, source.PluginId, path, item.Name);
             }
         }
@@ -317,11 +455,100 @@ public sealed partial class ModpacksViewModel(AppServices services, string typeK
     }
 
     [RelayCommand]
-    private static void OpenWebsite(BrowseItemViewModel item)
+    private static void OpenWebsite(PackItemViewModel pack)
     {
-        if (item.WebsiteUrl is { } url && url.StartsWith("https://", StringComparison.Ordinal))
+        if (pack.Item.WebsiteUrl is { } url && url.StartsWith("https://", StringComparison.Ordinal))
         {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+        }
+    }
+
+    // ------------------------------------------------------------------ pictures (the pack's gallery)
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsViewingPictures), nameof(PictureCaption))]
+    public partial PackItemViewModel? PicturePack { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PictureCaption))]
+    public partial int PictureIndex { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPicture))]
+    public partial string? PicturePath { get; set; }
+
+    [ObservableProperty]
+    public partial string? PictureStatus { get; set; }
+
+    public bool IsViewingPictures => PicturePack is not null;
+
+    public bool HasPicture => PicturePath is not null;
+
+    public string PictureCaption => PicturePack is { } p ? $"{p.Item.Name} · {PictureIndex + 1} of {p.Item.Images.Count}" : "";
+
+    [RelayCommand]
+    private Task ShowPictures(PackItemViewModel pack)
+    {
+        PicturePack = pack;
+        PictureIndex = 0;
+        return LoadPictureAsync();
+    }
+
+    [RelayCommand]
+    private Task NextPicture()
+    {
+        if (PicturePack is not { Item.Images.Count: > 1 } pack)
+        {
+            return Task.CompletedTask;
+        }
+
+        PictureIndex = (PictureIndex + 1) % pack.Item.Images.Count;
+        return LoadPictureAsync();
+    }
+
+    [RelayCommand]
+    private Task PreviousPicture()
+    {
+        if (PicturePack is not { Item.Images.Count: > 1 } pack)
+        {
+            return Task.CompletedTask;
+        }
+
+        PictureIndex = (PictureIndex - 1 + pack.Item.Images.Count) % pack.Item.Images.Count;
+        return LoadPictureAsync();
+    }
+
+    [RelayCommand]
+    private void ClosePictures()
+    {
+        PicturePack = null;
+        PicturePath = null;
+    }
+
+    private async Task LoadPictureAsync()
+    {
+        if (PicturePack is not { } pack || SelectedSource is not { } source || pack.Item.Images.Count == 0)
+        {
+            return;
+        }
+
+        var index = PictureIndex;
+        PicturePath = null;
+        PictureStatus = "Loading picture…";
+        string? path = null;
+        try
+        {
+            path = await Task.Run(() => Services.Core.Sources.Image(source.PluginId, pack.Item.Images[index], CancellationToken.None));
+        }
+        catch (Exception ex) when (ex is IOException or ModItException)
+        {
+            // shown as "couldn't be loaded" below
+        }
+
+        if (PicturePack == pack && PictureIndex == index)
+        {
+            PicturePath = path;
+            PictureStatus = path is null ? "This picture couldn't be loaded." : null;
         }
     }
 }

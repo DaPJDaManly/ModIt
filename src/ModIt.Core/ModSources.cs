@@ -16,8 +16,16 @@ public sealed record ModSourceInfo(string PluginId, string DisplayName, string G
     /// <summary>What it can browse: "mod" and e.g. "shader", "resourcepack".</summary>
     public IReadOnlyList<string> ContentTypes { get; init; } = ModsOnly;
 
+    /// <summary>Per content type: the sort orders and tags its search offers (search context "sort" and "tags").</summary>
+    public IReadOnlyDictionary<string, BrowseOptions> BrowseOptions { get; init; } = new Dictionary<string, BrowseOptions>();
+
     private static readonly string[] ModsOnly = ["mod"];
 }
+
+/// <summary>Sort orders (the first is the default) and tags a source's search offers for one content type.</summary>
+public sealed record BrowseOptions(IReadOnlyList<BrowseChoice> Sorts, IReadOnlyList<BrowseChoice> Tags);
+
+public sealed record BrowseChoice(string Id, string Label);
 
 /// <summary>A package as listed by a source.</summary>
 public sealed record SourcePackage(

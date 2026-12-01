@@ -11,7 +11,8 @@ puts everything back exactly as it was.
 
 Open **My Games → Add a game**. The **Supported Games** page shows a tile for each game ModIt can manage: hover one
 to see **Add game**, and click it. Games you've already added are greyed out (**Already Added**). To get back, click
-**My Games** in the sidebar or **← My Games** at the top.
+**My Games** in the sidebar or **← My Games** at the top. A custom folder (any folder, files copied as they are) isn't
+listed there.
 
 On **My Games**, right-click a game for **Browse local files** (opens its folder) and **Remove game…**. For Minecraft,
 removing the game removes all its instances; you choose whether their folders are deleted too.
@@ -37,9 +38,12 @@ Like the CurseForge app, ModIt keeps a **Minecraft** folder in its data folder (
 
 **Import a modpack** (`.mrpack` or a CurseForge export `.zip`) does the same with the pack's loader and version, then installs its mods and deploys them.
 
-**Get modpacks** (on the Minecraft page) browses Modrinth's modpacks. Search, and filter by mod loader and Minecraft
-version. **Install** takes the newest release that suits your filters; **Versions** lists every build with the Minecraft
-version and loader it's made for. Before anything is created, ModIt:
+**Get modpacks** (on the Minecraft page) browses Modrinth's modpacks. Search, filter by mod loader and Minecraft
+version, and sort the way Modrinth does (relevance, downloads, follows, date published, date updated). Click tags
+(Adventure, Magic, Quests…) to see only the packs that have **all** the tags you clicked; **Clear tags** removes them.
+Click a pack's icon or **pictures** button to see its screenshots. Each pack has a **version list** with every build
+on Modrinth and the Minecraft version and loader it's made for; **Newest release** (the default) takes the newest
+release that suits your filters. **Install** installs the version chosen. Before anything is created, ModIt:
 
 - downloads the `.mrpack` and checks it against the SHA-512 Modrinth publishes;
 - checks it can set up the pack's Minecraft version, mod loader and loader build. If it can't, it says why and creates

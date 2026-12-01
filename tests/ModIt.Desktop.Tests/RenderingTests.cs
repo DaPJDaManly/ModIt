@@ -308,8 +308,10 @@ public sealed class RenderingTests : IDisposable
     public Task SupportedGames_Page_AndGameRightClickMenu() => Ui.Run(() =>
     {
         var blocks = new GroupedGameTypes();
-        ModIt.Core.GameTypeDescriptor anyFolder = new("test.folders", "folder", "Any Folder Game", "Any folder.", new Dictionary<string, string> { ["game"] = "" }, "folder");
-        blocks = new GroupedGameTypes { GameTypes = [blocks.GameTypes[0], anyFolder] };
+        // A store game (not installed here), and a kind of game that is any folder, which Supported Games doesn't list.
+        ModIt.Core.GameTypeDescriptor storeGame = new("test.store", "store", "Store Game", "A store game.", new Dictionary<string, string> { ["game"] = "" }, "folder") { SteamAppId = "999999991" };
+        ModIt.Core.GameTypeDescriptor anyFolder = new("test.folders", "folder", "Any Folder", "Any folder.", new Dictionary<string, string> { ["game"] = "" }, "folder");
+        blocks = new GroupedGameTypes { GameTypes = [blocks.GameTypes[0], storeGame, anyFolder] };
         using var env = new DesktopTestEnv(gameTypes: blocks);
         Directory.CreateDirectory(Path.Combine(env.Root, "home", "games", "BlockGame", "Install"));
         blocks.Official = new ModIt.Core.GameArtworkFiles(Path.Combine(AppContext.BaseDirectory, "art", "game.png"), RenderLogo(Path.Combine(env.Root, "logo.png")), null);
@@ -331,14 +333,14 @@ public sealed class RenderingTests : IDisposable
         var supported = Assert.IsType<SupportedGamesViewModel>(shell.CurrentPage);
         Assert.Same(gamesItem, shell.SelectedNav); // still inside My Games
         Ui.Wait(supported.LoadAsync());
-        Assert.Equal(["Any Folder Game", "Block Game: Java Edition"], supported.Games.Select(g => g.Name));
+        Assert.Equal(["Store Game", "Block Game: Java Edition"], supported.Games.Select(g => g.Name)); // no "any folder" tile
         var added = supported.Games[1];
         Assert.True(added.IsAdded);
         Assert.Equal(("Already Added", "Already added"), (added.HoverText, added.Detail));
         Assert.True(added is { HasTitleLogo: true, ShowsName: false }); // the game's logo is its title: not written twice
         var addable = supported.Games[0];
         Assert.False(addable.IsAdded);
-        Assert.Equal(("Add game", "Choose its folder"), (addable.HoverText, addable.Detail));
+        Assert.Equal(("Add game", "Choose its install folder"), (addable.HoverText, addable.Detail));
         Assert.True(addable.ShowsName); // no picture: the name is written
         Capture(window, "supported-games");
         AssertInteractiveControlsLabelled(window, "supported games");
@@ -363,12 +365,15 @@ public sealed class RenderingTests : IDisposable
         Directory.CreateDirectory(folder);
         env.Dialogs.Folders.Enqueue(folder);
         env.Dialogs.Prompts.Enqueue("My Folder Game");
-        Ui.Wait(supported.AddCommand.ExecuteAsync(supported.Games.Single(g => g.Name == "Any Folder Game")));
+        Ui.Wait(supported.AddCommand.ExecuteAsync(supported.Games.Single(g => g.Name == "Store Game")));
         Assert.Same(games, shell.CurrentPage);
         Ui.Wait(games.LoadAsync());
         Assert.Equal(["Block Game: Java Edition", "My Folder Game"], games.Games.Select(g => g.Name).Order(StringComparer.Ordinal));
         Assert.Equal([false, true], games.Games.OrderBy(g => g.Name, StringComparer.Ordinal).Select(g => g.ShowsName)); // the logo already names the first
         Assert.False(new GameSummary("x", "Store Game", "", "", 0, 0) { ArtworkHeader = "header.jpg", HeaderHasTitle = true }.ShowsName);
+        // A store game's tile (e.g. its Steam header): the header already shows the title, so neither the logo nor the name is added.
+        var storeTile = new GameSummary("x", "Store Game", "", "", 0, 0) { IsGroup = true, ArtworkHeader = "header.jpg", ArtworkLogo = "logo.png", HeaderHasTitle = true };
+        Assert.False(storeTile.HasTitleLogo || storeTile.ShowsName);
 
         // Right-click: Browse local files opens the game's folder (for a game of setups, the folder that holds them).
         var folderTile = games.Games.Single(g => g.Name == "My Folder Game");

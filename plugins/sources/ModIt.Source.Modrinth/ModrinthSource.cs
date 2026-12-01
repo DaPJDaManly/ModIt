@@ -20,11 +20,26 @@ public sealed partial class ModrinthSource : SourcePlugin
     private static readonly JsonSerializerOptions PackJson = new() { PropertyNameCaseInsensitive = true }; // .mrpack uses camelCase
     private readonly Dictionary<string, (DateTimeOffset At, string Body)> _cache = [];
 
+    /// <summary>Modrinth's search orders, as on its site (relevance first).</summary>
+    public static readonly BrowseChoiceDto[] Sorts =
+    [
+        new("relevance", "Relevance"), new("downloads", "Downloads"), new("follows", "Follows"), new("newest", "Date published"), new("updated", "Date updated"),
+    ];
+
+    /// <summary>Modrinth's modpack categories (a pack can have several; search can ask for all of the chosen ones).</summary>
+    public static readonly BrowseChoiceDto[] PackTags =
+    [
+        new("adventure", "Adventure"), new("challenging", "Challenging"), new("combat", "Combat"), new("kitchen-sink", "Kitchen Sink"),
+        new("lightweight", "Lightweight"), new("magic", "Magic"), new("multiplayer", "Multiplayer"), new("optimization", "Optimization"),
+        new("quests", "Quests"), new("technology", "Technology"),
+    ];
+
     public override Task<SourceDescribeResult> DescribeAsync(CancellationToken cancellationToken) =>
         Task.FromResult(new SourceDescribeResult("Modrinth", [new SourceGameDto(GameKey, null)], "https://modrinth.com/legal/terms")
         {
             ProfileImport = new ProfileImportDto("modpack (.mrpack or CurseForge .zip)", ["*.mrpack", "*.zip"]),
             ContentTypes = ["mod", "shader", "resourcepack", "modpack"],
+            BrowseOptions = new Dictionary<string, BrowseOptionsDto> { ["modpack"] = new(Sorts, PackTags) },
         });
 
     public override async Task<SourceSearchResult> SearchAsync(SourceSearchParams request, CancellationToken cancellationToken)
@@ -43,7 +58,18 @@ public sealed partial class ModrinthSource : SourcePlugin
             facets.Add(["versions:" + gameVersion]);
         }
 
-        var url = $"{Api}/search?query={Uri.EscapeDataString(request.Query)}&limit={Math.Clamp(request.Limit, 1, 100)}&index=relevance&facets={Uri.EscapeDataString(JsonSerializer.Serialize(facets))}";
+        // Tags: each its own facet, so a result has every chosen one (only tags Modrinth lists for this kind).
+        var known = content == "modpack" ? PackTags.Select(t => t.Id).ToHashSet(StringComparer.Ordinal) : [];
+        foreach (var tag in (request.Context?.GetValueOrDefault("tags") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct())
+        {
+            if (known.Contains(tag))
+            {
+                facets.Add(["categories:" + tag]);
+            }
+        }
+
+        var sort = request.Context?.GetValueOrDefault("sort") is { } s && Sorts.Any(x => x.Id == s) ? s : "relevance";
+        var url = $"{Api}/search?query={Uri.EscapeDataString(request.Query)}&limit={Math.Clamp(request.Limit, 1, 100)}&index={sort}&facets={Uri.EscapeDataString(JsonSerializer.Serialize(facets))}";
         var result = await GetAsync<SearchResponse>(url, cancellationToken);
         var hits = result.Hits ?? [];
 

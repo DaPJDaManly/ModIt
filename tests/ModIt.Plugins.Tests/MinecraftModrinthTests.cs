@@ -609,7 +609,9 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
              "dependencies":{"minecraft":"1.21.1","fabric-loader":"0.16.9"}}
             """;
         var pack = FakeThunderstore.Zip(("modrinth.index.json", index), ("overrides/options.txt", "fov:0.5"));
-        _web.Projects.Add(new("COZYPAK1", "cozy-pack", "Cozy Pack", "pat", Type: "modpack"));
+        _web.Projects.Add(new("COZYPAK1", "cozy-pack", "Cozy Pack", "pat", Type: "modpack", Tags: ["adventure", "magic"]));
+        _web.Projects.Add(new("QUESTPK1", "quest-pack", "Quest Pack", "sam", Type: "modpack", Tags: ["adventure", "quests"]));
+        _web.Versions.Add(new("QUEST001", "QUESTPK1", "1.0", ["fabric"], ["1.21.1"], "quest-pack-1.0.mrpack", pack, []));
         _web.Versions.Add(new("COZY0001", "COZYPAK1", "1.0", ["fabric"], ["1.20.1"], "cozy-pack-1.0.mrpack", pack, []));
         _web.Versions.Add(new("COZY0002", "COZYPAK1", "2.0", ["fabric"], ["1.21.1"], "cozy-pack-2.0.mrpack", pack, []));
         _web.Versions.Add(new("COZY0003", "COZYPAK1", "2.1-beta", ["fabric"], ["1.21.1"], "cozy-pack-2.1.mrpack", pack, [], Type: "beta"));
@@ -618,9 +620,23 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         Assert.Contains("modpack", source.ContentTypes);
 
         // Search: only modpacks, and only those with a build for the filters.
-        Assert.Equal(["Cozy Pack"], core.Sources.Search(Source, type.Key, "", 20, default, packs).Select(p => p.Name));
+        Assert.Equal(["Cozy Pack", "Quest Pack"], core.Sources.Search(Source, type.Key, "", 20, default, packs).Select(p => p.Name).Order());
         Assert.Empty(core.Sources.Search(Source, type.Key, "", 20, default, new Dictionary<string, string>(packs) { ["loader"] = "neoforge" }));
         Assert.DoesNotContain(core.Sources.Search(Source, type.Key, "", 20, default), p => p.Name == "Cozy Pack"); // not among mods
+
+        // Modrinth's sort orders and modpack tags are offered; every chosen tag must be on a result, and the sort is passed on.
+        var options = source.BrowseOptions["modpack"];
+        Assert.Equal(["Relevance", "Downloads", "Follows", "Date published", "Date updated"], options.Sorts.Select(s => s.Label));
+        Assert.Equal(["Adventure", "Challenging", "Combat", "Kitchen Sink", "Lightweight", "Magic", "Multiplayer", "Optimization", "Quests", "Technology"],
+            options.Tags.Select(t => t.Label));
+        List<string> Found(string tags, string sort = "relevance") =>
+            core.Sources.Search(Source, type.Key, "", 20, default, new Dictionary<string, string>(packs) { ["tags"] = tags, ["sort"] = sort }).Select(p => p.Name).Order().ToList();
+        Assert.Equal(["Cozy Pack", "Quest Pack"], Found("adventure"));
+        Assert.Equal(["Cozy Pack"], Found("adventure,magic"));
+        Assert.Empty(Found("magic,quests"));
+        Assert.Equal(["Cozy Pack", "Quest Pack"], Found("not-a-tag")); // only the site's own tags are used
+        Found("adventure", "downloads");
+        Assert.Contains(_web.Requests, r => r.Contains("index=downloads", StringComparison.Ordinal));
 
         // Versions: by id, release first, each saying what it's for.
         var versions = core.Sources.Versions(Source, type.Key, "cozy-pack", default, packs);

@@ -19,7 +19,7 @@ public sealed class FakeModrinth : HttpMessageHandler
         public string Url => $"https://cdn.modrinth.com/data/{ProjectId}/versions/{Id}/{FileName}";
     }
 
-    public sealed record Project(string Id, string Slug, string Title, string Author, string Type = "mod")
+    public sealed record Project(string Id, string Slug, string Title, string Author, string Type = "mod", string[]? Tags = null)
     {
         public string IconUrl => $"https://cdn.modrinth.com/data/{Id}/icon.png";
 
@@ -98,14 +98,18 @@ public sealed class FakeModrinth : HttpMessageHandler
         if (path == "/v2/search")
         {
             var facets = JsonSerializer.Deserialize<string[][]>(q["facets"] ?? "[]")!;
-            var loaders = facets.Where(f => f.All(x => x.StartsWith("categories:", StringComparison.Ordinal))).SelectMany(f => f).Select(x => x["categories:".Length..]).ToList();
+            // Category facets are loaders (any of them) or, alone in a facet, tags (each one required).
+            string[] loaderNames = ["fabric", "quilt", "neoforge", "forge"];
+            var categoryFacets = facets.Where(f => f.All(x => x.StartsWith("categories:", StringComparison.Ordinal))).Select(f => f.Select(x => x["categories:".Length..]).ToArray()).ToList();
+            var loaders = categoryFacets.Where(f => f.All(loaderNames.Contains)).SelectMany(f => f).ToList();
+            var tags = categoryFacets.Where(f => !f.All(loaderNames.Contains)).Select(f => f.Single()).ToList();
             var gameVersion = facets.SelectMany(f => f).FirstOrDefault(x => x.StartsWith("versions:", StringComparison.Ordinal))?["versions:".Length..];
             var query = q["query"] ?? "";
             var type = facets.SelectMany(f => f).FirstOrDefault(x => x.StartsWith("project_type:", StringComparison.Ordinal))?["project_type:".Length..] ?? "mod";
             body = new
             {
                 hits = Projects.Where(p => p.Slug.Contains(query, StringComparison.OrdinalIgnoreCase) || p.Title.Contains(query, StringComparison.OrdinalIgnoreCase))
-                    .Where(p => p.Type == type && Compatible(p.Id, loaders, gameVersion).Any())
+                    .Where(p => p.Type == type && Compatible(p.Id, loaders, gameVersion).Any() && tags.All(t => p.Tags?.Contains(t) == true))
                     .Select(p => new
                     {
                         project_id = p.Id, slug = p.Slug, title = p.Title, description = p.Title + " for tests", author = p.Author, downloads = 1000,

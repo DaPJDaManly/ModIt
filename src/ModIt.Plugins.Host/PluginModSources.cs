@@ -31,6 +31,8 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
                         ProfileImportPatterns = described.ProfileImport?.FilePatterns.Where(p => p.Length <= 40 && !p.Contains('/') && !p.Contains('\\')).Take(8).ToList() ?? [],
                         CanPublish = described.CanPublish,
                         ContentTypes = described.ContentTypes.Where(t => System.Text.RegularExpressions.Regex.IsMatch(t, "^[a-z][a-z0-9-]{0,23}$")).Take(10).DefaultIfEmpty("mod").ToList(),
+                        BrowseOptions = described.BrowseOptions.Where(o => described.ContentTypes.Contains(o.Key)).Take(10)
+                            .ToDictionary(o => o.Key, o => new BrowseOptions(Choices(o.Value.Sorts), Choices(o.Value.Tags))),
                     });
                 }
             }
@@ -41,6 +43,11 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
 
         _sources = result;
     }
+
+    /// <summary>Sort orders or tags as a plugin named them: plain ids and short readable labels only.</summary>
+    private static List<BrowseChoice> Choices(IReadOnlyList<BrowseChoiceDto>? choices) =>
+        (choices ?? []).Where(c => System.Text.RegularExpressions.Regex.IsMatch(c.Id, "^[a-z0-9][a-z0-9_-]{0,39}$") && c.Label is { Length: > 0 and <= 40 } && !c.Label.Any(char.IsControl))
+            .DistinctBy(c => c.Id).Take(40).Select(c => new BrowseChoice(c.Id, c.Label)).ToList();
 
     public IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey) =>
         _sources.Where(s => (s.GameKey == gameKey || s.GameKey == "*") && manager.IsUsable(s.PluginId)).ToList();

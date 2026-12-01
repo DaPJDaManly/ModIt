@@ -68,7 +68,7 @@ public sealed class ModpackTests : IDisposable
     }
 
     [Fact]
-    public async Task GetModpacks_SearchesWithFilters_OffersEachBuild_AndChecksBeforeCreating()
+    public async Task GetModpacks_SearchesWithFiltersSortAndTags_OffersEachBuild_AndChecksBeforeCreating()
     {
         var page = new ModpacksViewModel(_services, Type.Key);
         await page.LoadAsync();
@@ -76,31 +76,70 @@ public sealed class ModpackTests : IDisposable
         Assert.True(page.Filters[0].HasChoices);
         Assert.Equal(["Any mod loader", "fabric", "quilt", "neoforge"], page.Filters[0].Choices);
         Assert.True(page.Filters[1].IsText);
-        Assert.Equal(["Cozy Pack"], page.Results.Select(r => r.Name));
-        Assert.Equal(new Dictionary<string, string> { ["contentType"] = "modpack" }, _sources.LastSearch);
+        Assert.Equal(["Relevance", "Downloads"], page.Sorts.Select(s => s.Label)); // the site's own sort orders and tags
+        Assert.Equal("relevance", page.SelectedSort?.Id);
+        Assert.Equal(["Adventure", "Magic", "Quests"], page.Tags.Select(t => t.Label));
+        Assert.Equal(["Cozy Pack"], page.Results.Select(r => r.Item.Name));
+        Assert.Equal(new Dictionary<string, string> { ["contentType"] = "modpack", ["sort"] = "relevance" }, _sources.LastSearch);
 
         page.Filters[0].Choice = "fabric"; // searches again with the filter
         page.Filters[1].Text = "1.21.1";
+        page.SelectedSort = page.Sorts[1];
+        page.Tags[0].IsSelected = true; // several tags: packs with all of them
+        page.Tags[1].IsSelected = true;
         await page.SearchCommand.ExecuteAsync(null);
-        Assert.Equal(new Dictionary<string, string> { ["contentType"] = "modpack", ["loader"] = "fabric", ["gameVersion"] = "1.21.1" }, _sources.LastSearch);
+        Assert.Equal(new Dictionary<string, string>
+        {
+            ["contentType"] = "modpack", ["loader"] = "fabric", ["gameVersion"] = "1.21.1", ["sort"] = "downloads", ["tags"] = "adventure,magic",
+        }, _sources.LastSearch);
+        Assert.True(page.HasSelectedTags);
+        await page.ClearTagsCommand.ExecuteAsync(null);
+        Assert.False(_sources.LastSearch!.ContainsKey("tags"));
 
-        // Versions lists every build with what it's for; one made for a loader ModIt can't set up is refused (nothing made).
-        _dialogs.Choices.Enqueue(1);
-        await page.ChooseVersionCommand.ExecuteAsync(page.Results[0]);
+        // Pictures: the pack's gallery opens over the page.
+        var pack = page.Results[0];
+        Assert.True(pack.Item.HasImages);
+        await page.ShowPicturesCommand.ExecuteAsync(pack);
+        Assert.Equal("Cozy Pack · 1 of 2", page.PictureCaption);
+        await page.NextPictureCommand.ExecuteAsync(null);
+        Assert.Equal("Cozy Pack · 2 of 2", page.PictureCaption);
+        page.ClosePicturesCommand.Execute(null);
+        Assert.False(page.IsViewingPictures);
+
+        // The version list: "Newest release" until it's opened, then every build on the site with what it's for.
+        Assert.Equal([PackItemViewModel.NewestLabel], pack.Versions.Select(v => v.Label));
+        pack.IsVersionListOpen = true;
+        await WaitUntil(() => pack.Versions.Count == 3);
         Assert.Null(_sources.LastVersionsContext!.GetValueOrDefault("loader")); // every build, whatever the filters
+        Assert.Equal([PackItemViewModel.NewestLabel, "2.0 · Fabric · 1.21.1", "1.0 · NeoForge · 1.21.1"], pack.Versions.Select(v => v.Label));
+
+        // A build made for a loader ModIt can't set up is refused (nothing made).
+        pack.SelectedVersion = pack.Versions[2];
+        await page.InstallCommand.ExecuteAsync(pack);
         Assert.Equal("NEO1", _sources.Downloaded[^1]);
         Assert.Contains(_services.Notifications.History, n => n.Title == "ModIt can't set up \"Cozy Pack\"" && n.Message.Contains("found no mod loader version", StringComparison.Ordinal));
         Assert.Empty(_dialogs.ConfirmTitles);
         Assert.Empty(_core.Library.ListGames());
 
-        // Install takes the newest build that suits the filters, then asks before creating anything (declined here).
+        // "Newest release" takes the newest build that suits the filters, then asks before creating anything (declined here).
+        pack.SelectedVersion = pack.Versions[0];
         _dialogs.Confirms.Enqueue(false);
-        await page.InstallCommand.ExecuteAsync(page.Results[0]);
+        await page.InstallCommand.ExecuteAsync(pack);
         Assert.Equal("FAB2", _sources.Downloaded[^1]);
         Assert.Equal("fabric", _sources.LastVersionsContext!["loader"]);
         Assert.Equal(["Create \"Cozy Pack\"?"], _dialogs.ConfirmTitles);
         Assert.Empty(_core.Library.ListGames());
         Assert.False(Directory.EnumerateDirectories(_core.Paths.TempDir, "modpack-*").Any()); // the download is cleaned up
+    }
+
+    private static async Task WaitUntil(Func<bool> condition)
+    {
+        for (var i = 0; i < 500 && !condition(); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(condition(), "condition not reached in time");
     }
 
     /// <summary>The game's page offers Get modpacks; the page renders with its filters and results (MODIT_SCREENSHOTS saves page-modpacks.png).</summary>
@@ -158,12 +197,17 @@ public sealed class ModpackTests : IDisposable
         public List<string> Downloaded { get; } = [];
 
         public IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey) =>
-            gameKey == Type.Key ? [new ModSourceInfo("test.packs", "Pack Site", gameKey) { ContentTypes = ["mod", "modpack"], ProfileImportLabel = "modpack", ProfileImportPatterns = ["*.mrpack"] }] : [];
+            gameKey == Type.Key ? [new ModSourceInfo("test.packs", "Pack Site", gameKey) { ContentTypes = ["mod", "modpack"],
+                BrowseOptions = new Dictionary<string, BrowseOptions>
+                {
+                    ["modpack"] = new([new("relevance", "Relevance"), new("downloads", "Downloads")], [new("adventure", "Adventure"), new("magic", "Magic"), new("quests", "Quests")]),
+                },
+                ProfileImportLabel = "modpack", ProfileImportPatterns = ["*.mrpack"] }] : [];
 
         public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
         {
             LastSearch = context?.ToDictionary();
-            return context?.GetValueOrDefault("contentType") == "modpack" ? [new("cozy-pack", "Cozy Pack", "pat", "A cozy pack", "2.0", 1200, [], false, false, null)] : [];
+            return context?.GetValueOrDefault("contentType") == "modpack" ? [new("cozy-pack", "Cozy Pack", "pat", "A cozy pack", "2.0", 1200, [], false, false, null) { Images = ["https://example.test/1.png", "https://example.test/2.png"] }] : [];
         }
 
         public IReadOnlyList<SourceVersion> Versions(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)

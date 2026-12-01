@@ -5,6 +5,33 @@
              xmlns:core="using:ModIt.Core"
              x:Class="ModIt.Desktop.Views.ModpacksView"
              x:DataType="vm:ModpacksViewModel">
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding ClosePicturesCommand}" />
+    <KeyBinding Gesture="Left" Command="{Binding PreviousPictureCommand}" />
+    <KeyBinding Gesture="Right" Command="{Binding NextPictureCommand}" />
+  </UserControl.KeyBindings>
+  <UserControl.Styles>
+    <!-- Tags: pill toggles; a selected one is filled with the accent. -->
+    <Style Selector="ToggleButton.tag">
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="12,5" />
+      <Setter Property="Margin" Value="0,0,8,8" />
+      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="ToggleButton.tag:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.tag:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+    </Style>
+  </UserControl.Styles>
+  <Panel>
   <ScrollViewer>
     <StackPanel Margin="{StaticResource PagePadding}" Spacing="20" MaxWidth="{StaticResource PageMaxWidth}">
       <Button Classes="subtle" Command="{Binding BackCommand}" HorizontalAlignment="Left" Padding="10,6" Margin="-10,-8,0,-8"
@@ -20,39 +47,65 @@
         <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Description}" />
       </StackPanel>
 
-      <!-- Search and filters (the game's own settings, e.g. the mod loader and game version) -->
-      <WrapPanel>
-        <TextBox Classes="search" Width="340" Margin="0,0,12,8" Text="{Binding SearchText}" PlaceholderText="Search modpacks"
-                 AutomationProperties.Name="Search modpacks">
-          <TextBox.KeyBindings>
-            <KeyBinding Gesture="Enter" Command="{Binding SearchCommand}" />
-          </TextBox.KeyBindings>
-        </TextBox>
-        <ItemsControl ItemsSource="{Binding Filters}">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate>
-              <WrapPanel />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:PackFilterViewModel">
-              <Panel Margin="0,0,12,8">
-                <ComboBox MinWidth="160" IsVisible="{Binding HasChoices}" ItemsSource="{Binding Choices}" SelectedItem="{Binding Choice}"
-                          AutomationProperties.Name="{Binding Label}" ToolTip.Tip="{Binding Label}" />
-                <TextBox Width="160" IsVisible="{Binding IsText}" Text="{Binding Text}" PlaceholderText="{Binding Placeholder}"
-                         AutomationProperties.Name="{Binding Label}" ToolTip.Tip="{Binding Label}">
-                  <TextBox.KeyBindings>
-                    <KeyBinding Gesture="Enter" Command="{Binding $parent[UserControl].((vm:ModpacksViewModel)DataContext).SearchCommand}" />
-                  </TextBox.KeyBindings>
-                </TextBox>
-              </Panel>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <ComboBox MinWidth="160" Margin="0,0,12,8" IsVisible="{Binding HasSeveralSources}" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource}"
-                  DisplayMemberBinding="{Binding DisplayName, x:DataType=core:ModSourceInfo}" AutomationProperties.Name="Mod site" />
-        <Button Content="Search" Command="{Binding SearchCommand}" Margin="0,0,0,8" AutomationProperties.Name="Search" />
-      </WrapPanel>
+      <StackPanel Spacing="4">
+        <!-- Search, the game's own settings (e.g. the mod loader and game version) and the site's sort order -->
+        <WrapPanel>
+          <TextBox Classes="search" Width="320" Margin="0,0,12,8" Text="{Binding SearchText}" PlaceholderText="Search modpacks"
+                   AutomationProperties.Name="Search modpacks">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding SearchCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+          <ItemsControl ItemsSource="{Binding Filters}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:PackFilterViewModel">
+                <Panel Margin="0,0,12,8">
+                  <ComboBox MinWidth="160" IsVisible="{Binding HasChoices}" ItemsSource="{Binding Choices}" SelectedItem="{Binding Choice}"
+                            AutomationProperties.Name="{Binding Label}" ToolTip.Tip="{Binding Label}" />
+                  <TextBox Width="160" IsVisible="{Binding IsText}" Text="{Binding Text}" PlaceholderText="{Binding Placeholder}"
+                           AutomationProperties.Name="{Binding Label}" ToolTip.Tip="{Binding Label}">
+                    <TextBox.KeyBindings>
+                      <KeyBinding Gesture="Enter" Command="{Binding $parent[UserControl].((vm:ModpacksViewModel)DataContext).SearchCommand}" />
+                    </TextBox.KeyBindings>
+                  </TextBox>
+                </Panel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,12,8" IsVisible="{Binding HasSorts}">
+            <TextBlock Classes="caption" Text="Sort by" VerticalAlignment="Center" />
+            <ComboBox MinWidth="160" ItemsSource="{Binding Sorts}" SelectedItem="{Binding SelectedSort}"
+                      DisplayMemberBinding="{Binding Label, x:DataType=core:BrowseChoice}" AutomationProperties.Name="Sort by" />
+          </StackPanel>
+          <ComboBox MinWidth="160" Margin="0,0,12,8" IsVisible="{Binding HasSeveralSources}" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource}"
+                    DisplayMemberBinding="{Binding DisplayName, x:DataType=core:ModSourceInfo}" AutomationProperties.Name="Mod site" />
+          <Button Content="Search" Command="{Binding SearchCommand}" Margin="0,0,0,8" AutomationProperties.Name="Search" />
+        </WrapPanel>
+
+        <!-- Tags: click several to see the packs that have all of them -->
+        <WrapPanel IsVisible="{Binding HasTags}">
+          <ItemsControl ItemsSource="{Binding Tags}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:PackTagViewModel">
+                <ToggleButton Classes="tag" Content="{Binding Label}" IsChecked="{Binding IsSelected}"
+                              AutomationProperties.Name="{Binding Label, StringFormat='Tag: {0}'}" ToolTip.Tip="Show only packs with this tag (and any others selected)" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Classes="subtle" Content="Clear tags" Command="{Binding ClearTagsCommand}" IsVisible="{Binding HasSelectedTags}" Margin="0,0,0,8"
+                  AutomationProperties.Name="Clear tags" />
+        </WrapPanel>
+      </StackPanel>
 
       <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsSearching}" />
       <TextBlock Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding HasStatus}" />
@@ -60,39 +113,51 @@
       <Border Classes="surface" Padding="6" IsVisible="{Binding HasResults}">
         <ItemsControl ItemsSource="{Binding Results}">
           <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:BrowseItemViewModel">
+            <DataTemplate x:DataType="vm:PackItemViewModel">
               <Grid ColumnDefinitions="Auto,*,Auto" Margin="10,8">
-                <Border Width="56" Height="56" CornerRadius="10" ClipToBounds="True" Margin="0,0,14,0" VerticalAlignment="Top"
-                        Background="{Binding Name, Converter={x:Static v:NameToBrushConverter.Instance}}">
-                  <Panel>
-                    <TextBlock Text="{Binding Initial}" FontSize="22" FontWeight="SemiBold" Foreground="#E6FFFFFF"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasIcon}" />
-                    <Image Stretch="UniformToFill" IsVisible="{Binding HasIcon}"
-                           Source="{Binding IconPath, Converter={x:Static v:PathToBitmapConverter.Instance}, ConverterParameter=112}" />
-                  </Panel>
-                </Border>
-                <StackPanel Grid.Column="1" Spacing="4">
+                <!-- The pack's icon (initial until it loads); click it for its pictures. -->
+                <Button Classes="subtle" Padding="0" Margin="0,0,14,0" VerticalAlignment="Top" IsEnabled="{Binding Item.HasImages}"
+                        Command="{Binding $parent[UserControl].((vm:ModpacksViewModel)DataContext).ShowPicturesCommand}" CommandParameter="{Binding}"
+                        AutomationProperties.Name="{Binding Item.Name, StringFormat='Pictures of {0}'}">
+                  <Border Width="56" Height="56" CornerRadius="10" ClipToBounds="True"
+                          Background="{Binding Item.Name, Converter={x:Static v:NameToBrushConverter.Instance}}">
+                    <Panel>
+                      <TextBlock Text="{Binding Item.Initial}" FontSize="22" FontWeight="SemiBold" Foreground="#E6FFFFFF"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !Item.HasIcon}" />
+                      <Image Stretch="UniformToFill" IsVisible="{Binding Item.HasIcon}"
+                             Source="{Binding Item.IconPath, Converter={x:Static v:PathToBitmapConverter.Instance}, ConverterParameter=112}" />
+                    </Panel>
+                  </Border>
+                </Button>
+                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                   <StackPanel Orientation="Horizontal" Spacing="10">
-                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                    <TextBlock Classes="caption" Text="{Binding Owner, StringFormat='by {0}'}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Item.Name}" FontWeight="SemiBold" />
+                    <TextBlock Classes="caption" Text="{Binding Item.Owner, StringFormat='by {0}'}" VerticalAlignment="Center" />
                   </StackPanel>
-                  <TextBlock Classes="muted small" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" MaxLines="2" TextWrapping="Wrap" />
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock Classes="caption tertiary" Text="{Binding Version, StringFormat='v{0}'}" VerticalAlignment="Center" />
-                    <TextBlock Classes="caption tertiary" Text="{Binding DownloadsText}" VerticalAlignment="Center" />
-                  </StackPanel>
+                  <TextBlock Classes="muted small" Text="{Binding Item.Summary}" TextTrimming="CharacterEllipsis" MaxLines="2" TextWrapping="Wrap" />
+                  <TextBlock Classes="caption tertiary" Text="{Binding Item.DownloadsText}" />
                 </StackPanel>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="16,0,4,0">
-                  <Button Classes="subtle" Content="Page" ToolTip.Tip="Open its page on the mod site"
+                <WrapPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="16,0,4,0" MaxWidth="560">
+                  <Button IsVisible="{Binding Item.HasImages}" Margin="0,4,8,4" ToolTip.Tip="See its pictures"
+                          Command="{Binding $parent[UserControl].((vm:ModpacksViewModel)DataContext).ShowPicturesCommand}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Item.Name, StringFormat='See pictures of {0}'}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <PathIcon Data="{StaticResource IconGrid}" />
+                      <TextBlock Text="{Binding Item.PicturesText}" />
+                    </StackPanel>
+                  </Button>
+                  <Button Classes="subtle" Content="Page" Margin="0,4,8,4" ToolTip.Tip="Open its page on the mod site"
                           Command="{Binding $parent[UserControl].((vm:ModpacksViewModel)DataContext).OpenWebsiteCommand}" CommandParameter="{Binding}"
-                          AutomationProperties.Name="{Binding Name, StringFormat='Open the page of {0}'}" />
-                  <Button Content="Versions" ToolTip.Tip="Pick which build to install; each says its game version and mod loader"
-                          Command="{Binding $parent[UserControl].((vm:ModpacksViewModel)DataContext).ChooseVersionCommand}" CommandParameter="{Binding}"
-                          AutomationProperties.Name="{Binding Name, StringFormat='Versions of {0}'}" />
-                  <Button Classes="primary" Content="Install" ToolTip.Tip="Installs the newest build that suits your filters as a new setup"
+                          AutomationProperties.Name="{Binding Item.Name, StringFormat='Open the page of {0}'}" />
+                  <ComboBox Width="250" Margin="0,4,8,4" ItemsSource="{Binding Versions}" SelectedItem="{Binding SelectedVersion}"
+                            IsDropDownOpen="{Binding IsVersionListOpen}" MaxDropDownHeight="360"
+                            DisplayMemberBinding="{Binding Label, x:DataType=vm:PackVersionOption}"
+                            AutomationProperties.Name="{Binding Item.Name, StringFormat='Version of {0}'}"
+                            ToolTip.Tip="Every version on the site, each with the game version and mod loader it's made for" />
+                  <Button Classes="primary" Content="Install" Margin="0,4,0,4" ToolTip.Tip="Installs the chosen version as a new setup"
                           Command="{Binding $parent[UserControl].((vm:ModpacksViewModel)DataContext).InstallCommand}" CommandParameter="{Binding}"
-                          AutomationProperties.Name="{Binding Name, StringFormat='Install {0}'}" />
-                </StackPanel>
+                          AutomationProperties.Name="{Binding Item.Name, StringFormat='Install {0}'}" />
+                </WrapPanel>
               </Grid>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
@@ -100,4 +165,32 @@
       </Border>
     </StackPanel>
   </ScrollViewer>
+
+  <!-- Picture viewer (a pack's gallery) -->
+  <Border Background="#E6101216" IsVisible="{Binding IsViewingPictures}">
+    <Grid RowDefinitions="Auto,*,Auto" Margin="32,24">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Classes="heading" Text="{Binding PictureCaption}" Foreground="White" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        <Button Grid.Column="1" Classes="icon" Command="{Binding ClosePicturesCommand}" AutomationProperties.Name="Close pictures" ToolTip.Tip="Close (Esc)">
+          <PathIcon Data="{StaticResource IconClose}" Foreground="White" />
+        </Button>
+      </Grid>
+      <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="0,16">
+        <Button Classes="icon" Command="{Binding PreviousPictureCommand}" VerticalAlignment="Center" AutomationProperties.Name="Previous picture" ToolTip.Tip="Previous (←)">
+          <PathIcon Data="{StaticResource IconBack}" Foreground="White" />
+        </Button>
+        <Panel Grid.Column="1" Margin="16,0">
+          <TextBlock Classes="muted" Text="{Binding PictureStatus}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          <Image Stretch="Uniform" IsVisible="{Binding HasPicture}"
+                 Source="{Binding PicturePath, Converter={x:Static v:PathToBitmapConverter.Instance}, ConverterParameter=1920}" />
+        </Panel>
+        <Button Grid.Column="2" Classes="icon" Command="{Binding NextPictureCommand}" VerticalAlignment="Center" AutomationProperties.Name="Next picture" ToolTip.Tip="Next (→)">
+          <PathIcon Data="{StaticResource IconChevronRight}" Foreground="White" />
+        </Button>
+      </Grid>
+      <Button Grid.Row="2" Classes="primary" Content="Install" HorizontalAlignment="Center"
+              Command="{Binding InstallCommand}" CommandParameter="{Binding PicturePack}" AutomationProperties.Name="Install this modpack" />
+    </Grid>
+  </Border>
+  </Panel>
 </UserControl>

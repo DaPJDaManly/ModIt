@@ -91,9 +91,14 @@ public sealed partial class SupportedGamesViewModel(AppServices services) : Page
         var result = new List<SupportedGame>();
         foreach (var type in core.Integrations.GameTypes)
         {
-            // A game kept in one place (a store install, or ModIt's own folder) is added once; a kind of game that can
-            // be any folder (e.g. a custom folder) can be added again and again.
-            var once = type.SteamAppId is not null || type.ManagedFolder is not null;
+            // Only actual games: one found through a store, or one ModIt sets up in its own folder. A kind of game that
+            // can be any folder (e.g. a custom folder) isn't a game of its own, so it isn't listed.
+            if (!IsSpecificGame(type))
+            {
+                continue;
+            }
+
+            const bool once = true;
             string? folder = null, header = null;
             GameArtworkFiles? official = null;
             try
@@ -123,6 +128,9 @@ public sealed partial class SupportedGamesViewModel(AppServices services) : Page
 
         return result.OrderBy(g => g.IsAdded).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
+
+    /// <summary>A particular game (found through a store, or set up by ModIt), not "any folder".</summary>
+    public static bool IsSpecificGame(GameTypeDescriptor type) => type.SteamAppId is not null || type.ManagedFolder is not null;
 
     [RelayCommand]
     private void Back() => Services.Navigator.GoToGames();

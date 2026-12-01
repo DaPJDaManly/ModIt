@@ -53,13 +53,13 @@ public sealed record GameSummary(string GameId, string Name, string Path, string
     public string? ArtworkSubtitle { get; init; }
 
     /// <summary>The tile shows the game's logo over its picture (official title art).</summary>
-    public bool HasTitleLogo => IsGroup && ArtworkLogo is not null;
+    public bool HasTitleLogo => IsGroup && ArtworkLogo is not null && !HeaderHasTitle; // a store header already shows the title
 
     /// <summary>The picture is the store's header for the game, which already shows its title.</summary>
     public bool HeaderHasTitle { get; init; }
 
     /// <summary>The tile writes the name under the picture only when the picture doesn't already show it.</summary>
-    public bool ShowsName => !HasTitleLogo && !(HeaderHasTitle && ArtworkHeader is not null);
+    public bool ShowsName => !HasTitleLogo && !(HeaderHasTitle && HasArtwork);
 
     public bool HasArtwork => ArtworkHeader is not null || ArtworkHero is not null;
 
