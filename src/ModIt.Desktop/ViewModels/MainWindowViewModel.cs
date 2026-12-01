@@ -227,11 +227,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, INavigator
         Show(new GameGroupViewModel(Services, typeKey));
     }
 
+    public void OpenSupportedGames()
+    {
+        _openingGame = true;
+        SelectedNav = NavItems.First(n => n.Key == "games");
+        _openingGame = false;
+        Show(new SupportedGamesViewModel(Services));
+    }
+
     public void GoHome() => Navigate("home");
 
     public void GoToGames() => Navigate("games");
 
-    /// <summary>Opens a destination; "games/add" also asks the page to run an action (open its add panel).</summary>
+    /// <summary>Opens a destination; "games/add" also asks the page to run an action (open Supported Games).</summary>
     public void Navigate(string key)
     {
         var slash = key.IndexOf('/', StringComparison.Ordinal);

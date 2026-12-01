@@ -23,7 +23,7 @@
     </Panel>
     <StackPanel Grid.Row="1" Margin="16,14,16,16" Spacing="8">
       <StackPanel Spacing="2">
-        <TextBlock Classes="subheading" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+        <TextBlock Classes="subheading" Text="{Binding Name}" TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowsName}" />
         <TextBlock Classes="caption" Text="{Binding TypeName}" TextTrimming="CharacterEllipsis" />
       </StackPanel>
       <WrapPanel>

@@ -111,7 +111,7 @@
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:GameSummary">
-            <Panel Classes="sharetile" Margin="0,0,16,16">
+            <Panel Classes="sharetile" Margin="0,0,16,16" VerticalAlignment="Top">
             <Button Classes="tile" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsEnabled="{Binding !IsImporting}"
                     Command="{Binding $parent[UserControl].((vm:GameGroupViewModel)DataContext).OpenInstanceCommand}" CommandParameter="{Binding}"
                     AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}" ToolTip.Tip="Right-click for more">

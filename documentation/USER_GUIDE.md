@@ -9,7 +9,12 @@ puts everything back exactly as it was.
 
 ## 1. Add a game
 
-Open **My Games → Add game** and pick the kind of game:
+Open **My Games → Add a game**. The **Supported Games** page shows a tile for each game ModIt can manage: hover one
+to see **Add game**, and click it. Games you've already added are greyed out (**Already Added**). To get back, click
+**My Games** in the sidebar or **← My Games** at the top.
+
+On **My Games**, right-click a game for **Browse local files** (opens its folder) and **Remove game…**. For Minecraft,
+removing the game removes all its instances; you choose whether their folders are deleted too.
 
 | Game | How ModIt finds it | Notes |
 |---|---|---|

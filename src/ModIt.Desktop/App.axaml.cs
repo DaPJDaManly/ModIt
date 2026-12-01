@@ -95,6 +95,14 @@ internal sealed class AvaloniaDialogService(Window owner, DialogHost host) : IDi
         }
     }
 
+    public void OpenFolder(string path)
+    {
+        if (OperatingSystem.IsWindows() && Directory.Exists(path))
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = false });
+        }
+    }
+
     public async Task<string?> PasteTextAsync() =>
         owner.Clipboard is { } clipboard ? await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard) : null;
 

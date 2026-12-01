@@ -10,6 +10,9 @@ public interface INavigator
     /// <summary>Opens the page listing every setup of a grouped game type ("pluginId:gameType").</summary>
     void OpenGameGroup(string typeKey);
 
+    /// <summary>Opens Supported Games (inside My Games): every game ModIt can add.</summary>
+    void OpenSupportedGames();
+
     void GoHome();
 
     void GoToGames();
@@ -81,6 +84,10 @@ public sealed class AppServices(ModItApp core, IDialogService dialogs, IThemeSer
         }
 
         public void OpenGameGroup(string typeKey)
+        {
+        }
+
+        public void OpenSupportedGames()
         {
         }
 

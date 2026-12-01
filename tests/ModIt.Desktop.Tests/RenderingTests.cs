@@ -300,6 +300,98 @@ public sealed class RenderingTests : IDisposable
         window.Close();
     });
 
+    /// <summary>
+    /// Add a game opens Supported Games, a page inside My Games with a tile per game (added ones greyed out); leaving it
+    /// by the sidebar returns to My Games. Each game in My Games has Browse local files and Remove game on right-click.
+    /// </summary>
+    [Fact]
+    public Task SupportedGames_Page_AndGameRightClickMenu() => Ui.Run(() =>
+    {
+        var blocks = new GroupedGameTypes();
+        ModIt.Core.GameTypeDescriptor anyFolder = new("test.folders", "folder", "Any Folder Game", "Any folder.", new Dictionary<string, string> { ["game"] = "" }, "folder");
+        blocks = new GroupedGameTypes { GameTypes = [blocks.GameTypes[0], anyFolder] };
+        using var env = new DesktopTestEnv(gameTypes: blocks);
+        Directory.CreateDirectory(Path.Combine(env.Root, "home", "games", "BlockGame", "Install"));
+        blocks.Official = new ModIt.Core.GameArtworkFiles(Path.Combine(AppContext.BaseDirectory, "art", "game.png"), RenderLogo(Path.Combine(env.Root, "logo.png")), null);
+        var blockType = blocks.GameTypes[0];
+        var instance = Path.Combine(env.Root, "instances", "fab");
+        Directory.CreateDirectory(instance);
+        env.Core.AddGame(blockType, "Speedy Fabric", instance, "fab", new Dictionary<string, string> { ["loader"] = "fabric", ["gameVersion"] = "1.21.1" });
+
+        var shell = new MainWindowViewModel(env.Services, new DialogHost());
+        var window = new MainWindow { DataContext = shell, Width = 1360, Height = 860 };
+        window.Show();
+        var gamesItem = shell.NavItems.Single(n => n.Key == "games");
+        shell.SelectedNav = gamesItem;
+        var games = Assert.IsType<GamesViewModel>(shell.CurrentPage);
+        Ui.Wait(games.LoadAsync());
+
+        // Add a game: its own page, one tile per supported game; the one already added is greyed out.
+        games.OpenSupportedGamesCommand.Execute(null);
+        var supported = Assert.IsType<SupportedGamesViewModel>(shell.CurrentPage);
+        Assert.Same(gamesItem, shell.SelectedNav); // still inside My Games
+        Ui.Wait(supported.LoadAsync());
+        Assert.Equal(["Any Folder Game", "Block Game: Java Edition"], supported.Games.Select(g => g.Name));
+        var added = supported.Games[1];
+        Assert.True(added.IsAdded);
+        Assert.Equal(("Already Added", "Already added"), (added.HoverText, added.Detail));
+        Assert.True(added is { HasTitleLogo: true, ShowsName: false }); // the game's logo is its title: not written twice
+        var addable = supported.Games[0];
+        Assert.False(addable.IsAdded);
+        Assert.Equal(("Add game", "Choose its folder"), (addable.HoverText, addable.Detail));
+        Assert.True(addable.ShowsName); // no picture: the name is written
+        Capture(window, "supported-games");
+        AssertInteractiveControlsLabelled(window, "supported games");
+        Ui.Wait(supported.AddCommand.ExecuteAsync(added)); // already added: nothing to do
+        Assert.Empty(env.Dialogs.ConfirmTitles);
+        Assert.Same(supported, shell.CurrentPage);
+
+        // Clicking My Games in the sidebar goes back; so does leaving for another page and coming back.
+        shell.SidebarClicked(gamesItem);
+        Assert.Same(games, shell.CurrentPage);
+        games.OpenSupportedGamesCommand.Execute(null);
+        Assert.IsType<SupportedGamesViewModel>(shell.CurrentPage);
+        shell.SelectedNav = shell.NavItems.Single(n => n.Key == "downloads");
+        shell.SelectedNav = gamesItem;
+        Assert.Same(games, shell.CurrentPage);
+        shell.Navigate("games/add"); // Home's Add a game
+        supported = Assert.IsType<SupportedGamesViewModel>(shell.CurrentPage);
+        Ui.Wait(supported.LoadAsync());
+
+        // Adding a game: its folder, its name, then back to My Games with it there.
+        var folder = Path.Combine(env.Root, "anyfolder");
+        Directory.CreateDirectory(folder);
+        env.Dialogs.Folders.Enqueue(folder);
+        env.Dialogs.Prompts.Enqueue("My Folder Game");
+        Ui.Wait(supported.AddCommand.ExecuteAsync(supported.Games.Single(g => g.Name == "Any Folder Game")));
+        Assert.Same(games, shell.CurrentPage);
+        Ui.Wait(games.LoadAsync());
+        Assert.Equal(["Block Game: Java Edition", "My Folder Game"], games.Games.Select(g => g.Name).Order(StringComparer.Ordinal));
+        Assert.Equal([false, true], games.Games.OrderBy(g => g.Name, StringComparer.Ordinal).Select(g => g.ShowsName)); // the logo already names the first
+        Assert.False(new GameSummary("x", "Store Game", "", "", 0, 0) { ArtworkHeader = "header.jpg", HeaderHasTitle = true }.ShowsName);
+
+        // Right-click: Browse local files opens the game's folder (for a game of setups, the folder that holds them).
+        var folderTile = games.Games.Single(g => g.Name == "My Folder Game");
+        var blockTile = games.Games.Single(g => g.Name == "Block Game: Java Edition");
+        games.BrowseLocalFilesCommand.Execute(folderTile);
+        games.BrowseLocalFilesCommand.Execute(blockTile);
+        Assert.Equal([folder, env.Core.ManagedRoot(blockType)], env.Dialogs.OpenedFolders.Select(Path.GetFullPath));
+
+        // Remove game: a game of setups removes all of them (here keeping their folders); a game with one folder asks first.
+        env.Dialogs.Choices.Enqueue(1);
+        Ui.Wait(games.RemoveGameCommand.ExecuteAsync(blockTile));
+        Assert.Equal(["My Folder Game"], games.Games.Select(g => g.Name));
+        Assert.True(Directory.Exists(instance));
+        env.Dialogs.Confirms.Enqueue(false);
+        Ui.Wait(games.RemoveGameCommand.ExecuteAsync(folderTile));
+        Assert.Single(games.Games);
+        env.Dialogs.Confirms.Enqueue(true);
+        Ui.Wait(games.RemoveGameCommand.ExecuteAsync(folderTile));
+        Assert.Empty(games.Games);
+        Assert.True(Directory.Exists(folder));
+        window.Close();
+    });
+
     /// <summary>Problems on the Overview each show their fixes as buttons; a fix runs and the problem goes away.</summary>
     [Fact]
     public Task Overview_ProblemsWithFixButtons_Render() => Ui.Run(() =>
@@ -601,7 +693,7 @@ public sealed class RenderingTests : IDisposable
     /// <summary>A game type whose setups are grouped, like one per mod loader and version.</summary>
     private sealed class GroupedGameTypes : ModIt.Core.IGameIntegrations
     {
-        public IReadOnlyList<ModIt.Core.GameTypeDescriptor> GameTypes { get; } =
+        public IReadOnlyList<ModIt.Core.GameTypeDescriptor> GameTypes { get; init; } =
         [
             new("test.blocks", "instance", "Block Game: Java Edition", "Setups with their own mods.", new Dictionary<string, string> { ["instance"] = "" }, "folder")
             {

@@ -160,6 +160,11 @@ public sealed class FakeDialogs : IDialogService
         ClipboardReads++;
         return Task.FromResult(Clipboard);
     }
+
+    /// <summary>Folders shown in File Explorer (none is actually opened in tests).</summary>
+    public List<string> OpenedFolders { get; } = [];
+
+    public void OpenFolder(string path) => OpenedFolders.Add(path);
 }
 
 public sealed class FakeTheme : IThemeService

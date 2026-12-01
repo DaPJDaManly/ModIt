@@ -55,6 +55,12 @@ public sealed record GameSummary(string GameId, string Name, string Path, string
     /// <summary>The tile shows the game's logo over its picture (official title art).</summary>
     public bool HasTitleLogo => IsGroup && ArtworkLogo is not null;
 
+    /// <summary>The picture is the store's header for the game, which already shows its title.</summary>
+    public bool HeaderHasTitle { get; init; }
+
+    /// <summary>The tile writes the name under the picture only when the picture doesn't already show it.</summary>
+    public bool ShowsName => !HasTitleLogo && !(HeaderHasTitle && ArtworkHeader is not null);
+
     public bool HasArtwork => ArtworkHeader is not null || ArtworkHero is not null;
 
     public bool NoArtwork => !HasArtwork;
@@ -233,6 +239,7 @@ internal static class GameQueries
                     }
                 }
 
+                var header = Art("header");
                 result.Add(new GameSummary(g.GameId, g.DisplayName, inst.RootPath, deployedProfile ?? "Nothing deployed",
                     core.Library.ListMods(g.Id).Count(m => !m.Name.StartsWith('[')), profiles.Count)
                 {
@@ -241,7 +248,8 @@ internal static class GameQueries
                     TypeName = g.PluginId == GamesViewModel.FolderGamePluginId ? "Custom folder" : type?.DisplayName ?? "Game",
                     SettingsText = definition.Settings.Count == 0 ? null : string.Join(" · ", definition.Settings.Values),
                     LastActive = lastActive.TryGetValue(g.Id, out var at) ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null,
-                    ArtworkHeader = Art("header") ?? (type?.ManagedFolder is not null ? type.InstanceArtwork : null),
+                    ArtworkHeader = header ?? (type?.ManagedFolder is not null ? type.InstanceArtwork : null),
+                    HeaderHasTitle = header is not null,
                     ArtworkHero = Art("hero"),
                     ArtworkLogo = Art("logo"),
                     GroupKey = type?.ManagedFolder is not null ? type.Key : null,
@@ -387,10 +395,6 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
         IsLoaded = true;
         OnPropertyChanged(nameof(CountText));
         ApplyView();
-        if (IsAddPanelOpen)
-        {
-            await RefreshAddPanelAsync();
-        }
     }
 
     private void ApplyView()
@@ -413,120 +417,66 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
         NoMatches = HasGames && Games.Count == 0;
     }
 
-    // ------------------------------------------------------------------ add a game (panel)
-
-    public ObservableCollection<DetectedGame> DetectedGames { get; } = [];
-
-    public ObservableCollection<GameTypeChoice> TypeChoices { get; } = [];
-
-    public bool HasDetected => DetectedGames.Count > 0;
-
-    [ObservableProperty]
-    public partial bool IsAddPanelOpen { get; set; }
+    // ------------------------------------------------------------------ add a game, and each game's right-click menu
 
     public override void Invoke(string action)
     {
         if (action == "add")
         {
-            _ = OpenAddPanel();
+            OpenSupportedGames();
         }
     }
 
+    /// <summary>Add a game: opens Supported Games, its own page inside My Games.</summary>
     [RelayCommand]
-    private async Task OpenAddPanel()
+    private void OpenSupportedGames() => Services.Navigator.OpenSupportedGames();
+
+    /// <summary>The game's folder in File Explorer (for a game with several setups, the folder that holds them).</summary>
+    [RelayCommand]
+    private void BrowseLocalFiles(GameSummary game)
     {
-        IsAddPanelOpen = true;
-        await RefreshAddPanelAsync();
+        if (FolderOf(game) is { } folder)
+        {
+            Services.Dialogs.OpenFolder(folder);
+        }
     }
 
-    [RelayCommand]
-    private void CloseAddPanel() => IsAddPanelOpen = false;
-
-    private async Task RefreshAddPanelAsync()
+    private string? FolderOf(GameSummary game)
     {
-        var core = Services.Core;
-        var (detected, types) = await Task.Run(() =>
+        if (SingleGameOf(game) is not null)
         {
-            var added = core.Library.ListGames().SelectMany(g => core.Library.ListInstallations(g.Id)).Select(i => Path.GetFullPath(i.RootPath))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var found = new List<DetectedGame>();
-            foreach (var t in core.Integrations.GameTypes.Where(t => t.SteamAppId is not null))
+            return game.Path;
+        }
+
+        if (Services.Core.Integrations.GameTypes.FirstOrDefault(t => t.Key == game.GroupKey) is { ManagedFolder: not null } type)
+        {
+            var root = Services.Core.ManagedRoot(type);
+            var instances = Path.Combine(root, "Instances");
+            return Directory.Exists(instances) ? instances : root;
+        }
+
+        return null;
+    }
+
+    private static string? SingleGameOf(GameSummary game) =>
+        game.GroupKey is { } key && key.StartsWith(GameGroupViewModel.SingleGamePrefix, StringComparison.Ordinal) ? key[GameGroupViewModel.SingleGamePrefix.Length..] : null;
+
+    /// <summary>Removes the game from ModIt (asking first); for a game with several setups, all of them.</summary>
+    [RelayCommand]
+    private async Task RemoveGame(GameSummary game)
+    {
+        if (SingleGameOf(game) is { } gameId)
+        {
+            if (await GameAdding.RemoveAsync(Services, gameId))
             {
-                if (core.Stores.FindSteamApp(t.SteamAppId!) is { } folder && !added.Contains(Path.GetFullPath(folder)))
-                {
-                    found.Add(new DetectedGame(t, folder, core.Stores.FindArtwork(t.SteamAppId!, "header")));
-                }
+                await LoadAsync();
             }
 
-            var choices = core.Integrations.GameTypes
-                .Select(t => new GameTypeChoice(t, t.DisplayName, t.Description ?? (t.SteamAppId is null ? "Choose its folder." : "Choose its install folder."))
-                {
-                    CanCreate = t.ManagedFolder is not null,
-                    ImportLabel = t.ManagedFolder is null ? null : core.Modlists.ForeignImportersFor(t).FirstOrDefault()?.ProfileImportLabel,
-                })
-                .ToList();
-            if (choices.Count == 0)
-            {
-                choices.Add(new GameTypeChoice(null, "Custom folder", "Any folder; archive contents are copied into it as they are."));
-            }
-
-            return (found, choices);
-        });
-
-        DetectedGames.Clear();
-        foreach (var d in detected)
-        {
-            DetectedGames.Add(d);
+            return;
         }
 
-        TypeChoices.Clear();
-        foreach (var c in types)
+        if (game.GroupKey is { } key && await GameAdding.RemoveAllAsync(Services, key))
         {
-            TypeChoices.Add(c);
-        }
-
-        OnPropertyChanged(nameof(HasDetected));
-    }
-
-    /// <summary>One click: a detected game is added with its usual name (and asked for settings if it has any).</summary>
-    [RelayCommand]
-    private async Task AddDetected(DetectedGame game)
-    {
-        if (await AddAsync(game.Type, game.Folder, game.Type.DisplayName))
-        {
-            IsAddPanelOpen = false;
-        }
-    }
-
-    [RelayCommand]
-    private async Task AddOfType(GameTypeChoice choice)
-    {
-        if (await AddAsync(choice.Type, null, null))
-        {
-            IsAddPanelOpen = false;
-        }
-    }
-
-    /// <summary>A new installation in ModIt's own folder for the game type, set up for the user.</summary>
-    [RelayCommand]
-    private async Task CreateManaged(GameTypeChoice choice)
-    {
-        if (choice.Type is { } type)
-        {
-            IsAddPanelOpen = false;
-            await GameAdding.CreateManagedAsync(Services, type);
-            await LoadAsync();
-        }
-    }
-
-    /// <summary>A modpack becomes a new installation with its loader, version and mods.</summary>
-    [RelayCommand]
-    private async Task ImportPackAsNew(GameTypeChoice choice)
-    {
-        if (choice.Type is { } type)
-        {
-            IsAddPanelOpen = false;
-            await GameAdding.ImportPackAsync(Services, type);
             await LoadAsync();
         }
     }
@@ -915,30 +865,6 @@ public sealed partial class SettingsViewModel : PageViewModel
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{DataDirectory}\"") { UseShellExecute = false });
         }
     }
-}
-
-/// <summary>A game a plugin knows, found installed through Steam and not added yet.</summary>
-public sealed record DetectedGame(GameTypeDescriptor Type, string Folder, string? Artwork)
-{
-    public string Name => Type.DisplayName;
-}
-
-/// <summary>A kind of game the user can add by choosing its folder.</summary>
-/// <summary>A kind of game the add panel offers: add an existing folder, and (for managed types) create one or import a modpack.</summary>
-public sealed record GameTypeChoice(GameTypeDescriptor? Type, string Name, string Description)
-{
-    public bool CanCreate { get; init; }
-
-    /// <summary>The mod source's label for it (e.g. "modpack (…)") when a source can import one as a new installation.</summary>
-    public string? ImportLabel { get; init; }
-
-    public bool CanImport => ImportLabel is not null;
-
-    public string CreateText => $"Create new {Type?.InstanceTerm.ToLowerInvariant() ?? "installation"}";
-
-    public string FolderText => CanCreate ? "Use existing folder" : "Choose folder";
-
-    public string ImportText => $"Import a {ImportLabel}";
 }
 
 /// <summary>A section of the Settings page; keywords make it findable by search.</summary>

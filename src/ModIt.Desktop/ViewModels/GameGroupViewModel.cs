@@ -313,6 +313,49 @@ internal static class GameAdding
     }
 
     /// <summary>
+    /// Removes every setup of a grouped game type (asking first, and whether to delete their folders too). Returns
+    /// whether anything was removed.
+    /// </summary>
+    public static async Task<bool> RemoveAllAsync(AppServices services, string typeKey)
+    {
+        var core = services.Core;
+        var type = core.Integrations.GameTypes.FirstOrDefault(t => t.Key == typeKey);
+        var games = core.Library.ListGames().Where(g => GameDefinition.FromJson(g.DefinitionJson).GameType is { } t && $"{g.PluginId}:{t}" == typeKey).ToList();
+        if (games.Count == 0)
+        {
+            return false;
+        }
+
+        var name = type?.DisplayName ?? games[0].DisplayName;
+        var term = (type?.InstanceTerm ?? "Installation").ToLowerInvariant();
+        var count = games.Count == 1 ? $"its {term}" : $"all {games.Count} of its {term}s";
+        var choice = await services.Dialogs.ChooseAsync($"Remove {name}?",
+            $"This removes {count}, with their profiles and mods, from ModIt. You can also delete their folders, including worlds, configs and screenshots. That can't be undone.",
+            [$"Delete them and their folders", "Remove from ModIt, keep the folders"], selected: 1);
+        if (choice is null)
+        {
+            return false;
+        }
+
+        var deleteFolders = choice == 0;
+        var outcome = await services.Jobs.Run($"Remove {name}", (c, progress, ct) =>
+        {
+            foreach (var g in games)
+            {
+                var managed = GameDefinition.FromJson(g.DefinitionJson).Managed;
+                c.RemoveGame(g.GameId, deleteFolders && managed, progress, ct);
+            }
+        });
+        if (outcome.Succeeded)
+        {
+            services.Notifications.Show(NotificationLevel.Success, $"{name} removed",
+                deleteFolders ? "Its setups and their folders were deleted." : "It was removed from ModIt; the folders are still there.");
+        }
+
+        return outcome.Succeeded;
+    }
+
+    /// <summary>
     /// A new installation in ModIt's own folder for the game type (&lt;folder&gt;\Instances\&lt;name&gt;): asks for the
     /// settings and a name, then sets it up (launcher, runtime, loader) as a background job.
     /// </summary>
