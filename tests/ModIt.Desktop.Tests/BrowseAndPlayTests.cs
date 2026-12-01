@@ -247,6 +247,27 @@ public sealed class BrowseAndPlayTests : IDisposable
         Assert.Equal(["Test-Lib"], ws.BrowseResults.Select(r => r.PackageId));
     }
 
+    /// <summary>Leaving a browse tab and coming back empties its search box and shows the default list again.</summary>
+    [Fact]
+    public async Task SwitchingTabs_ClearsTheSearch_AndResetsTheResults()
+    {
+        var ws = new GameWorkspaceViewModel(_services, "tg");
+        await ws.LoadAsync();
+        var browse = ws.Sections.First(s => s.Kind == "browse");
+        ws.SelectedSection = browse;
+        await WaitUntil(() => ws.BrowseResults.Count == 2);
+        ws.SearchText = "lib";
+        await ws.SearchCommand.ExecuteAsync(null);
+        Assert.Equal(["Test-Lib"], ws.BrowseResults.Select(r => r.PackageId));
+
+        ws.SelectedSection = ws.Sections.First(s => s.Kind != "browse");
+        Assert.Equal("", ws.SearchText);
+        ws.SelectedSection = browse;
+        Assert.Equal("", ws.SearchText);
+        await WaitUntil(() => ws.BrowseResults.Count == 2 && !ws.IsSearching);
+        Assert.Equal(["Test-Lib", "Test-Main"], ws.BrowseResults.Select(r => r.PackageId).Order(StringComparer.Ordinal));
+    }
+
     /// <summary>A game's page imports a .mwlist as a new modlist (reusing mods already in the library), and opens it.</summary>
     [Fact]
     public async Task GamePage_ImportsAModlistFile_AsANewModlist()

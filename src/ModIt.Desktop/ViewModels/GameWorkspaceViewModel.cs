@@ -415,19 +415,30 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     partial void OnSelectedSectionChanged(WorkspaceSection value)
     {
+        // Every visit to a browse tab starts fresh: an empty search box and the tab's default list, whatever was
+        // searched there or on another tab before.
+        ModSearch = ""; // the installed-mods filter too
         if (value.Kind == "browse")
         {
-            if (_resultsContent != value.Content)
-            {
-                OnPropertyChanged(nameof(SearchPlaceholder));
-                BrowseResults.Clear(); // results belong to another browse tab (e.g. mods vs shader packs)
-                RefreshBrowseSources();
-            }
-
-            if (BrowseResults.Count == 0 && !IsSearching)
+            SearchText = "";
+            _searchRun++;
+            IsSearching = false;
+            BrowseResults.Clear();
+            BrowseStatus = null;
+            _resultsContent = null;
+            OnPropertyChanged(nameof(SearchPlaceholder));
+            var run = _searchRun;
+            RefreshBrowseSources(); // may switch the source, which starts its own search
+            if (run == _searchRun)
             {
                 _ = SearchAsync();
             }
+        }
+        else
+        {
+            SearchText = "";
+            _searchRun++; // a search still running for the tab left behind is dropped
+            IsSearching = false;
         }
 
         ApplyModFilter();
@@ -933,6 +944,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             return;
         }
 
+        var run = ++_searchRun;
         IsSearching = true;
         BrowseStatus = BrowseResults.Count == 0 && SearchText.Length == 0 ? $"Loading {source.DisplayName}…" : "Searching…";
         var query = SearchText;
@@ -944,6 +956,11 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 var found = Services.Core.Sources.Search(source.PluginId, gameKey, query, 100, CancellationToken.None, Services.Core.SourceContext(_gameId, content));
                 return (found, InProfile());
             });
+            if (run != _searchRun)
+            {
+                return; // a newer search, or another tab, took over
+            }
+
             BrowseResults.Clear();
             foreach (var p in packages.Where(p => !p.Nsfw))
             {
@@ -956,13 +973,22 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
         catch (Exception ex)
         {
-            BrowseStatus = $"Couldn't load {source.DisplayName}: {ex.Message}";
+            if (run == _searchRun)
+            {
+                BrowseStatus = $"Couldn't load {source.DisplayName}: {ex.Message}";
+            }
         }
         finally
         {
-            IsSearching = false;
+            if (run == _searchRun)
+            {
+                IsSearching = false;
+            }
         }
     }
+
+    /// <summary>Counts searches (and tab changes), so only the latest one's results are shown.</summary>
+    private int _searchRun;
 
     [RelayCommand]
     private Task InstallPackage(BrowseItemViewModel item) => InstallPackageVersionAsync(item, null);
