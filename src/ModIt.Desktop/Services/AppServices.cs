@@ -16,8 +16,8 @@ public interface INavigator
     /// <summary>Opens Get modpacks for a grouped game type ("pluginId:gameType").</summary>
     void OpenModpacks(string typeKey);
 
-    /// <summary>Opens a game's Tools page.</summary>
-    void OpenTools(string gameId);
+    /// <summary>Opens a game's Tools page, for one of its modlists when given.</summary>
+    void OpenTools(string gameId, string? modlist = null);
 
     void GoHome();
 
@@ -97,7 +97,7 @@ public sealed class AppServices(ModItApp core, IDialogService dialogs, IThemeSer
         {
         }
 
-        public void OpenTools(string gameId)
+        public void OpenTools(string gameId, string? modlist = null)
         {
         }
 

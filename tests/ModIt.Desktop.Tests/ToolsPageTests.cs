@@ -25,13 +25,22 @@ public sealed class ToolsPageTests
     {
         var sources = new ToolSource();
         using var env = new DesktopTestEnv(gameTypes: new TypesOnly(), sources: sources);
+        Directory.CreateDirectory(Path.Combine(env.GameDir, "Data"));
         env.Core.AddGame(Type, "Test Game", env.GameDir, "tg");
+        foreach (var (modlist, file) in new[] { ("Main", "main.txt"), ("Other", "other.txt") })
+        {
+            env.Core.CreateProfile("tg", modlist);
+            env.Core.InstallMod("tg", env.MakeZip(modlist + "Mod", (file, modlist)), modlist + " Mod", "1", ModIt.Installation.InstallPlan.Everything("data"));
+            env.Core.AddModToProfile("tg", modlist, modlist + " Mod");
+        }
+
+        env.Core.Deploy("tg", "Other");
 
         var group = new GameGroupViewModel(env.Services, GameGroupViewModel.SingleGamePrefix + "tg");
         Ui.Wait(group.LoadAsync());
         Assert.True(group.CanOpenTools);
 
-        var page = new ToolsViewModel(env.Services, "tg");
+        var page = new ToolsViewModel(env.Services, "tg", "Main"); // opened from the modlist "Main"
         Ui.Wait(page.LoadAsync());
         Assert.Equal(["Plugin Sorter", "LOD Builder"], page.Tools.Select(t => t.Name));
         var sorter = page.Tools[0];
@@ -47,10 +56,18 @@ public sealed class ToolsPageTests
         env.Dialogs.Confirms.Enqueue(false);
         Ui.Wait(page.RunCommand.ExecuteAsync(sorter));
         Assert.Empty(env.Dialogs.Started); // declined
-        env.Dialogs.Confirms.Enqueue(true);
+
+        // Opened from "Main" while "Other" is deployed: running deploys "Main" first (asked), so the tool sees only its mods.
+        Assert.Equal(("Main", "Other"), (page.SelectedModlist, page.DeployedModlist));
+        Assert.Contains("in place of \"Other\"", page.ModlistNote, StringComparison.Ordinal);
+        env.Dialogs.Confirms.Enqueue(true); // run it
+        env.Dialogs.Confirms.Enqueue(true); // deploy "Main" first
         Ui.Wait(page.RunCommand.ExecuteAsync(sorter));
-        Ui.Wait(page.RunCommand.ExecuteAsync(sorter));
-        Assert.Equal(["Run Plugin Sorter?", "Run Plugin Sorter?"], env.Dialogs.ConfirmTitles);
+        Assert.Equal("Main", page.DeployedModlist);
+        Assert.True(File.Exists(Path.Combine(env.GameDir, "Data", "main.txt")));
+        Assert.False(File.Exists(Path.Combine(env.GameDir, "Data", "other.txt")));
+        Ui.Wait(page.RunCommand.ExecuteAsync(sorter)); // already deployed, nothing waiting: runs straight away
+        Assert.Equal(["Run Plugin Sorter?", "Run Plugin Sorter?", "Deploy \"Main\" first?"], env.Dialogs.ConfirmTitles);
         Assert.Equal(2, env.Dialogs.Started.Count);
         Assert.Equal([$"--data={Path.Combine(env.GameDir, "Data")}"], env.Dialogs.Started[0].Arguments);
         Assert.EndsWith("Sorter.exe", env.Dialogs.Started[0].ExePath, StringComparison.Ordinal);

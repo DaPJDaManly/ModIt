@@ -114,6 +114,123 @@
       </ItemsControl.ItemTemplate>
     </ItemsControl>
 
+    <!-- ============================================================ What's New (once after an update) -->
+    <!-- Header (version, date, close), the changes by category in a scrolling body, and a footer that's always reachable. -->
+    <Panel IsVisible="{Binding DialogHost.WhatsNew, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource ScrimBrush}">
+      <Border DataContext="{Binding DialogHost.WhatsNew}" x:DataType="vm:WhatsNewViewModel" Width="600" MaxHeight="680" Margin="24"
+              HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="16" ClipToBounds="True"
+              Background="{DynamicResource SurfaceOverlayBrush}" BoxShadow="0 24 64 0 #80000000">
+        <Grid RowDefinitions="Auto,*,Auto">
+          <!-- Header -->
+          <Border Padding="28,24,18,20" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Border Width="44" Height="44" CornerRadius="12" VerticalAlignment="Center">
+                <Border.Background>
+                  <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                    <GradientStop Color="#7C83FF" Offset="0" />
+                    <GradientStop Color="#5146D9" Offset="1" />
+                  </LinearGradientBrush>
+                </Border.Background>
+                <PathIcon Data="{StaticResource IconLayers}" Width="22" Height="22" Foreground="White" />
+              </Border>
+              <StackPanel Grid.Column="1" Margin="16,0,12,0" Spacing="1" VerticalAlignment="Center">
+                <TextBlock Classes="caption" Text="ModIt has been updated" />
+                <TextBlock Text="What's New" FontSize="22" FontWeight="SemiBold" LetterSpacing="-0.2" />
+                <TextBlock Classes="small muted" Text="{Binding VersionLine}" />
+              </StackPanel>
+              <Button Grid.Column="2" Classes="icon" VerticalAlignment="Top" Command="{Binding CloseCommand}" IsCancel="True"
+                      AutomationProperties.Name="Close What's New" ToolTip.Tip="Close (Esc)">
+                <PathIcon Data="{StaticResource IconClose}" Width="14" Height="14" />
+              </Button>
+            </Grid>
+          </Border>
+
+          <!-- The changes: the newest update, then any earlier ones not seen yet -->
+          <ScrollViewer Grid.Row="1">
+            <ItemsControl ItemsSource="{Binding Updates}" Margin="28,20,28,4">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:WhatsNewUpdateViewModel">
+                  <StackPanel Spacing="16" Margin="0,0,0,16">
+                    <StackPanel Spacing="14" IsVisible="{Binding IsEarlier}">
+                      <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" />
+                      <TextBlock Classes="subheading" Text="{Binding Heading}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <TextBlock Classes="muted" Text="{Binding Summary}" TextWrapping="Wrap" LineHeight="21" IsVisible="{Binding HasSummary}" />
+                    <ItemsControl ItemsSource="{Binding Sections}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:WhatsNewSectionViewModel">
+                          <StackPanel Spacing="10" Margin="0,4,0,8">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                              <PathIcon Data="{Binding IconKey, Converter={x:Static v:IconKeyConverter.Instance}}" Width="14" Height="14"
+                                        Foreground="{DynamicResource AccentBrush}" />
+                              <TextBlock Text="{Binding Category}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            </StackPanel>
+                            <ItemsControl ItemsSource="{Binding Entries}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:WhatsNewEntryViewModel">
+                                  <StackPanel Spacing="4" Margin="22,0,0,12">
+                                    <!-- Major: the title, then what it does -->
+                                    <WrapPanel IsVisible="{Binding IsMajor}">
+                                      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14.5" Margin="0,0,8,0" VerticalAlignment="Center"
+                                                 IsVisible="{Binding HasTitle}" />
+                                      <ItemsControl ItemsSource="{Binding Games}" IsVisible="{Binding HasGames}" VerticalAlignment="Center">
+                                        <ItemsControl.ItemsPanel>
+                                          <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" Spacing="6" />
+                                          </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                          <DataTemplate x:DataType="x:String">
+                                            <Border Background="{DynamicResource SurfaceHoverBrush}" CornerRadius="6" Padding="7,1"><TextBlock Text="{Binding}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" /></Border>
+                                          </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                      </ItemsControl>
+                                    </WrapPanel>
+                                    <TextBlock Classes="muted" Text="{Binding Description}" TextWrapping="Wrap" LineHeight="20" IsVisible="{Binding IsMajor}" />
+                                    <!-- Minor: one compact line -->
+                                    <TextBlock TextWrapping="Wrap" LineHeight="20" IsVisible="{Binding IsMinor}">
+                                      <Run Text="{Binding Title}" FontWeight="SemiBold" /><Run Text="{Binding Separator}" Foreground="{DynamicResource TextTertiaryBrush}" /><Run Text="{Binding Description}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    </TextBlock>
+                                    <ItemsControl ItemsSource="{Binding Games}" IsVisible="{Binding IsMinor}">
+                                      <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                          <StackPanel Orientation="Horizontal" Spacing="6" />
+                                        </ItemsPanelTemplate>
+                                      </ItemsControl.ItemsPanel>
+                                      <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="x:String">
+                                          <Border Background="{DynamicResource SurfaceHoverBrush}" CornerRadius="6" Padding="7,1"><TextBlock Text="{Binding}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" /></Border>
+                                        </DataTemplate>
+                                      </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                  </StackPanel>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+
+          <!-- Footer -->
+          <Border Grid.Row="2" Padding="28,14,20,16" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0">
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <TextBlock Classes="caption" Text="{Binding EarlierText}" IsVisible="{Binding HasEarlier}" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Classes="subtle" Content="Full release notes" Margin="0,0,8,0" IsVisible="{Binding HasLink}"
+                      Command="{Binding OpenLinkCommand}" AutomationProperties.Name="Open the full release notes" />
+              <Button Grid.Column="2" Classes="primary" Content="Got it" Command="{Binding CloseCommand}" IsDefault="True" Padding="22,9"
+                      AutomationProperties.Name="Close What's New and continue" />
+            </Grid>
+          </Border>
+        </Grid>
+      </Border>
+    </Panel>
+
     <!-- ============================================================ Dialogs -->
     <Panel IsVisible="{Binding DialogHost.Current, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource ScrimBrush}">
       <Border Width="{Binding Width, FallbackValue=500}" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="28,26" CornerRadius="16"

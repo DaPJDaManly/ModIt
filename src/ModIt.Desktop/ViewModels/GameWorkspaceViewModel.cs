@@ -1496,6 +1496,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         _ = WatchRunningAsync();
         OnPropertyChanged(nameof(BackText));
         OnPropertyChanged(nameof(RemoveText));
+        OnPropertyChanged(nameof(HasTools));
 
         // Sections contributed by available mod sources.
         _allSources = Services.Core.GameKey(_gameId) is { } key
@@ -1919,6 +1920,12 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     [RelayCommand]
     private void Back() => Services.Navigator.OpenGameGroup(BackKey);
+
+    /// <summary>The game's plugin lists tools (e.g. a load-order sorter): Tools opens them for this modlist.</summary>
+    public bool HasTools => ToolsViewModel.HasTools(Services.Core, _gameId);
+
+    [RelayCommand]
+    private void OpenTools() => Services.Navigator.OpenTools(_gameId, SelectedProfile?.Name);
 
     [RelayCommand]
     private void OpenFolder()

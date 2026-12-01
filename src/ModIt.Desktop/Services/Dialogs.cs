@@ -27,6 +27,9 @@ public interface IDialogService
     /// <summary>Reads the clipboard's text. Only called when the user clicks a button that says it pastes (e.g. Paste code).</summary>
     Task<string?> PasteTextAsync() => Task.FromResult<string?>(null);
 
+    /// <summary>Shows the What's New window; returns when it's closed.</summary>
+    Task ShowWhatsNewAsync(ViewModels.WhatsNewViewModel whatsNew) => Task.CompletedTask;
+
     /// <summary>Shows information with one button (e.g. "Got it"); returns when it's closed.</summary>
     Task ShowInfoAsync(string title, string message, string buttonText) => Task.CompletedTask;
 
@@ -129,6 +132,25 @@ public sealed partial class DialogHost : ObservableObject
         finally
         {
             Current = null;
+            _gate.Release();
+        }
+    }
+
+    /// <summary>The What's New window, while it's open (one dialog at a time, like the others).</summary>
+    [ObservableProperty]
+    public partial ViewModels.WhatsNewViewModel? WhatsNew { get; set; }
+
+    public async Task ShowWhatsNewAsync(ViewModels.WhatsNewViewModel whatsNew)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            WhatsNew = whatsNew;
+            await whatsNew.Closed;
+        }
+        finally
+        {
+            WhatsNew = null;
             _gate.Release();
         }
     }

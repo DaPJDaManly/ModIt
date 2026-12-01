@@ -62,7 +62,7 @@ public partial class App : Application
                     await vm.CurrentPage.LoadAsync();
                 }
 
-                await WhatsNew.ShowIfNewAsync(services.Dialogs, core.Paths.Home, WhatsNew.BuiltIn()); // once after each update
+                await WhatsNew.ShowIfNewAsync(services.Dialogs, core.Paths.Home, WhatsNew.BuiltIn(), ModItApp.AppVersion); // once after each update
             };
             desktop.ShutdownRequested += (_, _) => plugins.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(10));
         }
@@ -99,6 +99,8 @@ internal sealed class AvaloniaDialogService(Window owner, DialogHost host) : IDi
 
     public Task ShowInfoAsync(string title, string message, string buttonText) =>
         host.ShowAsync(new DialogViewModel { Title = title, Message = message, ConfirmText = buttonText, InfoOnly = true });
+
+    public Task ShowWhatsNewAsync(ModIt.Desktop.ViewModels.WhatsNewViewModel whatsNew) => host.ShowWhatsNewAsync(whatsNew);
 
     public void StartProgram(ModIt.Core.ToolCommand command)
     {

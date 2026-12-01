@@ -16,8 +16,18 @@
       <StackPanel Spacing="4">
         <TextBlock Classes="title" Text="Tools" />
         <TextBlock Classes="muted" TextWrapping="Wrap"
-                   Text="Programs people use with this game. ModIt downloads them into its own folder, keeps them up to date and starts them for this game." />
+                   Text="Programs for this game. ModIt downloads and updates them, and runs them with one modlist's mods." />
       </StackPanel>
+
+      <!-- Which modlist a tool runs with: tools read the game folder, so that modlist is deployed first if needed. -->
+      <Border Classes="card" Padding="18,14">
+        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto">
+          <TextBlock Classes="label" Text="Run with modlist" VerticalAlignment="Center" Margin="0,0,14,0" />
+          <ComboBox Grid.Column="1" MinWidth="240" HorizontalAlignment="Left" ItemsSource="{Binding Modlists}" SelectedItem="{Binding SelectedModlist}"
+                    IsEnabled="{Binding HasModlists}" AutomationProperties.Name="Run with modlist" />
+          <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="caption" Text="{Binding ModlistNote}" TextWrapping="Wrap" Margin="0,10,0,0" />
+        </Grid>
+      </Border>
 
       <Border Classes="callout warning" IsVisible="{Binding HasStatus}">
         <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />

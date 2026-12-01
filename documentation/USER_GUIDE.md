@@ -103,7 +103,10 @@ masters, too many plugins, and files two mods both replace (see the **Overview**
 
 ### Skyrim: tools
 
-On Skyrim's page, **Tools** lists programs people use with the game:
+**Tools** (on Skyrim's page, and at the top of each Skyrim modlist) lists programs people use with the game. A tool runs
+with one modlist: the one you opened Tools from, or the one chosen under **Run with modlist**. Tools read the game
+folder, so if that modlist isn't the one deployed (or has changes not deployed yet), ModIt asks, deploys it, then starts
+the tool: the tool sees exactly that modlist's mods and no other modlist's.
 
 - **LOOT, SSEEdit (xEdit), Pandora and Synthesis** come from their projects' public GitHub releases. **Download** gets
   the newest release (checked against GitHub's SHA-256) into ModIt's `tools` folder; **Update to …** appears when

@@ -64,6 +64,13 @@
                 </MenuFlyout>
               </Button.Flyout>
             </Button>
+            <Button Background="#33FFFFFF" Command="{Binding OpenToolsCommand}" IsVisible="{Binding HasTools}"
+                    ToolTip.Tip="Programs for this game (e.g. LOOT), run with exactly this modlist's mods">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Data="{StaticResource IconPackage}" Foreground="White" />
+                <TextBlock Text="Tools" Foreground="White" />
+              </StackPanel>
+            </Button>
             <Button Background="#33FFFFFF" Command="{Binding DeployCommand}" IsVisible="{Binding CanPlay}"
                     ToolTip.Tip="Make the game folder match this modlist">
               <TextBlock Text="Deploy" Foreground="White" />

@@ -48,9 +48,30 @@ public sealed partial class ToolRowViewModel(GameTool tool) : ObservableObject
 /// those with public releases into its own folder, keeps them up to date and starts them for this game; it asks once
 /// before a tool's first start, since it runs as a normal program on the PC. Others link to where people get them.
 /// </summary>
-public sealed partial class ToolsViewModel(AppServices services, string gameId) : PageViewModel(services)
+public sealed partial class ToolsViewModel(AppServices services, string gameId, string? modlist = null) : PageViewModel(services)
 {
     public string GameId { get; } = gameId;
+
+    /// <summary>The modlist the page was opened from (Back returns there), if any.</summary>
+    public string? FromModlist { get; } = modlist;
+
+    /// <summary>The game's modlists: a tool runs with exactly the chosen one's mods.</summary>
+    public ObservableCollection<string> Modlists { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ModlistNote))]
+    public partial string? SelectedModlist { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ModlistNote))]
+    public partial string? DeployedModlist { get; set; }
+
+    public bool HasModlists => Modlists.Count > 0;
+
+    /// <summary>What a tool will see: the chosen modlist, deployed first when it isn't already.</summary>
+    public string ModlistNote => SelectedModlist is null ? "Make a modlist first: tools run with a modlist's mods."
+        : SelectedModlist == DeployedModlist ? $"Tools see the mods in \"{SelectedModlist}\" and no others."
+        : $"Tools see the mods in \"{SelectedModlist}\" and no others. Running one deploys it first{(DeployedModlist is { } d ? $", in place of \"{d}\"" : "")}.";
 
     private GameTypeDescriptor? Type
     {
@@ -65,7 +86,7 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId) 
 
     public override string Title => "Tools";
 
-    public string BackText => Services.Core.Library.FindGame(GameId)?.DisplayName ?? "Back";
+    public string BackText => FromModlist ?? Services.Core.Library.FindGame(GameId)?.DisplayName ?? "Back";
 
     public ObservableCollection<ToolRowViewModel> Tools { get; } = [];
 
@@ -93,6 +114,25 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId) 
             Tools.Add(new ToolRowViewModel(tool) { Installed = Services.Core.Tools.Installed(type, tool) });
         }
 
+        // The modlists: the one the page was opened from, else the one deployed, else the first.
+        var (names, deployed) = await Task.Run(() =>
+        {
+            var core = Services.Core;
+            var inst = core.ResolveInstallation(GameId);
+            var profiles = core.Library.ListProfiles(inst.Id).Select(p => p.Name).ToList();
+            var deployedName = core.Library.FindDeployment(inst.Id)?.ProfileId is long id ? core.Library.GetProfile(id).Name : null;
+            return (profiles, deployedName);
+        });
+        Modlists.Clear();
+        foreach (var name in names)
+        {
+            Modlists.Add(name);
+        }
+
+        DeployedModlist = deployed;
+        SelectedModlist = FromModlist is { } from && names.Contains(from) ? from : deployed ?? names.FirstOrDefault();
+        OnPropertyChanged(nameof(HasModlists));
+
         Status = Services.Core.Tools.SourceFor(type) is null && type.Tools.Any(t => t.CanDownload)
             ? "To download tools, turn on Tool downloads in Plugins."
             : null;
@@ -115,7 +155,59 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId) 
     }
 
     [RelayCommand]
-    private void Back() => Services.Navigator.OpenGameGroup(GameGroupViewModel.SingleGamePrefix + GameId);
+    private void Back()
+    {
+        if (FromModlist is { } modlist)
+        {
+            Services.Navigator.OpenGame(GameId, modlist);
+        }
+        else
+        {
+            Services.Navigator.OpenGameGroup(GameGroupViewModel.SingleGamePrefix + GameId);
+        }
+    }
+
+    /// <summary>
+    /// Makes the game folder hold exactly the chosen modlist before a tool runs: tools look at the game folder, so it must
+    /// be the one deployed, with nothing waiting. Asks first when that means deploying. False when it can't (or is cancelled).
+    /// </summary>
+    private async Task<bool> PrepareModlistAsync(string toolName)
+    {
+        if (SelectedModlist is not { } modlist)
+        {
+            Services.Notifications.Show(NotificationLevel.Warning, "No modlist yet", "Make a modlist first: tools run with a modlist's mods.");
+            return false;
+        }
+
+        var state = await Services.Jobs.Run("Check the game folder", (core, _, _) => core.Tools.GameFolderState(GameId, modlist));
+        if (!state.Succeeded)
+        {
+            return false;
+        }
+
+        var (deployed, pending) = state.Value;
+        DeployedModlist = deployed;
+        if (deployed == modlist && pending == 0)
+        {
+            return true;
+        }
+
+        var instead = deployed is { } other && other != modlist ? $" It replaces \"{other}\" in the game folder; you can deploy that again any time." : "";
+        if (!await Services.Dialogs.ConfirmAsync($"Deploy \"{modlist}\" first?",
+                $"{toolName} reads the game folder, so ModIt deploys \"{modlist}\" first. {toolName} then sees exactly its mods and no others.{instead}", "Deploy and run"))
+        {
+            return false;
+        }
+
+        var outcome = await Services.Jobs.Run($"Deploy {modlist}", (core, progress, ct) => core.Deploy(GameId, modlist, progress, ct));
+        if (!outcome.Succeeded)
+        {
+            return false;
+        }
+
+        DeployedModlist = modlist;
+        return true;
+    }
 
     [RelayCommand]
     private async Task Download(ToolRowViewModel row)
@@ -156,6 +248,11 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId) 
 
             Services.Core.Tools.Trust(type, row.Tool);
             row.Installed = installed with { Trusted = true };
+        }
+
+        if (!await PrepareModlistAsync(row.Name))
+        {
+            return;
         }
 
         try

@@ -1,28 +1,61 @@
 <!--
-  What's new: shown once in ModIt after an update. Newest first. Each "## " line starts one update (its date and a
-  short title; never change one after it's pushed, it's how ModIt remembers what it showed). Its "- " lines are the
-  changes, in plain words. Add an entry with every push that changes what people see.
+  Release notes, shown once in ModIt's What's New window after an update. Newest first.
+  Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
-## 1 December 2026 · Skyrim: import from Mod Organizer 2 or Vortex, and Tools
-- Skyrim: Import… → Mods from Mod Organizer 2 or Vortex makes a modlist from their mods, keeping order and enabled mods.
-- After importing, ModIt checks the modlist for missing masters, plugin limits and file conflicts.
-- Skyrim's new Tools page downloads, updates and runs LOOT, SSEEdit, Pandora and Synthesis.
-- Nemesis, BodySlide and DynDOLOD link to their pages for now.
+## 2026-12-01 · Modlist tools and release notes
+Version: 0.8.0-alpha
+Summary: Tools now run against a single modlist, and update notes are presented in a redesigned window.
 
-## 1 December 2026 · What's new, and better modpack browsing
-- ModIt now shows this list once after each update.
-- Get modpacks: sort like Modrinth does, and click tags (Adventure, Magic, Quests…) to see packs with all of them.
-- Each modpack shows its pictures, and has a list of all its versions to choose from.
-- Supported Games lists only games (no more "Custom folder" tile).
-- R.E.P.O. and Skyrim tiles no longer show their title twice.
+### Improvements
+- Modlist Tools [Skyrim]: Opens Tools from any modlist; a tool sees only that modlist's mods, deploying it first when needed.
+- What's New: Presents update notes by category, with the installed version and release date.
 
-## 30 November 2026 · Get modpacks
-- Minecraft: Get modpacks browses Modrinth modpacks and installs one as a new instance.
-- Before installing, ModIt checks it can set up the pack's Minecraft version, mod loader and loader build.
-- A pack's config files and extra mods are added too, and its exact loader build is used.
+## 2026-12-01 · Skyrim integration
+Version: 0.8.0-alpha
+Summary: Skyrim gains modlist import from other mod managers and a Tools page for common modding utilities.
 
-## 30 November 2026 · Supported Games and repository codes
-- Add a game opens Supported Games: a tile for each game, greyed out once added.
-- Right-click a game in My Games to browse its files or remove it.
-- Share code / Paste code on Repositories: friends add your repository without typing anything.
+### New Features
+- Modlist Import [Skyrim]: Creates a modlist from a Mod Organizer 2 instance or Vortex staging folder, keeping mod order and enabled state.
+- Import Validation [Skyrim]: Detects missing masters, plugin limit violations and file conflicts after an import.
+- Tools [Skyrim]: Downloads, updates and runs LOOT, SSEEdit, Pandora and Synthesis.
+
+### Improvements
+- Tool Pages [Skyrim]: Links Nemesis, BodySlide and DynDOLOD to their download pages.
+
+## 2026-12-01 · Modpack browsing
+Version: 0.8.0-alpha
+Summary: Modpack browsing gains sorting, tag filters, galleries and version selection.
+
+### New Features
+- What's New: Lists the changes in each update once, the first time ModIt starts after it.
+- Modpack Filters [Minecraft]: Sorts modpacks as Modrinth does and filters by tags, requiring every selected tag.
+- Modpack Details [Minecraft]: Shows each modpack's gallery and lists every available version.
+
+### Improvements
+- Supported Games: Lists games only; the custom folder option no longer appears as a tile.
+
+### Fixes
+- Library Tiles [R.E.P.O., Skyrim]: Game titles no longer appear twice on tiles that use store artwork.
+
+## 2026-11-30 · Modpack installation
+Version: 0.8.0-alpha
+Summary: Minecraft modpacks can be browsed on Modrinth and installed as new instances.
+
+### New Features
+- Get Modpacks [Minecraft]: Browses Modrinth modpacks and installs one as a new instance.
+- Compatibility Check [Minecraft]: Confirms a pack's Minecraft version, mod loader and loader build can be set up before installing.
+
+### Improvements
+- Pack Contents [Minecraft]: Installs a pack's configuration files and bundled mods, using its exact loader build.
+
+## 2026-11-30 · Game library and repository sharing
+Version: 0.8.0-alpha
+Summary: Adding games moves to a dedicated page, and repositories can be shared with a code.
+
+### New Features
+- Supported Games: Adds games from a dedicated page; games already added are marked.
+- Repository Codes: Shares a repository with a code that friends add with Paste code.
+
+### Improvements
+- Game Shortcuts: Right-clicking a game in My Games opens its files or removes it.

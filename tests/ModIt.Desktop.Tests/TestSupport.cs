@@ -178,6 +178,15 @@ public sealed class FakeDialogs : IDialogService
     /// <summary>Information shown with one button (title, message).</summary>
     public List<(string Title, string Message)> InfoShown { get; } = [];
 
+    /// <summary>What's New windows shown (closed straight away).</summary>
+    public List<ModIt.Desktop.ViewModels.WhatsNewViewModel> WhatsNewShown { get; } = [];
+
+    public Task ShowWhatsNewAsync(ModIt.Desktop.ViewModels.WhatsNewViewModel whatsNew)
+    {
+        WhatsNewShown.Add(whatsNew);
+        return Task.CompletedTask;
+    }
+
     public Task ShowInfoAsync(string title, string message, string buttonText)
     {
         InfoShown.Add((title, message));

@@ -128,6 +128,17 @@ public sealed class ToolService(ModItApp app)
     /// <summary>Removes the tool's folder.</summary>
     public void Remove(GameTypeDescriptor type, GameTool tool) => ContentStore.DeleteDirectoryPublic(FolderOf(type, tool));
 
+    /// <summary>
+    /// Whether the game folder holds exactly this modlist: it's the one deployed, with no change waiting. Tools look at
+    /// the game folder, so they see only that modlist's mods (plus the game's own files) only then.
+    /// </summary>
+    public (string? Deployed, int Pending) GameFolderState(string gameId, string modlist)
+    {
+        var inst = app.ResolveInstallation(gameId);
+        var deployed = app.Library.FindDeployment(inst.Id)?.ProfileId is long id ? app.Library.GetProfile(id).Name : null;
+        return (deployed, app.PreviewDeploy(gameId, modlist).Plan.Ops.Count);
+    }
+
     /// <summary>How to start the tool for a game: its arguments with the game's folders filled in.</summary>
     public ToolCommand CommandFor(string gameId, GameTool tool)
     {
