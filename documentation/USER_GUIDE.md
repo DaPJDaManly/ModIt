@@ -97,6 +97,10 @@ On Skyrim's page, click **Import… → Mods from Mod Organizer 2 or Vortex** an
 - or **Vortex's Mod Staging Folder**. Vortex keeps which mods are enabled, and their order, in its own database, so
   every mod is imported enabled; disable the ones you didn't use.
 
+A mod's **Root** folder (Root Builder's convention, used e.g. for SKSE's loader or an ENB) holds files for the game
+folder itself: ModIt deploys them next to `SkyrimSE.exe`, and takes them out again when you undo a deploy, so nothing
+has to be copied there by hand. Any Skyrim mod with a top-level `Root` folder is handled this way, imported or not.
+
 Nothing in the other manager's folder is changed: each mod's files are copied into ModIt's library. ModIt works out the
 plugin load order itself (masters first). After importing it checks the new modlist without deploying it: missing
 masters, too many plugins, and files two mods both replace (see the **Overview** and **Conflicts** tabs).

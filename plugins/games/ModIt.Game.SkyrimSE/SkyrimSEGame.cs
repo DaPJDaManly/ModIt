@@ -19,6 +19,9 @@ public sealed class SkyrimSEGame : GamePlugin
 
     private static readonly string[] PluginExtensions = [".esm", ".esp", ".esl"];
 
+    /// <summary>A mod's folder for files that go into the game folder itself (Mod Organizer's Root Builder convention).</summary>
+    public const string RootFolder = "Root";
+
     /// <summary>Top-level names that mean "this archive's root is the Data folder".</summary>
     private static readonly HashSet<string> DataFolderNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -149,6 +152,16 @@ public sealed class SkyrimSEGame : GamePlugin
             rules = [new MappingRuleDto(prefix.TrimEnd('/'), "data", "")];
         }
 
+        // A "Root" folder holds files for the game folder itself (next to SkyrimSE.exe), as Mod Organizer's Root Builder
+        // does it: e.g. SKSE's loader and DLL, or an ENB. ModIt deploys them there like any other file (and takes them
+        // out on undo), so nobody copies them in by hand. The first matching rule wins, so it goes first.
+        if (inner.Any(f => f.StartsWith(RootFolder + "/", StringComparison.OrdinalIgnoreCase)))
+        {
+            var root = inner.First(f => f.StartsWith(RootFolder + "/", StringComparison.OrdinalIgnoreCase))[..RootFolder.Length];
+            rules.Insert(0, new MappingRuleDto(prefix + root, "game", ""));
+            notes.Add("Files in its Root folder go into the game folder (next to SkyrimSE.exe).");
+        }
+
         if (prefix.Length > 0)
         {
             notes.Insert(0, $"Removed the wrapper folder '{prefix.TrimEnd('/')}'.");
@@ -191,7 +204,7 @@ public sealed class SkyrimSEGame : GamePlugin
             }
         }
 
-        return top is null || top.Equals("Data", StringComparison.OrdinalIgnoreCase) || DataFolderNames.Contains(top) ? "" : top + "/";
+        return top is null || top.Equals("Data", StringComparison.OrdinalIgnoreCase) || top.Equals(RootFolder, StringComparison.OrdinalIgnoreCase) || DataFolderNames.Contains(top) ? "" : top + "/";
     }
 
     // ------------------------------------------------------------------ importing another mod manager's mods

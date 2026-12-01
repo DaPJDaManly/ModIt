@@ -126,7 +126,7 @@
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:GameSummary">
             <Panel Classes="sharetile" Margin="0,0,16,16" VerticalAlignment="Top">
-            <Button Classes="tile" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsEnabled="{Binding !IsImporting}"
+            <Button Classes="tile" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsEnabled="{Binding !IsWorking}"
                     Command="{Binding $parent[UserControl].((vm:GameGroupViewModel)DataContext).OpenInstanceCommand}" CommandParameter="{Binding}"
                     AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}" ToolTip.Tip="Right-click for more">
               <Button.ContextFlyout>
@@ -137,11 +137,13 @@
               </Button.ContextFlyout>
               <v:GameTile />
             </Button>
-            <!-- Being imported: its progress, and Cancel when the pointer is over it (removes everything it made). -->
-            <Border Classes="surface" VerticalAlignment="Bottom" Margin="12" Padding="12,10" IsVisible="{Binding IsImporting}">
+            <!-- Being imported (Cancel on hover removes everything it made) or deleted: the job's progress. -->
+            <Border Classes="surface" VerticalAlignment="Bottom" Margin="12" Padding="12,10" IsVisible="{Binding IsWorking}">
               <StackPanel Spacing="6">
-                <TextBlock Classes="caption" Text="{Binding Importing.StageText, FallbackValue='Importing…'}" TextTrimming="CharacterEllipsis" />
-                <ProgressBar Minimum="0" Maximum="100" Value="{Binding Importing.Percent, FallbackValue=0}" />
+                <TextBlock Classes="caption" Text="{Binding Importing.StageText, FallbackValue='Importing…'}" TextTrimming="CharacterEllipsis" IsVisible="{Binding IsImporting}" />
+                <TextBlock Classes="caption" Text="Deleting…" IsVisible="{Binding IsDeleting}" />
+                <ProgressBar Minimum="0" Maximum="100" Value="{Binding Working.Percent, FallbackValue=0}" IsIndeterminate="{Binding Working.IsIndeterminate, FallbackValue=True}"
+                             AutomationProperties.Name="{Binding Name, StringFormat='Progress of {0}'}" />
               </StackPanel>
             </Border>
             <Button Classes="danger shareoverlay" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsImporting}"

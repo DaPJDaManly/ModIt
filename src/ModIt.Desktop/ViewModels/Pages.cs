@@ -78,6 +78,16 @@ public sealed record GameSummary(string GameId, string Name, string Path, string
 
     public bool IsImporting => Importing is not null;
 
+    /// <summary>Being deleted: the job, for its progress on the tile (a deletion can't be cancelled half-way).</summary>
+    public Services.JobItem? Deleting { get; init; }
+
+    public bool IsDeleting => Deleting is not null;
+
+    /// <summary>Importing or being deleted: the tile shows the job's progress and can't be opened.</summary>
+    public Services.JobItem? Working => Importing ?? Deleting;
+
+    public bool IsWorking => Working is not null;
+
     /// <summary>The button share mode shows on the modlist.</summary>
     public string ShareText => SharedAs is null ? "Share Modlist" : "Update Modlist";
 

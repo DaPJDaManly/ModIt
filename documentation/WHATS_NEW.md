@@ -3,6 +3,16 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-01 · Game folder files and deletion progress
+Version: 0.8.0-alpha
+Summary: Mods can now place files in the game folder, and modlist deletion shows its progress.
+
+### Game Integrations
+- Game Folder Files [Skyrim]: Deploys a mod's Root folder next to SkyrimSE.exe, including SKSE imported from Mod Organizer 2.
+
+### Improvements
+- Deletion Progress: Shows progress on a modlist's tile while it is being deleted.
+
 ## 2026-12-01 · Modlist tools and release notes
 Version: 0.8.0-alpha
 Summary: Tools now run against a single modlist, and update notes are presented in a redesigned window.

@@ -129,19 +129,26 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
     [RelayCommand]
     private async Task DeleteInstance(GameSummary game)
     {
+        // Once confirmed, the tile shows the deletion's progress until it's done (then the list is read again).
         if (game.ProfileName is { } modlist)
         {
-            if (await GameAdding.DeleteModlistAsync(Services, game.GameId, modlist))
-            {
-                await LoadAsync();
-            }
-
-            return;
+            await GameAdding.DeleteModlistAsync(Services, game.GameId, modlist, job => ShowDeleting(game, job));
+        }
+        else
+        {
+            await GameAdding.RemoveAsync(Services, game.GameId, job => ShowDeleting(game, job));
         }
 
-        if (await GameAdding.RemoveAsync(Services, game.GameId))
+        await LoadAsync();
+    }
+
+    /// <summary>The tile, in place, showing the deletion's progress.</summary>
+    private void ShowDeleting(GameSummary game, JobItem job)
+    {
+        var at = Instances.IndexOf(game);
+        if (at >= 0)
         {
-            await LoadAsync();
+            Instances[at] = game with { Deleting = job };
         }
     }
 
@@ -268,7 +275,7 @@ internal static class GameAdding
     }
 
     /// <summary>Deletes a modlist of a game with one folder (asking first). Its mods stay installed.</summary>
-    public static async Task<bool> DeleteModlistAsync(AppServices services, string gameId, string modlist)
+    public static async Task<bool> DeleteModlistAsync(AppServices services, string gameId, string modlist, Action<JobItem>? started = null)
     {
         if (!await services.Dialogs.ConfirmAsync($"Delete the modlist \"{modlist}\"?",
                 "Its list of mods is deleted; the mods stay installed for your other modlists. If it's the one deployed, the game folder is put back as it was first.",
@@ -281,7 +288,7 @@ internal static class GameAdding
         {
             core.DeleteProfile(gameId, modlist, progress, ct);
             return true;
-        });
+        }, started: started);
         return outcome.Succeeded;
     }
 
@@ -290,7 +297,7 @@ internal static class GameAdding
     /// configs too) or leave the folder; any other game always keeps its folder, with ModIt's files taken out first.
     /// Returns whether it was removed.
     /// </summary>
-    public static async Task<bool> RemoveAsync(AppServices services, string gameId)
+    public static async Task<bool> RemoveAsync(AppServices services, string gameId, Action<JobItem>? started = null)
     {
         var game = services.Core.ResolveGame(gameId);
         var definition = GameDefinition.FromJson(game.DefinitionJson);
@@ -322,7 +329,7 @@ internal static class GameAdding
             deleteFolder = false;
         }
 
-        var outcome = await services.Jobs.Run($"Remove {game.DisplayName}", (core, progress, ct) => core.RemoveGame(gameId, deleteFolder, progress, ct));
+        var outcome = await services.Jobs.Run($"Remove {game.DisplayName}", (core, progress, ct) => core.RemoveGame(gameId, deleteFolder, progress, ct), started: started);
         if (outcome.Succeeded)
         {
             services.Notifications.Show(NotificationLevel.Success, $"{game.DisplayName} removed",
@@ -336,7 +343,7 @@ internal static class GameAdding
     /// Removes every setup of a grouped game type (asking first, and whether to delete their folders too). Returns
     /// whether anything was removed.
     /// </summary>
-    public static async Task<bool> RemoveAllAsync(AppServices services, string typeKey)
+    public static async Task<bool> RemoveAllAsync(AppServices services, string typeKey, Action<JobItem>? started = null)
     {
         var core = services.Core;
         var type = core.Integrations.GameTypes.FirstOrDefault(t => t.Key == typeKey);
@@ -365,7 +372,7 @@ internal static class GameAdding
                 var managed = GameDefinition.FromJson(g.DefinitionJson).Managed;
                 c.RemoveGame(g.GameId, deleteFolders && managed, progress, ct);
             }
-        });
+        }, started: started);
         if (outcome.Succeeded)
         {
             services.Notifications.Show(NotificationLevel.Success, $"{name} removed",

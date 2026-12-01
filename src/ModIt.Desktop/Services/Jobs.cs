@@ -259,10 +259,11 @@ public sealed partial class JobsViewModel(ModItApp core, NotificationsViewModel 
         }
     }
 
-    public Task<JobOutcome<bool>> Run(string title, Action<ModItApp, IProgress<JobProgress>, CancellationToken> work, bool notifySuccess = false, string? source = null) =>
+    public Task<JobOutcome<bool>> Run(string title, Action<ModItApp, IProgress<JobProgress>, CancellationToken> work, bool notifySuccess = false, string? source = null,
+        Action<JobItem>? started = null) =>
         Run(title, (c, p, t) =>
         {
             work(c, p, t);
             return true;
-        }, notifySuccess, source);
+        }, notifySuccess, source, started);
 }
