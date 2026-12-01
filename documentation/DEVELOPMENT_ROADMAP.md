@@ -327,7 +327,7 @@ integration.
 | Red Dead Redemption 2 / Red Dead Online | Story mode only. Modding Red Dead Online can get accounts banned, so ModIt should never deploy mods for online play |
 | Dark Messiah of Might and Magic | |
 | Cyberpunk 2077 | |
-| S.T.A.L.K.E.R. | Which games to confirm: Shadow of Chernobyl, Clear Sky, Call of Pripyat, or all three |
+| S.T.A.L.K.E.R. Anomaly | A free standalone game built on Call of Pripyat, not sold on Steam. It and its mods come mostly from ModDB, and mods overwrite files in its `gamedata` folder |
 | S.T.A.L.K.E.R. 2 | |
 | Fallout 3 | Plugin load order, like Skyrim |
 | Fallout: New Vegas | Plugin load order, like Skyrim |
