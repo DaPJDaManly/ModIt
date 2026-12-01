@@ -9,7 +9,9 @@ computers and work straight on `main`. Read `CONTRIBUTING.md` for the project ov
 Whenever you're asked to change the project, do the whole routine without asking for permission at each step:
 
 1. **Get the latest first**, before touching any file: `git pull --rebase origin main`.
-2. **Make the change**, with a test for each feature or fix.
+2. **Make the change**, with a test for each feature or fix. If it changes what people see or can do, add a short
+   plain-words entry at the top of `documentation/WHATS_NEW.md` (ModIt shows it once after the update; never edit a
+   heading that's already pushed).
 3. **Run the tests**: `dotnet test --solution ModIt.slnx`.
 4. **If they pass, commit and push** to `main`: `git push origin main`.
 

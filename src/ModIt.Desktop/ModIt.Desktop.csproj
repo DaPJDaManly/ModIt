@@ -31,4 +31,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="ModIt.Desktop.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Release notes shown once after an update (documentation/WHATS_NEW.md; see Services/WhatsNew.cs). -->
+    <EmbeddedResource Include="..\..\documentation\WHATS_NEW.md" LogicalName="ModIt.Desktop.WhatsNew.md" Link="WHATS_NEW.md" />
+  </ItemGroup>
 </Project>

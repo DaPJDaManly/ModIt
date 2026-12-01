@@ -165,6 +165,15 @@ public sealed class FakeDialogs : IDialogService
     public List<string> OpenedFolders { get; } = [];
 
     public void OpenFolder(string path) => OpenedFolders.Add(path);
+
+    /// <summary>Information shown with one button (title, message).</summary>
+    public List<(string Title, string Message)> InfoShown { get; } = [];
+
+    public Task ShowInfoAsync(string title, string message, string buttonText)
+    {
+        InfoShown.Add((title, message));
+        return Task.CompletedTask;
+    }
 }
 
 public sealed class FakeTheme : IThemeService

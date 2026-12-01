@@ -27,6 +27,9 @@ public interface IDialogService
     /// <summary>Reads the clipboard's text. Only called when the user clicks a button that says it pastes (e.g. Paste code).</summary>
     Task<string?> PasteTextAsync() => Task.FromResult<string?>(null);
 
+    /// <summary>Shows information with one button (e.g. "Got it"); returns when it's closed.</summary>
+    Task ShowInfoAsync(string title, string message, string buttonText) => Task.CompletedTask;
+
     /// <summary>Shows a folder in File Explorer.</summary>
     void OpenFolder(string path)
     {
@@ -67,6 +70,9 @@ public sealed partial class DialogViewModel : ObservableObject
     public IReadOnlyList<string> Options { get; init; } = [];
 
     public bool HasOptions => Options.Count > 0;
+
+    /// <summary>Just information (e.g. what's new): one button, no Cancel.</summary>
+    public bool InfoOnly { get; init; }
 
     [ObservableProperty]
     public partial int SelectedOption { get; set; }
