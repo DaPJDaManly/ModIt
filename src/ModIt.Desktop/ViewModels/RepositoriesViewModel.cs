@@ -85,14 +85,33 @@ public sealed partial class StorageProviderViewModel(AppServices services, strin
             return;
         }
 
+        await AddAsync(repo);
+        NewRepository = "";
+    }
+
+    /// <summary>Whether <paramref name="repo"/> is already in the list.</summary>
+    public bool Contains(string repo) => ReadRepositories().Contains(repo, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Adds a repository to the list (nothing happens if it's already there).</summary>
+    public async Task AddAsync(string repo)
+    {
         var repos = ReadRepositories();
         if (!repos.Contains(repo, StringComparer.OrdinalIgnoreCase))
         {
             repos.Add(repo);
             await SaveRepositoriesAsync(repos);
         }
+    }
 
-        NewRepository = "";
+    /// <summary>Copies a code for the repository, ready to send to friends; pasting it in their ModIt adds it.</summary>
+    [RelayCommand]
+    private async Task ShareCode(RepositoryRowViewModel row)
+    {
+        var code = RepositoryCode.Encode(PluginId, row.Name);
+        await services.Dialogs.CopyTextAsync(
+            $"ModIt repository code for {row.Name}:\n{code}\nTo add it: open ModIt, go to Repositories and click Paste code.");
+        services.Notifications.Show(NotificationLevel.Success, "Code copied",
+            $"Send it to your friends. In ModIt they open Repositories and click Paste code to add {row.Name}.");
     }
 
     [RelayCommand]
@@ -190,5 +209,46 @@ public sealed partial class RepositoriesViewModel(AppServices services) : PageVi
         OnPropertyChanged(nameof(HasProviders));
         OnPropertyChanged(nameof(NoProviders));
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Adds the repository in a code a friend sent. The clipboard is read only here, when the user clicks Paste code,
+    /// and only a repository code in it is used; nothing is added without the user confirming the repository's name.
+    /// </summary>
+    [RelayCommand]
+    private async Task PasteCode()
+    {
+        if (RepositoryCode.Find(await Services.Dialogs.PasteTextAsync()) is not { } code)
+        {
+            Services.Notifications.Show(NotificationLevel.Warning, "No repository code to paste",
+                "Copy the whole code your friend sent (it starts with MODIT-R1-), then click Paste code again.");
+            return;
+        }
+
+        var provider = Providers.FirstOrDefault(p => p.PluginId == code.PluginId);
+        var repo = UploadViewModel.NormalizeRepository(code.Target);
+        if (provider is null || repo is null)
+        {
+            Services.Notifications.Show(NotificationLevel.Warning, "This code can't be used here",
+                "It's for a kind of sharing that isn't turned on in your ModIt. Check Plugins, or ask your friend for a new code.");
+            return;
+        }
+
+        if (provider.Contains(repo))
+        {
+            Services.Notifications.Show(NotificationLevel.Info, "Already added", $"{repo} is already in your repositories.");
+            return;
+        }
+
+        if (!await Services.Dialogs.ConfirmAsync($"Add {repo}?",
+                $"Shared through {provider.Name}. Its mods and modlists will show in ModIt for you to download. " +
+                "Only add codes from people you trust: mods are programs that run on your PC.", "Add"))
+        {
+            return;
+        }
+
+        await provider.AddAsync(repo);
+        Services.Notifications.Show(NotificationLevel.Success, $"Added {repo}",
+            "Its mods show on each game's mod tabs, and its modlists under Community Modlists.");
     }
 }

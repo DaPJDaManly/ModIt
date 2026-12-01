@@ -149,6 +149,17 @@ public sealed class FakeDialogs : IDialogService
         CopiedText = text;
         return Task.CompletedTask;
     }
+
+    /// <summary>What the clipboard holds when the app pastes (null: nothing); reading it is counted.</summary>
+    public string? Clipboard { get; set; }
+
+    public int ClipboardReads { get; private set; }
+
+    public Task<string?> PasteTextAsync()
+    {
+        ClipboardReads++;
+        return Task.FromResult(Clipboard);
+    }
 }
 
 public sealed class FakeTheme : IThemeService

@@ -95,6 +95,9 @@ internal sealed class AvaloniaDialogService(Window owner, DialogHost host) : IDi
         }
     }
 
+    public async Task<string?> PasteTextAsync() =>
+        owner.Clipboard is { } clipboard ? await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard) : null;
+
     public async Task<string?> PickArchiveAsync(string title)
     {
         var files = await owner.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions

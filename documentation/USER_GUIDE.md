@@ -174,7 +174,13 @@ own work, or mods you have permission to share.
 
 **First time (once):**
 1. **Create the repository.** On github.com, create a public repository (e.g. `our-mods`) and tick **Add a README file**.
-2. **Add it in ModIt.** On the **Repositories** page, paste its link or `owner/name` and click **Add**. Friends who only want to download add the same repository; they don't need a GitHub account.
+2. **Add it in ModIt.** On the **Repositories** page, paste its link or `owner/name` and click **Add**.
+   - **Share it with friends:** click **Share code** next to the repository and send them what it copies. They copy it,
+     open **Repositories** in ModIt and click **Paste code**, check the name it shows, and click **Add**. Nobody types a
+     name, and friends who only download don't need a GitHub account.
+   - The code only says which repository to add: it isn't a password and doesn't let anyone upload. ModIt reads the
+     clipboard only when **Paste code** is clicked, and ignores anything on it that isn't a repository code.
+   - Only add codes from people you trust: their mods are programs that run on your PC.
 3. **Save a token.** On the **Repositories** page click **Create a token…**:
    - Choose **Only select repositories**, pick your repositories, and set **Contents: Read and write**.
    - Paste the token into **Token** on the **Repositories** page and click **Save**. ModIt keeps it in Windows Credential Manager and never shows it again.

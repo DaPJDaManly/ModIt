@@ -24,6 +24,9 @@ public interface IDialogService
     /// <summary>Puts text on the clipboard.</summary>
     Task CopyTextAsync(string text) => Task.CompletedTask;
 
+    /// <summary>Reads the clipboard's text. Only called when the user clicks a button that says it pastes (e.g. Paste code).</summary>
+    Task<string?> PasteTextAsync() => Task.FromResult<string?>(null);
+
     /// <summary>Shows a form with several settings at once; true when the user saves (the fields then hold the new values).</summary>
     Task<bool> EditSettingsAsync(string title, string? message, IReadOnlyList<ViewModels.SettingFieldViewModel> fields) => Task.FromResult(true);
 }

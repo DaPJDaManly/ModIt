@@ -5,11 +5,16 @@
              x:DataType="vm:RepositoriesViewModel">
   <ScrollViewer>
     <StackPanel Margin="{StaticResource PagePadding}" Spacing="24" MaxWidth="{StaticResource PageMaxWidth}">
-      <StackPanel Spacing="4">
-        <TextBlock Classes="title" Text="Repositories" />
-        <TextBlock Classes="muted" TextWrapping="Wrap"
-                   Text="Where your group shares files and modlists. Add the same repository as your friends to see what they share; a token is only needed to upload." />
-      </StackPanel>
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4" Margin="0,0,16,0">
+          <TextBlock Classes="title" Text="Repositories" />
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Where your group shares files and modlists. Got a code from a friend? Copy it, then click Paste code. A token is only needed to upload." />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="primary" Content="Paste code" VerticalAlignment="Top" IsVisible="{Binding HasProviders}"
+                Command="{Binding PasteCodeCommand}" AutomationProperties.Name="Paste repository code"
+                ToolTip.Tip="Adds the repository in a code a friend sent you (reads your clipboard only when you click)" />
+      </Grid>
 
       <Border Classes="callout warning" IsVisible="{Binding NoProviders}">
         <TextBlock TextWrapping="Wrap" Text="No sharing plugin is turned on. Turn on Group mods (GitHub) in Plugins." />
@@ -25,7 +30,7 @@
               <Border Classes="card">
                 <StackPanel Spacing="12">
                   <TextBlock Classes="subheading" Text="Repositories" />
-                  <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !HasRepositories}" Text="None yet. Add yours, or one a friend shares in." />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !HasRepositories}" Text="None yet. Add yours, or click Paste code with a code a friend sent." />
                   <ItemsControl ItemsSource="{Binding Repositories}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:RepositoryRowViewModel">
@@ -35,6 +40,9 @@
                             <TextBlock Classes="caption" Text="{Binding TokenText}" />
                           </StackPanel>
                           <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                            <Button Classes="subtle" Content="Share code"
+                                    Command="{Binding $parent[ItemsControl].((vm:StorageProviderViewModel)DataContext).ShareCodeCommand}" CommandParameter="{Binding}"
+                                    AutomationProperties.Name="{Binding Name, StringFormat='Copy a code for {0}'}" ToolTip.Tip="Copies a code to send to friends, so they can add this repository" />
                             <Button Classes="subtle" Content="Open"
                                     Command="{Binding $parent[ItemsControl].((vm:StorageProviderViewModel)DataContext).OpenUrlCommand}" CommandParameter="{Binding Url}"
                                     AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}" />
