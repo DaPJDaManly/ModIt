@@ -508,6 +508,12 @@ public sealed record SourceDescribeResult(string DisplayName, IReadOnlyList<Sour
     /// Sorts id, and "tags", Tags ids joined by commas: results have every tag given). None: just relevance, no tags.
     /// </summary>
     public IReadOnlyDictionary<string, BrowseOptionsDto> BrowseOptions { get; init; } = new Dictionary<string, BrowseOptionsDto>();
+
+    /// <summary>
+    /// The source only lists mods, each with a link to its page on the site: ModIt doesn't install from it (e.g. a site
+    /// whose download rules ModIt doesn't support yet). Resolve and download aren't called.
+    /// </summary>
+    public bool BrowseOnly { get; init; }
 }
 
 /// <summary>Sort orders (the first is the default) and tags a source's search offers for one content type.</summary>
@@ -550,9 +556,25 @@ public sealed record SourcePackageDto
 
     /// <summary>Screenshots and other pictures of the package (https), featured first.</summary>
     public IReadOnlyList<string> Images { get; init; } = [];
+
+    /// <summary>Endorsements, likes or similar, when the site counts them.</summary>
+    public long? Endorsements { get; init; }
+
+    /// <summary>When the package was last updated on the site.</summary>
+    public DateTimeOffset? Updated { get; init; }
 }
 
-public sealed record SourceSearchResult(IReadOnlyList<SourcePackageDto> Packages);
+public sealed record SourceSearchResult(IReadOnlyList<SourcePackageDto> Packages)
+{
+    /// <summary>
+    /// Categories this game's results can be narrowed to (passed back in the search context as "category", one id).
+    /// Empty: the source has no categories. Includes the chosen one, so the choice stays listed.
+    /// </summary>
+    public IReadOnlyList<BrowseChoiceDto> Categories { get; init; } = [];
+
+    /// <summary>How many packages match in all, when the site says (results show only the first page).</summary>
+    public long? Total { get; init; }
+}
 
 public sealed record SourceResolveParams(string GameKey, string PackageId, string? Version)
 {

@@ -33,6 +33,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
                         ContentTypes = described.ContentTypes.Where(t => System.Text.RegularExpressions.Regex.IsMatch(t, "^[a-z][a-z0-9-]{0,23}$")).Take(10).DefaultIfEmpty("mod").ToList(),
                         BrowseOptions = described.BrowseOptions.Where(o => described.ContentTypes.Contains(o.Key)).Take(10)
                             .ToDictionary(o => o.Key, o => new BrowseOptions(Choices(o.Value.Sorts), Choices(o.Value.Tags))),
+                        BrowseOnly = described.BrowseOnly,
                     });
                 }
             }
@@ -49,14 +50,33 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
         (choices ?? []).Where(c => System.Text.RegularExpressions.Regex.IsMatch(c.Id, "^[a-z0-9][a-z0-9_-]{0,39}$") && c.Label is { Length: > 0 and <= 40 } && !c.Label.Any(char.IsControl))
             .DistinctBy(c => c.Id).Take(40).Select(c => new BrowseChoice(c.Id, c.Label)).ToList();
 
+    /// <summary>A browse-only source lists mods but never installs them, whatever a caller asks.</summary>
+    private void RequireInstallable(string sourcePluginId)
+    {
+        if (_sources.Any(s => s.PluginId == sourcePluginId && s.BrowseOnly))
+        {
+            throw new ModItException("This mod site is browse-only in ModIt: open the mod's page to download it from the site.");
+        }
+    }
+
     public IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey) =>
         _sources.Where(s => (s.GameKey == gameKey || s.GameKey == "*") && manager.IsUsable(s.PluginId)).ToList();
 
     public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
     {
-        var result = Call<SourceSearchResult>(sourcePluginId, Methods.SourceSearch, new SourceSearchParams(gameKey, query, Math.Clamp(limit, 1, 200)) { Context = context }, SearchTimeout, cancellationToken);
-        return result.Packages.Select(ToPackage).ToList();
+        return SearchPage(sourcePluginId, gameKey, query, limit, cancellationToken, context).Packages;
     }
+
+    public SourceSearchPage SearchPage(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
+    {
+        var result = Call<SourceSearchResult>(sourcePluginId, Methods.SourceSearch, new SourceSearchParams(gameKey, query, Math.Clamp(limit, 1, 200)) { Context = context }, SearchTimeout, cancellationToken);
+        return new SourceSearchPage(result.Packages.Take(200).Select(ToPackage).ToList(), Categories(result.Categories), result.Total is >= 0 ? result.Total : null);
+    }
+
+    /// <summary>Categories as a plugin named them: ids and labels the site uses (spaces, commas, slashes allowed), kept short and printable.</summary>
+    private static List<BrowseChoice> Categories(IReadOnlyList<BrowseChoiceDto>? choices) =>
+        (choices ?? []).Where(c => c.Id is { Length: > 0 and <= 80 } && !c.Id.Any(char.IsControl) && c.Label is { Length: > 0 and <= 60 } && !c.Label.Any(char.IsControl))
+            .DistinctBy(c => c.Id).Take(200).Select(c => new BrowseChoice(c.Id, c.Label)).ToList();
 
     /// <summary>Details of packages by id (e.g. installed mods), at most 100 per call; empty if the source can't list them.</summary>
     public IReadOnlyList<SourcePackage> Packages(string sourcePluginId, string gameKey, IReadOnlyList<string> packageIds, CancellationToken cancellationToken)
@@ -81,6 +101,8 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
     {
         IconUrl = HttpsUrl(p.IconUrl),
         Images = p.Images.Select(HttpsUrl).OfType<string>().Distinct().Take(20).ToList(),
+        Endorsements = p.Endorsements is >= 0 ? p.Endorsements : null,
+        Updated = p.Updated,
     };
 
     private static string? HttpsUrl(string? url) =>
@@ -157,12 +179,14 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
 
     public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
     {
+        RequireInstallable(sourcePluginId);
         var r = Call<SourceReleaseDto>(sourcePluginId, Methods.SourceResolve, new SourceResolveParams(gameKey, packageId, version) { Context = context }, SearchTimeout, cancellationToken);
         return new PackageRelease(r.PackageId, r.Version, r.Dependencies.Select(d => new PackageDependency(d.PackageId, d.Version) { Source = d.Source }).ToList(), r.FileSize) { FileType = r.FileType is { } t && System.Text.RegularExpressions.Regex.IsMatch(t, "^[a-z][a-z0-9-]{0,23}$") ? t : null, Fits = r.Fits };
     }
 
     public IReadOnlyList<SourceVersion> Versions(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
     {
+        RequireInstallable(sourcePluginId);
         var r = Call<SourceVersionsResult>(sourcePluginId, Methods.SourceVersions, new SourceVersionsParams(gameKey, packageId) { Context = context }, SearchTimeout, cancellationToken);
         static string? Label(string? text) => text is { Length: > 0 and <= 200 } && !text.Any(char.IsControl) ? text : null;
         return r.Versions.Select((v, i) => new SourceVersion(v, i < r.Files.Count ? HttpsUrl(r.Files[i]) : null) { Label = i < r.Labels.Count ? Label(r.Labels[i]) : null })
@@ -196,6 +220,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
 
     public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
     {
+        RequireInstallable(sourcePluginId);
         var ticket = Call<DownloadTicket>(sourcePluginId, Methods.SourceDownload, new SourceDownloadParams(gameKey, release.PackageId, release.Version) { Context = context }, TimeSpan.FromSeconds(30), cancellationToken);
         var scope = manager.NetScope(sourcePluginId);
         if (scope.Count == 0)

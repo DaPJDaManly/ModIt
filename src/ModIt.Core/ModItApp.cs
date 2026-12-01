@@ -862,7 +862,7 @@ public sealed class ModItApp
         var gameKey = GameKey(gameId) ?? throw new ModItException("This game wasn't added through a game plugin, so it has no mod sources to check with.");
         var profile = ResolveProfile(gameId, profileName);
         var context = SourceContext(gameId);
-        var available = Sources.SourcesFor(gameKey).Select(s => s.PluginId).ToHashSet(StringComparer.Ordinal);
+        var available = Sources.InstallableFor(gameKey).Select(s => s.PluginId).ToHashSet(StringComparer.Ordinal);
         var rows = Library.ListProfileMods(profile.Id);
         var enabledByName = rows.GroupBy(r => r.ModName, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Any(r => r.Enabled), StringComparer.OrdinalIgnoreCase);
@@ -982,7 +982,7 @@ public sealed class ModItApp
         var profile = ResolveProfile(gameId, profileName);
         var row = Library.ListProfileMods(profile.Id).FirstOrDefault(r => string.Equals(r.ModName, modName, StringComparison.OrdinalIgnoreCase));
         if (row is null || Library.GetLatestProvenance(Library.GetStaging(row.StagingId).ArchiveId) is not { } p
-            || !Sources.SourcesFor(gameKey).Any(s => s.PluginId == p.Source))
+            || !Sources.InstallableFor(gameKey).Any(s => s.PluginId == p.Source))
         {
             return null;
         }
@@ -1318,7 +1318,7 @@ public sealed class ModItApp
         {
             "remove" => action.Mods.Count > 0 && action.Mods.All(names.Contains),
             "change-version" => action.Mods.Count > 0 && SourceOf(gameId, profileName, action.Mods[0]) is not null,
-            "install" => action.ModId is not null && GameKey(gameId) is { } key && Sources.SourcesFor(key).Count > 0,
+            "install" => action.ModId is not null && GameKey(gameId) is { } key && Sources.InstallableFor(key).Count > 0,
             "settings" => true, // opens the game's settings (e.g. to pick another mod loader version)
             _ => false,
         };
@@ -1416,7 +1416,7 @@ public sealed class ModItApp
             case "install":
             {
                 var gameKey = GameKey(gameId)!;
-                var sources = Sources.SourcesFor(gameKey).Select(s => s.PluginId).ToHashSet(StringComparer.Ordinal);
+                var sources = Sources.InstallableFor(gameKey).Select(s => s.PluginId).ToHashSet(StringComparer.Ordinal);
                 var found = FindOnSources(gameKey, sources, action.ModId!, SourceContext(gameId), cancellationToken)
                             ?? throw new ModItException($"No mod site ModIt can use has '{action.ModId}' under that name. Look for it by name and install it from a file.");
                 var result = InstallFromSource(gameId, found.Source, found.PackageId, null, profileName, progress, cancellationToken);
@@ -1596,7 +1596,7 @@ public sealed class ModItApp
 
         // 1. Resolve the dependency closure (depth-first, dependencies before dependents).
         var order = new List<(PackageRelease Release, string? InstalledVersion, bool Dependency, string Source)>();
-        var available = Sources.SourcesFor(gameKey).Select(s => s.PluginId).ToHashSet(StringComparer.Ordinal);
+        var available = Sources.InstallableFor(gameKey).Select(s => s.PluginId).ToHashSet(StringComparer.Ordinal);
         var visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 

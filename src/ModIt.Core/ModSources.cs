@@ -19,6 +19,9 @@ public sealed record ModSourceInfo(string PluginId, string DisplayName, string G
     /// <summary>Per content type: the sort orders and tags its search offers (search context "sort" and "tags").</summary>
     public IReadOnlyDictionary<string, BrowseOptions> BrowseOptions { get; init; } = new Dictionary<string, BrowseOptions>();
 
+    /// <summary>Lists mods with a link to their page only; ModIt can't install from it.</summary>
+    public bool BrowseOnly { get; init; }
+
     private static readonly string[] ModsOnly = ["mod"];
 }
 
@@ -45,7 +48,23 @@ public sealed record SourcePackage(
 
     /// <summary>Screenshots and other pictures (https links), featured first.</summary>
     public IReadOnlyList<string> Images { get; init; } = [];
+
+    /// <summary>Endorsements or likes, when the site counts them.</summary>
+    public long? Endorsements { get; init; }
+
+    /// <summary>When it was last updated on the site.</summary>
+    public DateTimeOffset? Updated { get; init; }
 }
+
+public static class ModSourcesExtensions
+{
+    /// <summary>The game's mod sources that ModIt can install from (not browse-only ones).</summary>
+    public static IReadOnlyList<ModSourceInfo> InstallableFor(this IModSources sources, string gameKey) =>
+        sources.SourcesFor(gameKey).Where(s => !s.BrowseOnly).ToList();
+}
+
+/// <summary>A page of search results, with the categories they can be narrowed to and the total number of matches.</summary>
+public sealed record SourceSearchPage(IReadOnlyList<SourcePackage> Packages, IReadOnlyList<BrowseChoice> Categories, long? Total);
 
 /// <summary>A dependency of a package release: package id plus the version the author pinned.</summary>
 public sealed record PackageDependency(string PackageId, string Version)
@@ -73,6 +92,10 @@ public interface IModSources
     IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey);
 
     IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null);
+
+    /// <summary>Like <see cref="Search"/>, plus the categories the results can be narrowed to ("category" in the context) and the total.</summary>
+    SourceSearchPage SearchPage(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
+        new(Search(sourcePluginId, gameKey, query, limit, cancellationToken, context), [], null);
 
     /// <summary>Details of packages by id (name, summary, icon), e.g. for mods already installed; empty when the source can't look them up.</summary>
     IReadOnlyList<SourcePackage> Packages(string sourcePluginId, string gameKey, IReadOnlyList<string> packageIds, CancellationToken cancellationToken) => [];

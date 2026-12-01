@@ -559,6 +559,58 @@ public sealed class RenderingTests : IDisposable
         Directory.Delete(pictures, recursive: true);
     });
 
+    /// <summary>
+    /// A browse-only mod site (as Nexus Mods is for now): its cards offer View page and never Install or Versions, its
+    /// categories and sort orders narrow the list, and the header says why nothing installs.
+    /// </summary>
+    [Fact]
+    public Task BrowseOnlySource_OffersViewPage_Categories_AndSorts() => Ui.Run(() =>
+    {
+        var source = new BrowseOnlySource();
+        using var env = new DesktopTestEnv(sources: source);
+        File.WriteAllText(Path.Combine(env.GameDir, "Game.exe"), "exe");
+        env.Core.AddGame(BrowseOnlySource.Type, "Test Game", env.GameDir, "tg");
+
+        var shell = new MainWindowViewModel(env.Services, new DialogHost());
+        var window = new MainWindow { DataContext = shell, Width = 1360, Height = 860 };
+        window.Show();
+        shell.OpenGame("tg");
+        var ws = (GameWorkspaceViewModel)shell.CurrentPage!;
+        Ui.Wait(ws.LoadAsync());
+        ws.SelectedSection = ws.Sections.Single(s => s.Kind == "browse");
+        WaitUntil(() => ws.BrowseResults.Count == 3 && ws.HasBrowseCategories);
+
+        Assert.True(ws.IsBrowseOnly);
+        Assert.StartsWith("Browse only: open a mod's page to download it from Mod Site.", ws.BrowseDescription, StringComparison.Ordinal);
+        Assert.Equal(["Most endorsed", "Most downloaded", "Recently updated"], ws.BrowseSorts.Select(s => s.Label));
+        Assert.Equal("endorsements", ws.SelectedBrowseSort?.Id);
+        Assert.Equal(["All categories", "Armour", "Gameplay"], ws.BrowseCategories.Select(c => c.Label));
+        Assert.Equal("Showing the first 3 of 4,326 mods. Search or pick a category to narrow them down.", ws.BrowseStatus);
+        var first = ws.BrowseResults[0];
+        Assert.True(first.BrowseOnly);
+        Assert.False(first.ShowInstall);
+        Assert.False(first.CanInstall);
+        Assert.Equal("98.8k endorsements", first.EndorsementsText);
+        Assert.Equal("Armour", first.Category);
+        Assert.Equal("endorsements", source.Contexts[^1].GetValueOrDefault("sort"));
+        Assert.False(source.Contexts[^1].ContainsKey("category"));
+        Capture(window, "browse-only-source");
+        AssertInteractiveControlsLabelled(window, "browse-only source");
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible),
+            b => b.Content is "Install" or "Versions");
+
+        ws.SelectedBrowseCategory = ws.BrowseCategories.Single(c => c.Id == "Armour");
+        WaitUntil(() => source.Contexts.Count >= 2 && !ws.IsSearching);
+        Assert.Equal("Armour", source.Contexts[^1]["category"]);
+        Assert.Equal("Armour", ws.SelectedBrowseCategory?.Id); // still chosen after the results came back
+
+        ws.SelectedBrowseSort = ws.BrowseSorts.Single(s => s.Id == "downloads");
+        WaitUntil(() => source.Contexts.Count >= 3 && !ws.IsSearching);
+        Assert.Equal("downloads", source.Contexts[^1]["sort"]);
+        Assert.Equal("Armour", source.Contexts[^1]["category"]);
+        window.Close();
+    });
+
     /// <summary>Mod sites (Modrinth) publish pictures as WebP; the app must decode them, and shrug off broken files.</summary>
     [Fact]
     public Task WebpAndBrokenPictures_AreHandled() => Ui.Run(() =>
@@ -613,6 +665,62 @@ public sealed class RenderingTests : IDisposable
             Assert.True(DateTime.UtcNow < until, "Timed out waiting for the page.");
             Ui.Pump(TimeSpan.FromMilliseconds(50));
         }
+    }
+
+    /// <summary>A browse-only mod site with sort orders and categories; installing from it fails.</summary>
+    private sealed class BrowseOnlySource : ModIt.Core.IModSources
+    {
+        public static readonly ModIt.Core.GameTypeDescriptor Type = new("test.game", "tg", "Test Game", null, new Dictionary<string, string> { ["game"] = "" }, "detect")
+        {
+            RequiredFiles = ["Game.exe"],
+        };
+
+        public List<IReadOnlyDictionary<string, string>> Contexts { get; } = [];
+
+        public IReadOnlyList<ModIt.Core.ModSourceInfo> SourcesFor(string gameKey) =>
+        [
+            new("test.modsite", "Mod Site", gameKey)
+            {
+                BrowseOnly = true,
+                BrowseOptions = new Dictionary<string, ModIt.Core.BrowseOptions>
+                {
+                    ["mod"] = new([new("endorsements", "Most endorsed"), new("downloads", "Most downloaded"), new("updated", "Recently updated")], []),
+                },
+            },
+        ];
+
+        public IReadOnlyList<ModIt.Core.SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
+            SearchPage(sourcePluginId, gameKey, query, limit, cancellationToken, context).Packages;
+
+        public ModIt.Core.SourceSearchPage SearchPage(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
+        {
+            lock (Contexts)
+            {
+                Contexts.Add(new Dictionary<string, string>(context ?? new Dictionary<string, string>()));
+            }
+
+            ModIt.Core.SourcePackage Mod(string id, string name, string author, string summary, long endorsements, long downloads, string category) =>
+                new(id, name, author, summary, "1.0", downloads, [category], false, false, $"https://mods.example.test/tg/mods/{id}")
+                {
+                    Endorsements = endorsements,
+                    Updated = new DateTimeOffset(2024, 5, 1, 12, 0, 0, TimeSpan.Zero),
+                };
+
+            return new([
+                Mod("3479", "Immersive Armors", "hothtrooper44", "Adds 55 new armor sets to the game, integrated into the world.", 98_765, 4_500_000, "Armour"),
+                Mod("5000", "Wind Ruler Armor", "Wind Ruler", "A light armor set for adventurers.", 2_000, 300_000, "Armour"),
+                Mod("6000", "Better Combat", "Someone", "Reworks melee combat.", 15_000, 900_000, "Gameplay"),
+            ], [new("Armour", "Armour"), new("Gameplay", "Gameplay")], 4326);
+        }
+
+        public ModIt.Core.PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
+            throw new ModIt.Core.ModItException("browse-only");
+
+        public string Download(string sourcePluginId, string gameKey, ModIt.Core.PackageRelease release, string targetDirectory, IProgress<ModIt.Installation.JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
+            throw new ModIt.Core.ModItException("browse-only");
+
+        public ModIt.Core.ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     /// <summary>A mod source that browses mods, shader packs and resource packs, with generated pictures.</summary>

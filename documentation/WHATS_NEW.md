@@ -3,6 +3,14 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-01 · Nexus Mods browsing
+Version: 0.8.0-alpha
+Summary: Get mods lists Nexus Mods' Skyrim and Morrowind mods, with categories, sort orders and links to each mod's page.
+
+### New Features
+- Nexus Mods Browsing [Skyrim, Morrowind]: Lists mods with their picture, author, endorsements and downloads; View page opens the mod on Nexus Mods.
+- Categories and Sorting [Skyrim, Morrowind]: Narrows the list by Nexus Mods category and sorts it by endorsements, downloads, update date, name and more.
+
 ## 2026-12-01 · App icon and plugin folder safety
 Version: 0.8.0-alpha
 Summary: ModIt has its own icon, and plugins can no longer deploy outside the folders they declare.

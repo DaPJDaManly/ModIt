@@ -15,13 +15,20 @@ public sealed class ScopedHttp
     private const int MaxRedirects = 5;
     private readonly HttpClient _client;
 
-    public ScopedHttp(HttpMessageHandler? handler, string userAgent)
+    /// <param name="applicationName">Sent as Application-Name (with Application-Version) on every request, as some sites ask
+    /// apps to identify themselves; plugins can't set or change these headers.</param>
+    public ScopedHttp(HttpMessageHandler? handler, string userAgent, string? applicationName = null, string? applicationVersion = null)
     {
         _client = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
         {
             Timeout = TimeSpan.FromHours(1), // uploads of large mods; ordinary requests are bounded by their callers
         };
         _client.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
+        if (applicationName is not null && applicationVersion is not null)
+        {
+            _client.DefaultRequestHeaders.Add("Application-Name", applicationName);
+            _client.DefaultRequestHeaders.Add("Application-Version", applicationVersion);
+        }
     }
 
     /// <summary>Sends a GET, following in-scope redirects. Caller disposes the response.</summary>

@@ -153,6 +153,13 @@ folder you want as its own mod.
   - **Install:** **Install** brings in every required dependency.
   - **Pictures:** results show the project's icon, and **N pictures** opens its screenshots full size (← → to flip, Esc to close). Pictures come only from the source's own sites and are checked to be real images before they're shown.
   - **Downloads:** files come from the site itself and are checked against the size and hash it publishes.
+- **Nexus Mods (Skyrim and Morrowind), browse only:** **Get mods** lists Nexus Mods' mods for the game, with their picture,
+  author, endorsements, downloads and last update.
+  - **Category** and **Sort by** work like the site's own (most endorsed, most downloaded, recently updated, newest, name
+    and more). Nexus sends up to 80 mods at a time, so search or pick a category to narrow a big list.
+  - **View page** opens the mod on nexusmods.com. Download it there, then use **Install from file…**. ModIt doesn't
+    sign in to Nexus Mods or download from it yet.
+  - Adult content is never shown.
 - **Install from file…:** any `.zip`, `.7z` or `.rar`, or a `.jar` for Minecraft. ModIt decides where the files go, and tells you about anything unusual:
   - Skyrim FOMOD installers and Minecraft data packs aren't supported yet. ModIt says so instead of guessing.
   - A Minecraft mod made for a different loader gets a warning.
@@ -292,8 +299,8 @@ own work, or mods you have permission to share.
 
 ## 8. Not there yet
 
-- **Skyrim:** Nexus Mods, FOMOD installers, manual load-order editing.
-- **Morrowind:** Nexus Mods and other mod sites, mlox load-order rules, the original engine (Morrowind.exe with MGE XE / MWSE).
+- **Skyrim:** downloading from Nexus Mods (browsing works), FOMOD installers, manual load-order editing.
+- **Morrowind:** downloading from Nexus Mods (browsing works) and other mod sites, mlox load-order rules, the original engine (Morrowind.exe with MGE XE / MWSE).
 - **Minecraft:** CurseForge; installing mod loaders and launching. For now, create an installation in the official launcher and set its game directory to your instance folder.
 - **Releases:** signed releases and automatic updates.
 - **Sharing:** links (`modit://`) and online sharing.

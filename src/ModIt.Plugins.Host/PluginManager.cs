@@ -40,7 +40,10 @@ public sealed record PluginHostOptions
     /// <summary>Identifies ModIt to mod sites with its version and project page, as sites ask (no user data).</summary>
     public string UserAgent { get; init; } = DefaultUserAgent;
 
-    public static string DefaultUserAgent => $"ModIt/{ModIt.Core.ModItApp.AppVersion} (+{ModIt.Core.ModItApp.ProjectUrl})";
+    /// <summary>Sent as the Application-Name header on every plugin request (never blank, never another app's name).</summary>
+    public string ApplicationName { get; init; } = "ModIt";
+
+    public static string DefaultUserAgent =>$"ModIt/{ModIt.Core.ModItApp.AppVersion} (+{ModIt.Core.ModItApp.ProjectUrl})";
 
     /// <summary>Largest mod archive the host will download.</summary>
     public long MaxDownloadBytes { get; init; } = 2L * 1024 * 1024 * 1024;
@@ -120,7 +123,7 @@ public sealed class PluginManager : IAsyncDisposable
         Directory.CreateDirectory(options.PluginsRoot);
         _state = new PluginStateStore(Path.Combine(options.PluginsRoot, "state.json"));
         Audit = new PluginAuditLog(options.LogsRoot);
-        Http = new ScopedHttp(options.HttpHandler, options.UserAgent);
+        Http = new ScopedHttp(options.HttpHandler, options.UserAgent, options.ApplicationName, options.HostVersion);
         LoadRevocations();
     }
 

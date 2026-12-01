@@ -4,7 +4,7 @@ A universal, extensible, user-controlled mod manager for PC games. Licensed unde
 
 **Status: 0.8.0-alpha.** ModIt is an early alpha, tested by a small group. There are no official releases yet, and builds aren't code-signed. To report a security problem, see [SECURITY.md](SECURITY.md).
 
-**Not supported:** Nexus Mods (ModIt doesn't download from Nexus in any way yet; that waits for Nexus to register ModIt as an application), CurseForge downloads, Linux and macOS.
+**Not supported:** downloading from Nexus Mods (ModIt only browses it, through Nexus' public API; downloads wait for Nexus to register ModIt as an application), CurseForge downloads, Linux and macOS.
 
 Implemented so far:
 - **Core engine:** content store, safe archive extraction, transactional deployment with crash recovery, and profiles.
@@ -12,7 +12,7 @@ Implemented so far:
 - **Sandboxed plugin platform.**
 - **First real game:** **R.E.P.O.** (found through Steam, BepInEx layout, launch through Steam) with **Thunderstore** browsing and installation, dependencies included.
 - **Modlists:** every game has a page of modlists. **Share Modlist** uploads one as a `.mwlist` to your group's GitHub repository, **Shared modlists** shows what the group shared, and importing (from there or a `.mwlist` file) is hash-verified with mods fetched from their original sources. You can also import r2modman / Thunderstore Mod Manager profiles and CurseForge modpacks.
-- **Skyrim Special Edition:** found through Steam. Mods go into Data or next to the game (SKSE). The plugin load order is computed from plugin headers and `Plugins.txt` is written at deploy, with diagnostics such as missing masters and plugin limits. Not yet: Nexus Mods, FOMOD installers, or manual load-order editing.
+- **Skyrim Special Edition:** found through Steam. Mods go into Data or next to the game (SKSE). The plugin load order is computed from plugin headers and `Plugins.txt` is written at deploy, with diagnostics such as missing masters and plugin limits. **Nexus Mods** can be browsed by category and sort order, with **View page** to get a mod from the site. Not yet: downloading from Nexus Mods, FOMOD installers, or manual load-order editing.
 - **Minecraft: Java Edition:** instance folders with a chosen mod loader (Fabric, Quilt, NeoForge, Forge) and Minecraft version. **Modrinth** browsing and installation is filtered to that loader and version, with dependencies and SHA-512 checks. Mods are deployed as .jar files; resource and shader packs are supported; Modrinth modpacks (.mrpack) can be imported. Not yet: installing the loader or launching (point an official-launcher installation at the instance folder), CurseForge.
 - **Morrowind through OpenMW:** found through Steam. Mods go into Data Files, and the load order is written to OpenMW's `openmw.cfg` at deploy. OpenMW itself is downloaded from its official releases on the Tools page. Not yet: FOMOD installers, or playing through the original Morrowind.exe.
 - **Tools:** LOOT, xEdit and other tools a game needs are downloaded from their official GitHub releases, after you agree, and run from the Tools page.

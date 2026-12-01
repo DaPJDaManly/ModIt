@@ -166,7 +166,7 @@ public sealed class ModlistService(ModItApp app)
     public IReadOnlyList<string> NotDownloadable(string gameId, string profileName)
     {
         var list = Build(gameId, profileName);
-        var available = app.Sources.SourcesFor(list.Game.Id).Select(s => s.PluginId).ToHashSet(StringComparer.Ordinal);
+        var available = app.Sources.InstallableFor(list.Game.Id).Select(s => s.PluginId).ToHashSet(StringComparer.Ordinal);
         return list.Mods.OrderBy(m => m.Priority)
             .Where(m => !m.Files[0].Sources.Any(s => s["source"]?.GetValue<string>() is { } source && available.Contains(source) && s["package"] is not null))
             .Select(m => m.Name).ToList();
@@ -318,7 +318,7 @@ public sealed class ModlistService(ModItApp app)
             gameProblem = $"This modlist is for {list.Game.DisplayName ?? list.Game.Id}, which isn't added in ModIt yet. Add the game first.";
         }
 
-        var downloadable = app.Sources.SourcesFor(list.Game.Id).Select(s => s.PluginId).ToHashSet(StringComparer.Ordinal);
+        var downloadable = app.Sources.InstallableFor(list.Game.Id).Select(s => s.PluginId).ToHashSet(StringComparer.Ordinal);
         var items = new List<ImportItem>();
         foreach (var mod in list.Mods.OrderBy(m => m.Priority))
         {

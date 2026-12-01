@@ -57,11 +57,33 @@ public sealed partial class BrowseItemViewModel(ModIt.Core.SourcePackage package
 
     public string Version => package.LatestVersion;
 
-    public string DownloadsText => package.Downloads switch
+    public string DownloadsText => $"{Count(package.Downloads)} downloads";
+
+    public bool HasEndorsements => package.Endorsements is not null;
+
+    public string EndorsementsText => $"{Count(package.Endorsements ?? 0)} endorsements";
+
+    public bool HasUpdated => package.Updated is not null;
+
+    public string UpdatedText => package.Updated is { } updated ? $"Updated {updated.ToLocalTime():d MMM yyyy}" : "";
+
+    /// <summary>The site's category for it, when it has exactly one (e.g. "Armour").</summary>
+    public string? Category => package.Categories.Count == 1 && !IsClientSide && !IsServerSide ? package.Categories[0] : null;
+
+    public bool HasCategory => Category is not null;
+
+    /// <summary>The site only lists it: open its page to get it there.</summary>
+    public bool BrowseOnly { get; init; }
+
+    public bool CanInstall => !BrowseOnly;
+
+    public bool ShowInstall => !BrowseOnly && !Installed;
+
+    private static string Count(long n) => n switch
     {
-        >= 1_000_000 => $"{package.Downloads / 1_000_000.0:0.#}M downloads",
-        >= 1_000 => $"{package.Downloads / 1_000.0:0.#}k downloads",
-        _ => $"{package.Downloads} downloads",
+        >= 1_000_000 => $"{n / 1_000_000.0:0.#}M",
+        >= 1_000 => $"{n / 1_000.0:0.#}k",
+        _ => $"{n}",
     };
 
     /// <summary>Only categories the community itself assigned; ModIt doesn't guess client/server compatibility.</summary>
@@ -91,6 +113,7 @@ public sealed partial class BrowseItemViewModel(ModIt.Core.SourcePackage package
     public bool HasIcon => IconPath is not null;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowInstall))]
     public partial bool Installed { get; set; } = installed;
 }
 
@@ -428,6 +451,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             _resultsContent = null;
             OnPropertyChanged(nameof(SearchPlaceholder));
             var run = _searchRun;
+            FillBrowseOptions(SelectedSource); // the tab's default sort, all categories
             RefreshBrowseSources(); // may switch the source, which starts its own search
             if (run == _searchRun)
             {
@@ -911,7 +935,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public ObservableCollection<ModIt.Core.ModSourceInfo> BrowseSources { get; } = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SourceName), nameof(HasSeveralSources))]
+    [NotifyPropertyChangedFor(nameof(SourceName), nameof(HasSeveralSources), nameof(IsBrowseOnly), nameof(BrowseDescription))]
     public partial ModIt.Core.ModSourceInfo? SelectedSource { get; set; }
 
     public bool HasSeveralSources => BrowseSources.Count > 1;
@@ -919,9 +943,103 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     partial void OnSelectedSourceChanged(ModIt.Core.ModSourceInfo? value)
     {
         BrowseResults.Clear();
+        FillBrowseOptions(value);
         if (value is not null && IsBrowse)
         {
             _ = SearchAsync();
+        }
+    }
+
+    /// <summary>The site only lists mods: each links to its page there, and nothing is installed from it.</summary>
+    public bool IsBrowseOnly => SelectedSource?.BrowseOnly == true;
+
+    public string BrowseDescription => IsBrowseOnly
+        ? $"Browse only: open a mod's page to download it from {SourceName}. ModIt can't install from {SourceName} yet."
+        : "Downloaded from the site itself; anything a mod needs comes along automatically.";
+
+    // ------------------------------------------------------------------ sort orders and categories
+
+    /// <summary>The source's sort orders for this tab (the first is its default).</summary>
+    public ObservableCollection<ModIt.Core.BrowseChoice> BrowseSorts { get; } = [];
+
+    [ObservableProperty]
+    public partial ModIt.Core.BrowseChoice? SelectedBrowseSort { get; set; }
+
+    public bool HasBrowseSorts => BrowseSorts.Count > 1;
+
+    /// <summary>Categories the source offers for this game, after "All categories" (empty when it has none).</summary>
+    public ObservableCollection<ModIt.Core.BrowseChoice> BrowseCategories { get; } = [];
+
+    [ObservableProperty]
+    public partial ModIt.Core.BrowseChoice? SelectedBrowseCategory { get; set; }
+
+    public bool HasBrowseCategories => BrowseCategories.Count > 1;
+
+    private static readonly ModIt.Core.BrowseChoice AllCategories = new("", "All categories");
+
+    /// <summary>Set while the pickers are filled in code, so filling them doesn't start searches.</summary>
+    private bool _fillingOptions;
+
+    private void FillBrowseOptions(ModIt.Core.ModSourceInfo? source)
+    {
+        _fillingOptions = true;
+        BrowseSorts.Clear();
+        foreach (var s in source?.BrowseOptions.GetValueOrDefault(BrowseContent)?.Sorts ?? [])
+        {
+            BrowseSorts.Add(s);
+        }
+
+        SelectedBrowseSort = BrowseSorts.FirstOrDefault();
+        BrowseCategories.Clear();
+        SelectedBrowseCategory = null;
+        _fillingOptions = false;
+        OnPropertyChanged(nameof(HasBrowseSorts));
+        OnPropertyChanged(nameof(HasBrowseCategories));
+    }
+
+    /// <summary>The categories a search came back with; the chosen one stays chosen.</summary>
+    private void ShowCategories(IReadOnlyList<ModIt.Core.BrowseChoice> categories)
+    {
+        var chosen = SelectedBrowseCategory?.Id ?? "";
+        _fillingOptions = true;
+        BrowseCategories.Clear();
+        if (categories.Count > 0)
+        {
+            BrowseCategories.Add(AllCategories);
+            foreach (var c in categories)
+            {
+                BrowseCategories.Add(c);
+            }
+        }
+
+        SelectedBrowseCategory = BrowseCategories.FirstOrDefault(c => c.Id == chosen) ?? BrowseCategories.FirstOrDefault();
+        _fillingOptions = false;
+        OnPropertyChanged(nameof(HasBrowseCategories));
+    }
+
+    partial void OnSelectedBrowseSortChanged(ModIt.Core.BrowseChoice? value)
+    {
+        if (!_fillingOptions && value is not null && IsBrowse)
+        {
+            _ = SearchAsync();
+        }
+    }
+
+    partial void OnSelectedBrowseCategoryChanged(ModIt.Core.BrowseChoice? value)
+    {
+        if (!_fillingOptions && value is not null && IsBrowse)
+        {
+            _ = SearchAsync();
+        }
+    }
+
+    /// <summary>Opens the mod's page on its site in the browser (https pages only).</summary>
+    [RelayCommand]
+    private static void OpenBrowsePage(BrowseItemViewModel item)
+    {
+        if (item.WebsiteUrl is { } url && url.StartsWith("https://", StringComparison.Ordinal) && Uri.TryCreate(url, UriKind.Absolute, out _))
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
         }
     }
 
@@ -953,11 +1071,22 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         BrowseStatus = BrowseResults.Count == 0 && SearchText.Length == 0 ? $"Loading {source.DisplayName}…" : "Searching…";
         var query = SearchText;
         var content = BrowseContent;
+        var context = new Dictionary<string, string>(Services.Core.SourceContext(_gameId, content));
+        if (SelectedBrowseSort is { } sort)
+        {
+            context["sort"] = sort.Id;
+        }
+
+        if (SelectedBrowseCategory is { Id.Length: > 0 } category)
+        {
+            context["category"] = category.Id;
+        }
+
         try
         {
-            var (packages, installed) = await Task.Run(() =>
+            var (page, installed) = await Task.Run(() =>
             {
-                var found = Services.Core.Sources.Search(source.PluginId, gameKey, query, 100, CancellationToken.None, Services.Core.SourceContext(_gameId, content));
+                var found = Services.Core.Sources.SearchPage(source.PluginId, gameKey, query, 100, CancellationToken.None, context);
                 return (found, InProfile());
             });
             if (run != _searchRun)
@@ -966,13 +1095,16 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             }
 
             BrowseResults.Clear();
-            foreach (var p in packages.Where(p => !p.Nsfw))
+            foreach (var p in page.Packages.Where(p => !p.Nsfw))
             {
-                BrowseResults.Add(new BrowseItemViewModel(p, installed.Contains(p.PackageId)));
+                BrowseResults.Add(new BrowseItemViewModel(p, !source.BrowseOnly && installed.Contains(p.PackageId)) { BrowseOnly = source.BrowseOnly });
             }
 
+            ShowCategories(page.Categories);
             _resultsContent = content;
-            BrowseStatus = BrowseResults.Count == 0 ? $"No {ContentWord} found." : null;
+            BrowseStatus = BrowseResults.Count == 0 ? $"No {ContentWord} found."
+                : page.Total is long total && total > BrowseResults.Count ? $"Showing the first {BrowseResults.Count} of {total:N0} {ContentWord}. Search or pick a category to narrow them down."
+                : null;
             _ = LoadIconsAsync(source.PluginId, BrowseResults.ToList());
         }
         catch (Exception ex)
@@ -1306,7 +1438,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     }
 
     /// <summary>The game has mod sources, so mods installed from them can be checked for what they require.</summary>
-    public bool CanCheckDependencies => _allSources.Count > 0;
+    public bool CanCheckDependencies => _allSources.Any(s => !s.BrowseOnly);
 
     /// <summary>
     /// Asks each mod's source what it requires and has the game's plugin read the mods' own files; lists what the profile lacks,
