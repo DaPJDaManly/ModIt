@@ -338,6 +338,7 @@ integration.
 | Blade & Sorcery | |
 | Ready or Not | |
 | Dragon Age: Origins | |
+| Far Cry 3 | |
 | Kingdom Come: Deliverance | |
 | Kingdom Come: Deliverance II | |
 | Halo: The Master Chief Collection | Offline only: mods need the anti-cheat turned off, and online play must stay unmodded |
