@@ -10,6 +10,9 @@ internal static class Program
     /// <summary>--developer: allows plugins to run without an OS sandbox where none is available. Off by default.</summary>
     internal static bool DeveloperMode { get; private set; }
 
+    /// <summary>A download link ModIt was started with (--open-link), opened once the window is up.</summary>
+    internal static string? PendingLink { get; set; }
+
     [STAThread]
     public static void Main(string[] args)
     {
@@ -20,6 +23,18 @@ internal static class Program
         }
 
         DeveloperMode = args.Contains("--developer");
+
+        // Started by Windows for a site's download link: hand it to the ModIt already running, or open it once started.
+        var linkIndex = Array.IndexOf(args, "--open-link");
+        if (linkIndex >= 0 && linkIndex + 1 < args.Length)
+        {
+            if (Services.LinkPipe.TrySend(HomeOverride ?? ModIt.Platform.KnownFolders.DefaultModItHome(), args[linkIndex + 1]))
+            {
+                return;
+            }
+
+            PendingLink = args[linkIndex + 1];
+        }
 
         // Crash reports stay on this PC (redacted); the user can include them in a diagnostics bundle.
         var logs = Path.Combine(HomeOverride ?? ModIt.Platform.KnownFolders.DefaultModItHome(), "logs");

@@ -3,6 +3,17 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-03 · Mod Manager Download links
+Version: 0.8.0-alpha
+Summary: Nexus Mods' Mod Manager Download button can install into ModIt, so free accounts can install from Nexus Mods too.
+
+### New Features
+- Mod Manager Download [Skyrim, Morrowind]: Opens nxm:// links from Nexus Mods in ModIt and installs the file into the modlist chosen.
+- Download Links: Makes ModIt open a mod site's download links, when turned on from the site's plugin on the Plugins page.
+
+### Improvements
+- Readable Mod Names [Skyrim, Morrowind]: Names mods installed from Nexus Mods after the mod rather than its number.
+
 ## 2026-12-03 · Nexus Mods installs for testers
 Version: 0.8.0-alpha
 Summary: Testers can install Nexus Mods files with their own personal API key while ModIt awaits registration with Nexus Mods.

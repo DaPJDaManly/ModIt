@@ -63,6 +63,7 @@ public sealed partial class NexusSource : SourcePlugin
         Task.FromResult(new SourceDescribeResult("Nexus Mods", Games.Keys.Select(k => new SourceGameDto(k, null)).ToList(), "https://help.nexusmods.com/article/114-api-acceptable-use-policy")
         {
             InstallsNeed = "apikey", // browse-only until the user saves a key
+            LinkSchemes = ["nxm"], // the site's Mod Manager Download button
             BrowseOptions = new Dictionary<string, BrowseOptionsDto> { ["mod"] = new(Sorts, []) },
         });
 
@@ -89,7 +90,7 @@ public sealed partial class NexusSource : SourcePlugin
             var name = Text(node["name"]) ?? $"Mod {modId}";
             packages.Add(new SourcePackageDto
             {
-                PackageId = modId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                PackageId = PackageIdFor(name, modId),
                 Name = name,
                 Owner = Text(node["author"]) ?? Text(node["uploader"]?["name"]) ?? "",
                 Summary = Text(node["summary"]),
@@ -379,9 +380,119 @@ public sealed partial class NexusSource : SourcePlugin
         Games.TryGetValue(gameKey, out var domain) ? domain
             : throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"Nexus Mods isn't set up for '{gameKey}'.", "MIT-SOURCE-UNSUPPORTED");
 
-    private static int ModIdOf(string packageId) =>
-        int.TryParse(packageId, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0 ? id
-            : throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"'{(packageId.Length > 20 ? packageId[..20] : packageId)}' isn't a Nexus Mods mod id.", "MIT-SOURCE-NOT-FOUND");
+    /// <summary>
+    /// The package id ModIt names the mod by: its name as a readable slug, then its Nexus mod id ("Immersive-Armors-3479"),
+    /// so modlists show what the mod is. Only the trailing id is used to reach Nexus.
+    /// </summary>
+    public static string PackageIdFor(string name, int modId)
+    {
+        var slug = SlugRun().Replace(new string(name.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()), "-").Trim('-');
+        if (slug.Length > 60)
+        {
+            slug = slug[..60].TrimEnd('-');
+        }
+
+        var id = modId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return slug.Length == 0 ? id : $"{slug}-{id}";
+    }
+
+    [GeneratedRegex("-{2,}")]
+    private static partial Regex SlugRun();
+
+    /// <summary>The Nexus mod id at the end of a package id ("Immersive-Armors-3479"), or a plain mod id.</summary>
+    public static int ModIdOf(string packageId)
+    {
+        var match = ModIdPattern().Match(packageId);
+        return match.Success && int.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0
+            ? id
+            : throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"'{(packageId.Length > 20 ? packageId[..20] : packageId)}' isn't a Nexus Mods mod.", "MIT-SOURCE-NOT-FOUND");
+    }
+
+    [GeneratedRegex(@"^(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-)?(\d{1,9})$")]
+    private static partial Regex ModIdPattern();
+
+    // ------------------------------------------------------------------ nxm:// links (the site's Mod Manager Download button)
+
+    /// <summary>
+    /// Reads nxm://&lt;game&gt;/mods/&lt;mod id&gt;/files/&lt;file id&gt;?key=…&amp;expires=…: the game, mod and file, and
+    /// the one-time key and expiry Nexus gives a free account for that one download. The mod's name and the file are
+    /// looked up so the user can see what they're installing before anything is downloaded.
+    /// </summary>
+    public override async Task<SourceLinkDto> OpenLinkAsync(SourceOpenLinkParams request, CancellationToken cancellationToken)
+    {
+        var link = ParseNxm(request.Url)
+                   ?? throw new RpcErrorException(RpcErrorCodes.InvalidParams, "That isn't a Nexus Mods download link ModIt can open.", "MIT-SOURCE-BAD-LINK");
+        var gameKey = Games.FirstOrDefault(g => g.Value == link.Domain).Key
+                      ?? throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"ModIt doesn't support that game on Nexus Mods yet ({link.Domain}).", "MIT-SOURCE-UNSUPPORTED");
+        if (link.Expires is long expires && DateTimeOffset.FromUnixTimeSeconds(expires) < DateTimeOffset.UtcNow)
+        {
+            throw new RpcErrorException(RpcErrorCodes.ApplicationError, "That Nexus Mods download link has expired. Click Mod Manager Download on the site again.", "MIT-SOURCE-BAD-LINK");
+        }
+
+        var mod = await GetV1Async($"games/{link.Domain}/mods/{link.ModId}.json", "look up the mod", cancellationToken);
+        var name = Text(mod["name"]) ?? $"Mod {link.ModId}";
+        var files = await FilesAsync(link.Domain, link.ModId, cancellationToken);
+        var file = files.FirstOrDefault(f => f.FileId == link.FileId)
+                   ?? throw new RpcErrorException(RpcErrorCodes.ApplicationError, "That file is no longer available on Nexus Mods (it may have been archived or removed).", "MIT-SOURCE-NOT-FOUND");
+
+        var context = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (link.Key is not null && link.Expires is long until)
+        {
+            context["nxmKey"] = link.Key;
+            context["nxmExpires"] = until.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return new SourceLinkDto(gameKey, PackageIdFor(name, link.ModId), file.Token, name) { Label = file.Label, Context = context };
+    }
+
+    public sealed record NxmLink(string Domain, int ModId, long FileId, string? Key, long? Expires);
+
+    /// <summary>The parts of an nxm:// link, or null when it isn't one (any other shape, or a key or expiry that isn't plain).</summary>
+    public static NxmLink? ParseNxm(string url)
+    {
+        if (url.Length > 1024 || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || !uri.Scheme.Equals("nxm", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var path = NxmPath().Match(uri.AbsolutePath);
+        var domain = uri.Host.ToLowerInvariant();
+        if (!path.Success || !NxmDomain().IsMatch(domain) ||
+            !int.TryParse(path.Groups[1].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var modId) || modId <= 0 ||
+            !long.TryParse(path.Groups[2].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var fileId) || fileId <= 0)
+        {
+            return null;
+        }
+
+        string? key = null;
+        long? expires = null;
+        foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = pair.Split('=', 2);
+            var value = parts.Length == 2 ? Uri.UnescapeDataString(parts[1]) : "";
+            switch (parts[0])
+            {
+                case "key" when NxmValue().IsMatch(value):
+                    key = value;
+                    break;
+                case "key":
+                    return null;
+                case "expires" when long.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var at):
+                    expires = at;
+                    break;
+                case "expires":
+                    return null;
+            }
+        }
+
+        return new NxmLink(domain, modId, fileId, key, expires);
+    }
+
+    [GeneratedRegex(@"^/mods/(\d{1,9})/files/(\d{1,12})/?$")]
+    private static partial Regex NxmPath();
+
+    [GeneratedRegex(@"^[a-z0-9]{1,40}$")]
+    private static partial Regex NxmDomain();
 
     /// <summary>
     /// A GET to the v1 API with the user's key (the host adds it in the "apikey" header; this plugin never sees it).
@@ -412,7 +523,7 @@ public sealed partial class NexusSource : SourcePlugin
                     "Nexus Mods didn't accept your API key. Check it on the Plugins page (Nexus Mods → Personal API key).", "MIT-SOURCE-AUTH");
             case 403 when premiumOnly:
                 throw new RpcErrorException(RpcErrorCodes.ApplicationError,
-                    "Nexus Mods only lets Premium members download straight from an app. Download this file from the mod's page on nexusmods.com, then use Install from file….",
+                    "Nexus Mods only lets Premium members download straight from an app. On the mod's Files tab on nexusmods.com, click Mod Manager Download instead (first let ModIt open nxm:// links on the Plugins page), or download the file and use Install from file….",
                     "MIT-SOURCE-PREMIUM-ONLY");
             case 403:
                 throw new RpcErrorException(RpcErrorCodes.ApplicationError, $"Nexus Mods refused to {doing} (the mod may be hidden or under moderation).", "MIT-SOURCE-AUTH");

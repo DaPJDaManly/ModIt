@@ -1588,7 +1588,8 @@ public sealed class ModItApp
     }
 
     public SourceInstallResult InstallFromSource(string gameId, string sourcePluginId, string packageId, string? version = null,
-        string? addToProfile = null, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default, string? contentType = null)
+        string? addToProfile = null, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default, string? contentType = null,
+        IReadOnlyDictionary<string, string>? linkContext = null)
     {
         var game = ResolveGame(gameId);
         var gameKey = GameKey(gameId) ?? throw new ModItException("This game wasn't added through a game plugin, so it has no mod sources.");
@@ -1684,7 +1685,11 @@ public sealed class ModItApp
                 progress?.Report(new JobProgress("install", ++i, order.Count, release.PackageId));
                 if (installedVersion is null)
                 {
-                    var file = Sources.Download(source, gameKey, release, downloadDir, progress, cancellationToken, context);
+                    // A download link's context (e.g. its one-time key) is for the file it named only, not its dependencies.
+                    var downloadContext = linkContext is { Count: > 0 } && !isDependency && source == sourcePluginId
+                        ? new Dictionary<string, string>(context.Concat(linkContext.Where(l => !context.ContainsKey(l.Key))).ToDictionary(c => c.Key, c => c.Value), StringComparer.Ordinal)
+                        : context;
+                    var file = Sources.Download(source, gameKey, release, downloadDir, progress, cancellationToken, downloadContext);
                     var origin = new ArchiveOrigin(source,
                         JsonSerializer.Serialize(new { package = release.PackageId, version = release.Version }), "direct");
                     InstallMod(gameId, file, release.PackageId, release.Version, null, cancellationToken, $"{release.PackageId}-{release.Version}", origin, release.FileType);

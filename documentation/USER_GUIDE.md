@@ -164,10 +164,15 @@ folder you want as its own mod.
     The key is kept in Windows Credential Manager, only sent to Nexus Mods' API, and never given to the plugin. Nexus
     allows personal keys only while an app is being tested, so this is for testers until ModIt is registered with Nexus
     Mods and you can sign in instead. Never share your key.
-  - **Premium and free accounts:** Nexus only lets Premium members download straight from an app. With a free account,
-    Install says so; download from the site for now and use **Install from file…**.
+  - **Premium and free accounts:** Nexus only lets Premium members download straight from an app. With a free account
+    (or any account), use the site's own button instead: on the **Plugins** page, under **Nexus Mods → Download links**,
+    choose **Open with ModIt** for `nxm://` links (this takes over from Vortex or Mod Organizer 2 if one of them opened
+    them; **Stop opening with ModIt** removes ModIt's registration, and that program takes the links back the next time
+    you set it up to). Then click **Mod Manager Download** on a mod's **Files** tab:
+    ModIt comes to the front, shows the mod and file, and asks which modlist to add it to. Nothing is downloaded until
+    you choose. If ModIt isn't running, the link starts it.
   - **Limits:** Nexus allows 2,500 requests a day per account, then 100 an hour. Browsing doesn't count; installing a
-    mod uses two. If you reach a limit, ModIt says which one and when it resets.
+    mod uses two (three from a Mod Manager Download button). If you reach a limit, ModIt says which one and when it resets.
   - Adult content is never shown.
 - **Install from file…:** any `.zip`, `.7z` or `.rar`, or a `.jar` for Minecraft. ModIt decides where the files go, and tells you about anything unusual:
   - Skyrim FOMOD installers and Minecraft data packs aren't supported yet. ModIt says so instead of guessing.
@@ -308,8 +313,8 @@ own work, or mods you have permission to share.
 
 ## 8. Not there yet
 
-- **Skyrim:** installing from Nexus Mods without a personal API key (signing in comes once Nexus registers ModIt), `nxm://` Mod Manager Download links, FOMOD installers, manual load-order editing.
-- **Morrowind:** installing from Nexus Mods without a personal API key, `nxm://` links, other mod sites, mlox load-order rules, the original engine (Morrowind.exe with MGE XE / MWSE).
+- **Skyrim:** installing from Nexus Mods without a personal API key (signing in comes once Nexus registers ModIt), FOMOD installers, manual load-order editing.
+- **Morrowind:** installing from Nexus Mods without a personal API key, other mod sites, mlox load-order rules, the original engine (Morrowind.exe with MGE XE / MWSE).
 - **Minecraft:** CurseForge; installing mod loaders and launching. For now, create an installation in the official launcher and set its game directory to your instance folder.
 - **Releases:** signed releases and automatic updates.
 - **Sharing:** links (`modit://`) and online sharing.

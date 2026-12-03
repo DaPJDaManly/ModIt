@@ -144,6 +144,10 @@ public abstract class SourcePlugin : PluginBase
     public virtual Task<SourceReadProfileResult> ReadProfileAsync(SourceReadProfileParams request, CancellationToken cancellationToken) =>
         throw new RpcErrorException(RpcErrorCodes.MethodNotFound, "This source can't import other managers' profiles.", ErrorCodes.NotSupported);
 
+    /// <summary>Optional: reads a download link the site opened in ModIt (one of SourceDescribeResult.LinkSchemes).</summary>
+    public virtual Task<SourceLinkDto> OpenLinkAsync(SourceOpenLinkParams request, CancellationToken cancellationToken) =>
+        throw new RpcErrorException(RpcErrorCodes.MethodNotFound, "This source doesn't open links.", ErrorCodes.NotSupported);
+
     /// <summary>Optional: posts a mod (set SourceDescribeResult.CanPublish). The file is readable through request.FileHandle.</summary>
     public virtual Task<SourcePublishResult> PublishAsync(SourcePublishParams request, CancellationToken cancellationToken) =>
         throw new RpcErrorException(RpcErrorCodes.MethodNotFound, "This source doesn't accept posted mods.", ErrorCodes.NotSupported);
@@ -228,6 +232,8 @@ public static class PluginRuntime
                 return Serialize(await source.VersionsAsync(Deserialize<SourceVersionsParams>(parameters), ct).ConfigureAwait(false));
             case Methods.SourceDownload when plugin is SourcePlugin source:
                 return Serialize(await source.DownloadAsync(Deserialize<SourceDownloadParams>(parameters), ct).ConfigureAwait(false));
+            case Methods.SourceOpenLink when plugin is SourcePlugin source:
+                return Serialize(await source.OpenLinkAsync(Deserialize<SourceOpenLinkParams>(parameters), ct).ConfigureAwait(false));
             case Methods.SourceReadProfile when plugin is SourcePlugin source:
                 return Serialize(await source.ReadProfileAsync(Deserialize<SourceReadProfileParams>(parameters), ct).ConfigureAwait(false));
             case Methods.SourcePublish when plugin is SourcePlugin source:

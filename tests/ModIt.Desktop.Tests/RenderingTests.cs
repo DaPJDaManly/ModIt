@@ -922,6 +922,38 @@ public sealed class RenderingTests : IDisposable
         reposWindow.Close();
     });
 
+    /// <summary>
+    /// A source plugin's download-link card: one scheme another program opens (offering to open it with ModIt), one ModIt
+    /// opens (offering to stop). MODIT_SCREENSHOTS=dir saves page-plugins-links.png.
+    /// </summary>
+    [Fact]
+    public Task PluginsPage_ShowsDownloadLinkSchemes() => Ui.Run(() =>
+    {
+        var page = new PluginsViewModel(_env.Services);
+        Ui.Wait(page.LoadAsync());
+        var info = _env.Plugins!.List().First();
+        var item = new PluginItemViewModel(page, info, [])
+        {
+            Links =
+            [
+                new LinkSchemeItemViewModel(page, "Example Mods", "exm", available: true, registered: false, otherProgram: "Vortex.exe"),
+                new LinkSchemeItemViewModel(page, "Example Mods", "exmb", available: true, registered: true, otherProgram: null),
+            ],
+        };
+        page.Plugins.Add(item);
+        page.VisiblePlugins.Add(item);
+        page.SelectedPlugin = item;
+        Assert.True(item.Links[0].CanRegister);
+        Assert.Contains("Vortex.exe opens these links now", item.Links[0].Status, StringComparison.Ordinal);
+        Assert.True(item.Links[1].CanUnregister);
+
+        var window = new Window { Content = new PluginsView { DataContext = page }, Width = 1200, Height = 1400 };
+        window.Show();
+        Capture(window, "page-plugins-links");
+        AssertInteractiveControlsLabelled(window, "plugins page");
+        window.Close();
+    });
+
     internal static void Capture(Window window, string name)
     {
         Ui.Pump(TimeSpan.FromMilliseconds(300)); // page cross-fade + layout

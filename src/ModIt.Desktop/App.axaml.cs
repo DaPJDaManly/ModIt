@@ -49,7 +49,25 @@ public partial class App : Application
             var window = new MainWindow();
             var dialogHost = new DialogHost();
             var services = new AppServices(core, new AvaloniaDialogService(window, dialogHost), new AvaloniaThemeService(this),
-                plugins: plugins, gameIntegrations: integrations, modSources: sources);
+                plugins: plugins, gameIntegrations: integrations, modSources: sources)
+            {
+                LinkHandlers = OperatingSystem.IsWindows() && Environment.ProcessPath is { } exe && Path.GetFileNameWithoutExtension(exe).Equals("ModIt", StringComparison.OrdinalIgnoreCase)
+                    ? new WindowsLinkHandlers(exe, Program.HomeOverride)
+                    : null, // only the real ModIt.exe can be registered (not dotnet.exe during development)
+            };
+
+            // Download links a site opens while ModIt runs (sent by the copy Windows starts for them) or that started it.
+            var linkPipe = new LinkPipe(home);
+            void OpenLink(string link) => Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
+            {
+                if (window.WindowState == WindowState.Minimized)
+                {
+                    window.WindowState = WindowState.Normal;
+                }
+
+                window.Activate();
+                await services.Links.OpenAsync(link);
+            });
             var vm = new MainWindowViewModel(services, dialogHost);
             window.DataContext = vm;
             desktop.MainWindow = window;
@@ -63,8 +81,19 @@ public partial class App : Application
                 }
 
                 await WhatsNew.ShowIfNewAsync(services.Dialogs, core.Paths.Home, WhatsNew.BuiltIn(), ModItApp.AppVersion); // once after each update
+
+                linkPipe.Start(OpenLink);
+                if (Program.PendingLink is { } pending)
+                {
+                    Program.PendingLink = null;
+                    OpenLink(pending);
+                }
             };
-            desktop.ShutdownRequested += (_, _) => plugins.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(10));
+            desktop.ShutdownRequested += (_, _) =>
+            {
+                linkPipe.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(2));
+                plugins.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(10));
+            };
         }
 
         base.OnFrameworkInitializationCompleted();

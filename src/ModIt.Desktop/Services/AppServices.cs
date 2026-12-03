@@ -70,6 +70,14 @@ public sealed class AppServices(ModItApp core, IDialogService dialogs, IThemeSer
 
     public IDialogService Dialogs { get; } = dialogs;
 
+    /// <summary>Which download-link schemes Windows opens with ModIt (null where that isn't available).</summary>
+    public ILinkHandlers? LinkHandlers { get; init; }
+
+    private DownloadLinkOpener? _links;
+
+    /// <summary>Opens download links sites send to ModIt (after the user confirms).</summary>
+    public DownloadLinkOpener Links => _links ??= new DownloadLinkOpener(this);
+
     public IThemeService Theme { get; } = theme;
 
     public NotificationsViewModel Notifications { get; } = notifications ?? new NotificationsViewModel();

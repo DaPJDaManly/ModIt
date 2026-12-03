@@ -190,6 +190,41 @@ public sealed partial class PluginItemViewModel : ObservableObject
 
     [RelayCommand]
     private Task RemoveSecret(PluginSettingItemViewModel setting) => _owner.RemoveSecretAsync(this, setting);
+
+    /// <summary>The source's download-link schemes and whether this ModIt opens each one.</summary>
+    public IReadOnlyList<LinkSchemeItemViewModel> Links { get; init; } = [];
+
+    public bool HasLinks => Links.Count > 0;
+}
+
+/// <summary>One download-link scheme a source plugin can open ("nxm"), and whether Windows opens it with this ModIt.</summary>
+public sealed partial class LinkSchemeItemViewModel(PluginsViewModel owner, string pluginName, string scheme, bool available, bool registered, string? otherProgram) : ObservableObject
+{
+    public string Scheme { get; } = scheme;
+
+    public string Title => $"{Scheme}:// download links";
+
+    public string Status => !available
+        ? "Only the installed ModIt.exe can open download links (not a development build)."
+        : registered
+            ? $"ModIt opens these links: the site's mod manager download buttons install straight into a modlist you choose."
+            : OtherProgram is { } other
+                ? $"{other} opens these links now. Let ModIt open them to install from the site's mod manager download buttons."
+                : $"Let ModIt open these links to install from {PluginName}'s mod manager download buttons.";
+
+    public bool CanRegister => available && !registered;
+
+    public bool CanUnregister => available && registered;
+
+    public string PluginName { get; } = pluginName;
+
+    public string? OtherProgram { get; } = otherProgram;
+
+    [RelayCommand]
+    private Task Register() => owner.RegisterLinksAsync(this);
+
+    [RelayCommand]
+    private Task Unregister() => owner.UnregisterLinksAsync(this);
 }
 
 /// <summary>Installed plugins: what they are, whether they run sandboxed, what they may do, and what they did.</summary>
@@ -265,7 +300,7 @@ public sealed partial class PluginsViewModel(AppServices services) : PageViewMod
         Plugins.Clear();
         foreach (var (info, audit) in items)
         {
-            Plugins.Add(new PluginItemViewModel(this, info, audit));
+            Plugins.Add(new PluginItemViewModel(this, info, audit) { Links = LinksFor(info) });
         }
 
         SelectedPlugin = null;
@@ -374,6 +409,66 @@ public sealed partial class PluginsViewModel(AppServices services) : PageViewMod
             await Services.RefreshGameTypesAsync();
             await LoadAsync();
         }
+    }
+
+    /// <summary>The download-link schemes a source plugin declares, with whether this ModIt opens them.</summary>
+    private List<LinkSchemeItemViewModel> LinksFor(PluginInfo info)
+    {
+        var schemes = Services.ModSources?.All.Where(s => s.PluginId == info.Id).SelectMany(s => s.LinkSchemes).Distinct(StringComparer.Ordinal).ToList() ?? [];
+        var handlers = Services.LinkHandlers;
+        return schemes.Select(s =>
+        {
+            var registered = false;
+            string? other = null;
+            try
+            {
+                registered = handlers?.IsRegistered(s) == true;
+                other = handlers?.OtherProgram(s);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+            {
+            }
+
+            return new LinkSchemeItemViewModel(this, info.Name, s, handlers is not null, registered, other);
+        }).ToList();
+    }
+
+    internal async Task RegisterLinksAsync(LinkSchemeItemViewModel link)
+    {
+        if (Services.LinkHandlers is not { } handlers)
+        {
+            return;
+        }
+
+        var replacing = link.OtherProgram is { } other
+            ? $" {other} opens them now; ModIt takes over until you turn this off here or set it up again in {other}."
+            : "";
+        var ok = await Services.Dialogs.ConfirmAsync($"Open {link.Scheme}:// links with ModIt?",
+            $"Clicking a mod manager download button on {link.PluginName}'s site will open ModIt, which shows you the mod and file and asks which modlist to add it to before downloading anything.{replacing}",
+            "Open with ModIt");
+        if (!ok)
+        {
+            return;
+        }
+
+        var outcome = await Services.Jobs.Run($"Open {link.Scheme}:// links with ModIt", (_, _, _) => handlers.Register(link.Scheme, $"{link.PluginName} download link (ModIt)"));
+        if (outcome.Succeeded)
+        {
+            Services.Notifications.Show(NotificationLevel.Success, $"ModIt opens {link.Scheme}:// links", "Use the mod manager download button on the site to install into ModIt.");
+        }
+
+        await LoadAsync();
+    }
+
+    internal async Task UnregisterLinksAsync(LinkSchemeItemViewModel link)
+    {
+        if (Services.LinkHandlers is not { } handlers)
+        {
+            return;
+        }
+
+        await Services.Jobs.Run($"Stop opening {link.Scheme}:// links", (_, _, _) => handlers.Unregister(link.Scheme));
+        await LoadAsync();
     }
 
     internal async Task RemoveSecretAsync(PluginItemViewModel plugin, PluginSettingItemViewModel setting)

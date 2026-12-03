@@ -84,7 +84,7 @@ public sealed class NexusBrowseTests : IAsyncDisposable
 
         Assert.Equal(["Immersive Armors", "Wind Ruler Armor SE"], page.Packages.Select(p => p.Name)); // the adult mod is dropped
         var first = page.Packages[0];
-        Assert.Equal("3479", first.PackageId);
+        Assert.Equal("Immersive-Armors-3479", first.PackageId); // readable in modlists; the trailing id reaches Nexus
         Assert.Equal("https://www.nexusmods.com/skyrimspecialedition/mods/3479", first.WebsiteUrl);
         Assert.Equal("hothtrooper44", first.Owner);
         Assert.Equal("Adds 55 new armor sets & that's it.", first.Summary); // HTML entities and <br> turned into text
@@ -219,7 +219,52 @@ public sealed class NexusBrowseTests : IAsyncDisposable
         Assert.Contains("2,500 Nexus Mods requests for today", limited.Message, StringComparison.Ordinal);
         Assert.Contains("resets at", limited.Message, StringComparison.Ordinal);
 
-        Assert.Contains("isn't a Nexus Mods mod id", Assert.Throws<ModItException>(() => sources.Versions(Source, Skyrim, "../x", CancellationToken.None)).Message, StringComparison.Ordinal);
+        Assert.Contains("isn't a Nexus Mods mod", Assert.Throws<ModItException>(() => sources.Versions(Source, Skyrim, "../x", CancellationToken.None)).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ModManagerDownloadLinks_AreRead_WithTheirOneTimeKey_AndBadOrExpiredLinksAreRefused()
+    {
+        var (_, sources) = Start("free-key");
+        var info = Assert.Single(sources.SourcesFor(Skyrim), s => s.PluginId == Source);
+        Assert.Equal(["nxm"], info.LinkSchemes);
+
+        var expires = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds();
+        var link = sources.OpenLink($"nxm://skyrimspecialedition/mods/3479/files/200?key=abcDEF123_-&expires={expires}&user_id=12345", CancellationToken.None);
+        Assert.Equal(Source, link.SourcePluginId);
+        Assert.Equal(Skyrim, link.GameKey);
+        Assert.Equal("Immersive-Armors-3479", link.PackageId);
+        Assert.Equal("8.0+f200", link.Version);
+        Assert.Equal("Immersive Armors", link.Name);
+        Assert.Equal("Immersive Armors 8.0 · Main file", link.Label);
+        Assert.Equal("abcDEF123_-", link.Context["nxmKey"]);
+        Assert.Equal(expires.ToString(System.Globalization.CultureInfo.InvariantCulture), link.Context["nxmExpires"]);
+        Assert.DoesNotContain("12345", string.Join(",", link.Context.Values), StringComparison.Ordinal); // the user id isn't kept
+
+        // The one-time key reaches the download link request, with the readable package id.
+        var folder = Path.Combine(_root, "downloads");
+        Directory.CreateDirectory(folder);
+        _web.Premium = false;
+        var release = sources.Resolve(Source, Skyrim, link.PackageId, link.Version, CancellationToken.None);
+        sources.Download(Source, Skyrim, release, folder, null, CancellationToken.None, link.Context);
+        Assert.Contains(_web.Requests, r => r.Url.EndsWith($"/files/200/download_link.json?key=abcDEF123_-&expires={expires}", StringComparison.Ordinal));
+
+        string Refused(string url) => Assert.Throws<ModItException>(() => sources.OpenLink(url, CancellationToken.None)).Message;
+        Assert.Contains("expired", Refused($"nxm://skyrimspecialedition/mods/3479/files/200?key=abc&expires={DateTimeOffset.UtcNow.AddMinutes(-1).ToUnixTimeSeconds()}"), StringComparison.Ordinal);
+        Assert.Contains("doesn't support that game", Refused("nxm://fallout4/mods/1/files/2?key=a&expires=" + expires), StringComparison.Ordinal);
+        Assert.Contains("isn't a Nexus Mods download link", Refused("nxm://skyrimspecialedition/collections/abc"), StringComparison.Ordinal);
+        Assert.Contains("isn't a Nexus Mods download link", Refused("nxm://skyrimspecialedition/mods/3479/files/200?key=a%26b%3Dc&expires=1"), StringComparison.Ordinal);
+        Assert.Contains("No mod source", Refused("other://skyrimspecialedition/mods/3479/files/200"), StringComparison.Ordinal);
+        Assert.Contains("isn't one ModIt can open", Refused("nxm://bad link with spaces"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WithoutAKey_ALinkSaysToSaveTheKeyFirst()
+    {
+        var (_, sources) = Start();
+        var message = Assert.Throws<ModItException>(() => sources.OpenLink("nxm://skyrimspecialedition/mods/3479/files/200?key=a&expires=9999999999", CancellationToken.None)).Message;
+        Assert.Contains("save your Personal API key", message, StringComparison.Ordinal);
+        Assert.Empty(_web.Requests);
     }
 
     public async ValueTask DisposeAsync()
@@ -301,6 +346,11 @@ public sealed class NexusBrowseTests : IAsyncDisposable
 
                     var fileId = url.Split("/files/")[1].Split('/')[0];
                     return Json($$"""[{"name":"Nexus CDN","short_name":"Nexus CDN","URI":"https://cf-files.nexus-cdn.com/1704/3479/{{fileId}}/archive.7z?md5=x&expires=1"}]""");
+                }
+
+                if (url.EndsWith("/mods/3479.json", StringComparison.Ordinal))
+                {
+                    return Json("""{"mod_id":3479,"name":"Immersive Armors","summary":"x","version":"8.1","domain_name":"skyrimspecialedition"}""");
                 }
 
                 return Json(Files);

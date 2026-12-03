@@ -37,6 +37,7 @@ public static class Methods
     public const string SourceResolve = "source/resolve";
     public const string SourceVersions = "source/versions";
     public const string SourceDownload = "source/download";
+    public const string SourceOpenLink = "source/openLink";
     public const string SourceReadProfile = "source/readProfile";
     public const string SourcePublish = "source/publish";
 
@@ -520,6 +521,12 @@ public sealed record SourceDescribeResult(string DisplayName, IReadOnlyList<Sour
     /// treats the source as browse-only and says which setting to save.
     /// </summary>
     public string? InstallsNeed { get; init; }
+
+    /// <summary>
+    /// URL schemes of download links the site opens in a mod manager (e.g. a site's "download with manager" button), which
+    /// the user can let ModIt open. Such links are passed to source/openLink. Lowercase letters and digits only.
+    /// </summary>
+    public IReadOnlyList<string> LinkSchemes { get; init; } = [];
 }
 
 /// <summary>Sort orders (the first is the default) and tags a source's search offers for one content type.</summary>
@@ -618,6 +625,20 @@ public sealed record SourceReleaseDto(string PackageId, string Version, IReadOnl
     public bool? Fits { get; init; }
 }
 
+
+/// <summary>A download link the site opened in ModIt (its scheme is one of the source's LinkSchemes).</summary>
+public sealed record SourceOpenLinkParams(string Url);
+
+/// <summary>
+/// What a link asks to install: the game, the package and version, a name and file label to show the user before anything
+/// is installed, and context the source needs to download it (e.g. a one-time key the link carries).
+/// </summary>
+public sealed record SourceLinkDto(string GameKey, string PackageId, string Version, string Name)
+{
+    public string? Label { get; init; }
+
+    public IReadOnlyDictionary<string, string>? Context { get; init; }
+}
 public sealed record SourceDownloadParams(string GameKey, string PackageId, string Version)
 {
     public IReadOnlyDictionary<string, string>? Context { get; init; }

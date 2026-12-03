@@ -39,6 +39,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
                             .ToDictionary(o => o.Key, o => new BrowseOptions(Choices(o.Value.Sorts), Choices(o.Value.Tags))),
                         BrowseOnly = described.BrowseOnly || missing,
                         MissingSetting = missing && !described.BrowseOnly ? needed!.Label : null,
+                        LinkSchemes = described.LinkSchemes.Where(IsSafeScheme).Take(4).ToList(),
                     });
                 }
             }
@@ -54,6 +55,50 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
     private static List<BrowseChoice> Choices(IReadOnlyList<BrowseChoiceDto>? choices) =>
         (choices ?? []).Where(c => System.Text.RegularExpressions.Regex.IsMatch(c.Id, "^[a-z0-9][a-z0-9_-]{0,39}$") && c.Label is { Length: > 0 and <= 40 } && !c.Label.Any(char.IsControl))
             .DistinctBy(c => c.Id).Take(40).Select(c => new BrowseChoice(c.Id, c.Label)).ToList();
+
+    /// <summary>
+    /// A link scheme a source may claim: 2–16 lowercase letters or digits, starting with a letter, and never one of the
+    /// web's or Windows' own schemes.
+    /// </summary>
+    public static bool IsSafeScheme(string scheme) =>
+        System.Text.RegularExpressions.Regex.IsMatch(scheme, "^[a-z][a-z0-9]{1,15}$") &&
+        scheme is not ("http" or "https" or "file" or "ftp" or "mailto" or "javascript" or "data" or "ms" or "search" or "shell" or "steam" or "modit");
+
+    /// <summary>
+    /// Reads a download link with the enabled source that claims its scheme. The source must still serve the game it
+    /// names and be able to install; what it returns is checked before anyone sees it.
+    /// </summary>
+    public SourceLink OpenLink(string url, CancellationToken cancellationToken)
+    {
+        if (url.Length is 0 or > 2048 || url.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            throw new ModItException("That link isn't one ModIt can open.");
+        }
+
+        var scheme = uri.Scheme.ToLowerInvariant();
+        var source = _sources.FirstOrDefault(s => s.LinkSchemes.Contains(scheme) && manager.IsUsable(s.PluginId))
+                     ?? throw new ModItException($"No mod source in ModIt opens {scheme}:// links. Check that its plugin is turned on.");
+        if (source.MissingSetting is { } setting)
+        {
+            throw new ModItException($"To install from {source.DisplayName}, save your {setting} for {source.DisplayName} on the Plugins page first.");
+        }
+
+        RequireInstallable(source.PluginId);
+        var link = Call<SourceLinkDto>(source.PluginId, Methods.SourceOpenLink, new SourceOpenLinkParams(url), SearchTimeout, cancellationToken);
+        var served = _sources.Where(s => s.PluginId == source.PluginId).Select(s => s.GameKey).ToHashSet(StringComparer.Ordinal);
+        static bool Plain(string? text, int max) => text is { Length: > 0 } && text.Length <= max && !text.Any(char.IsControl);
+        if (!served.Contains(link.GameKey) || !Plain(link.PackageId, 120) || !Plain(link.Version, 100) || !Plain(link.Name, 200) ||
+            (link.Label is not null && !Plain(link.Label, 200)))
+        {
+            throw new ModItException($"{source.DisplayName} couldn't read that link.");
+        }
+
+        var context = (link.Context ?? new Dictionary<string, string>())
+            .Where(c => System.Text.RegularExpressions.Regex.IsMatch(c.Key, "^[A-Za-z][A-Za-z0-9]{0,31}$") && Plain(c.Value, 200))
+            .Take(8).ToDictionary(c => c.Key, c => c.Value, StringComparer.Ordinal);
+        manager.Audit.Record(source.PluginId, "link", "opened", $"{scheme}:// → {link.PackageId} {link.Version}");
+        return new SourceLink(source.PluginId, source.DisplayName, link.GameKey, link.PackageId, link.Version, link.Name) { Label = link.Label, Context = context };
+    }
 
     /// <summary>A browse-only source lists mods but never installs them, whatever a caller asks.</summary>
     private void RequireInstallable(string sourcePluginId)

@@ -55,6 +55,31 @@ public sealed class BrowseAndPlayTests : IDisposable
     }
 
     [Fact]
+    public async Task ADownloadLink_ShowsWhatItInstalls_AndInstallsOnlyIntoTheChosenModlist_WithItsOneTimeContext()
+    {
+        var links = new Services.DownloadLinkOpener(_services);
+
+        // Declining the modlist choice installs nothing.
+        _dialogs.Choices.Enqueue(null);
+        await links.OpenAsync("fake://main/1.1.0");
+        Assert.Empty(_sources.Downloads);
+        Assert.Contains(_dialogs.ChooseMessages, m => m.StartsWith("Main (Main file 1.1.0)", StringComparison.Ordinal));
+
+        _dialogs.Choices.Enqueue(0);
+        await links.OpenAsync("fake://main/1.1.0");
+        Assert.Equal(["Test-Lib", "Test-Main"], _sources.Downloads.Select(d => d.PackageId)); // the dependency first
+        Assert.False(_sources.Downloads[0].Context?.ContainsKey("oneTimeKey") ?? false); // the link's key is for its own file only
+        Assert.Equal("k1", _sources.Downloads[1].Context!["oneTimeKey"]);
+        var profile = Assert.Single(_core.Library.ListProfiles(_core.ResolveInstallation("tg").Id));
+        Assert.Equal("Default", profile.Name);
+        Assert.Contains(_core.Library.ListProfileMods(profile.Id), m => m.Version == "1.1.0");
+
+        // A link no source can open is reported, and nothing is installed.
+        await links.OpenAsync("other://nope");
+        Assert.Equal(2, _sources.Downloads.Count);
+    }
+
+    [Fact]
     public void AddGame_RejectsFolderMissingRequiredFiles()
     {
         var empty = Path.Combine(_root, "empty");
@@ -367,8 +392,16 @@ public sealed class BrowseAndPlayTests : IDisposable
         public ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken) =>
             new("Imported", "test", [new ForeignMod("Test-Main", "1.0.0", true)]);
 
+        public List<(string PackageId, IReadOnlyDictionary<string, string>? Context)> Downloads { get; } = [];
+
+        public SourceLink OpenLink(string url, CancellationToken cancellationToken) =>
+            url == "fake://main/1.1.0"
+                ? new SourceLink("test.source", "Fake Source", "test.game:tg", "Test-Main", "1.1.0", "Main") { Label = "Main file 1.1.0", Context = new Dictionary<string, string> { ["oneTimeKey"] = "k1" } }
+                : throw new ModItException("That link isn't one ModIt can open.");
+
         public string Download(string sourcePluginId, string gameKey, PackageRelease release, string targetDirectory, IProgress<JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
         {
+            Downloads.Add((release.PackageId, context));
             var path = Path.Combine(targetDirectory, release.PackageId + ".zip");
             using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
             var name = release.PackageId == "Test-Main" ? "main" : "lib";

@@ -28,7 +28,21 @@ public sealed record ModSourceInfo(string PluginId, string DisplayName, string G
     /// </summary>
     public string? MissingSetting { get; init; }
 
+    /// <summary>URL schemes of the site's "download with a mod manager" links, which the user can let ModIt open.</summary>
+    public IReadOnlyList<string> LinkSchemes { get; init; } = [];
+
     private static readonly string[] ModsOnly = ["mod"];
+}
+
+/// <summary>
+/// A download link a site opened in ModIt: the source, game, mod and file it asks for, what to show the user before
+/// installing (Name, Label), and context the source needs for that one download (e.g. a one-time key from the link).
+/// </summary>
+public sealed record SourceLink(string SourcePluginId, string SourceName, string GameKey, string PackageId, string Version, string Name)
+{
+    public string? Label { get; init; }
+
+    public IReadOnlyDictionary<string, string> Context { get; init; } = new Dictionary<string, string>();
 }
 
 /// <summary>Sort orders (the first is the default) and tags a source's search offers for one content type.</summary>
@@ -102,6 +116,12 @@ public interface IModSources
     /// <summary>Like <see cref="Search"/>, plus the categories the results can be narrowed to ("category" in the context) and the total.</summary>
     SourceSearchPage SearchPage(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
         new(Search(sourcePluginId, gameKey, query, limit, cancellationToken, context), [], null);
+
+    /// <summary>
+    /// Reads a download link a site opened in ModIt (a scheme from <see cref="ModSourceInfo.LinkSchemes"/>): which game,
+    /// mod and file it asks for. Nothing is installed; the caller asks the user first.
+    /// </summary>
+    SourceLink OpenLink(string url, CancellationToken cancellationToken) => throw new ModItException("No mod source opens this kind of link.");
 
     /// <summary>Details of packages by id (name, summary, icon), e.g. for mods already installed; empty when the source can't look them up.</summary>
     IReadOnlyList<SourcePackage> Packages(string sourcePluginId, string gameKey, IReadOnlyList<string> packageIds, CancellationToken cancellationToken) => [];
