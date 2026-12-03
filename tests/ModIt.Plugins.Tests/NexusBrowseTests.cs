@@ -4,6 +4,7 @@ using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json.Nodes;
 using ModIt.Core;
+using ModIt.Platform;
 using ModIt.Platform.Windows;
 using ModIt.Plugins.Host;
 
@@ -24,8 +25,15 @@ public sealed class NexusBrowseTests : IAsyncDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "modit-tests", "nexus-" + Guid.NewGuid().ToString("N")[..10]);
     private PluginManager? _manager;
 
-    private (ModItApp Core, PluginModSources Sources) Start()
+    private readonly InMemorySecretStore _secrets = new();
+
+    private (ModItApp Core, PluginModSources Sources) Start(string? apiKey = null)
     {
+        if (apiKey is not null)
+        {
+            _secrets.Set($"plugins/{Source}/apikey", apiKey);
+        }
+
         var home = Path.Combine(_root, "home");
         _manager = new PluginManager(new PluginHostOptions
         {
@@ -35,6 +43,7 @@ public sealed class NexusBrowseTests : IAsyncDisposable
             BundledDirectories = [Path.Combine(AppContext.BaseDirectory, "plugins")],
             Sandbox = new AppContainerSandbox(),
             HttpHandler = _web,
+            Secrets = _secrets,
         });
         _manager.InstallBundledAndDiscover();
         var sources = new PluginModSources(_manager);
@@ -108,9 +117,12 @@ public sealed class NexusBrowseTests : IAsyncDisposable
     }
 
     [Fact]
-    public void NothingCanBeInstalledOrDownloadedFromNexus()
+    public void WithoutAnApiKey_NothingCanBeInstalledOrDownloadedFromNexus()
     {
         var (_, sources) = Start();
+        var info = Assert.Single(sources.SourcesFor(Skyrim), s => s.PluginId == Source);
+        Assert.True(info.BrowseOnly);
+        Assert.Equal("Personal API key", info.MissingSetting); // the page says which setting to save
         var release = new PackageRelease("3479", "1.0", [], null);
         Assert.Contains("browse-only", Assert.Throws<ModItException>(() => sources.Resolve(Source, Skyrim, "3479", null, CancellationToken.None)).Message, StringComparison.Ordinal);
         Assert.Throws<ModItException>(() => sources.Versions(Source, Skyrim, "3479", CancellationToken.None));
@@ -129,6 +141,85 @@ public sealed class NexusBrowseTests : IAsyncDisposable
         _web.Answer = (HttpStatusCode.TooManyRequests, "{}");
         var limited = Assert.Throws<ModItException>(() => sources.SearchPage(Source, Skyrim, "y", 10, CancellationToken.None));
         Assert.Contains("limiting requests", limited.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WithAnApiKey_TheMainFileIsInstalled_TheKeyGoesOnlyToTheApi_InItsOwnHeader()
+    {
+        var (_, sources) = Start("my-secret-key");
+        var info = Assert.Single(sources.SourcesFor(Skyrim), s => s.PluginId == Source);
+        Assert.False(info.BrowseOnly);
+        Assert.Null(info.MissingSetting);
+
+        // Files, newest main file first; archived files left out; each version names its Nexus file.
+        var versions = sources.Versions(Source, Skyrim, "3479", CancellationToken.None);
+        Assert.Equal(["8.1+f300", "8.0+f200", "1.2-hotfix+f400", "8.1+f310", "7.0+f100"], versions.Select(v => v.Version));
+        Assert.Equal("Immersive Armors 8.1 · Main file", versions[0].Label);
+        Assert.Equal("Patch Pack 1.2 hotfix · Optional file", versions[2].Label);
+
+        var release = sources.Resolve(Source, Skyrim, "3479", null, CancellationToken.None);
+        Assert.Equal("8.1+f300", release.Version); // the file Nexus marks primary
+        Assert.Equal(34, release.FileSize);
+
+        var folder = Path.Combine(_root, "downloads");
+        Directory.CreateDirectory(folder);
+        var path = sources.Download(Source, Skyrim, release, folder, null, CancellationToken.None);
+        Assert.Equal("Immersive Armors 8.1", File.ReadAllText(path)[..20]);
+        Assert.Equal("Immersive_Armors-3479-8-1.7z", Path.GetFileName(path));
+
+        var requests = _web.Requests.ToList();
+        var files = Assert.Single(requests, r => r.Url.EndsWith("/files.json", StringComparison.Ordinal)); // asked once, then cached
+        Assert.Equal("https://api.nexusmods.com/v1/games/skyrimspecialedition/mods/3479/files.json", files.Url);
+        Assert.Equal("my-secret-key", files.Headers["apikey"]);
+        Assert.False(files.Headers.ContainsKey("Authorization"));
+        Assert.Equal("ModIt", files.Headers["Application-Name"]);
+        var link = Assert.Single(requests, r => r.Url.Contains("/download_link.json", StringComparison.Ordinal));
+        Assert.Equal("https://api.nexusmods.com/v1/games/skyrimspecialedition/mods/3479/files/300/download_link.json", link.Url);
+        var cdn = Assert.Single(requests, r => r.Url.StartsWith("https://cf-files.nexus-cdn.com/", StringComparison.Ordinal));
+        Assert.False(cdn.Headers.ContainsKey("apikey")); // never sent to the download server
+        Assert.False(cdn.Headers.ContainsKey("Authorization"));
+        Assert.DoesNotContain(requests, r => r.Body.Contains("my-secret-key", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void FreeAccounts_AreToldToDownloadFromTheSite_AndAOneTimeLinkKeyIsPassedOn()
+    {
+        var (_, sources) = Start("free-key");
+        _web.Premium = false;
+        var release = sources.Resolve(Source, Skyrim, "3479", "8.0+f200", CancellationToken.None);
+        var folder = Path.Combine(_root, "downloads");
+        Directory.CreateDirectory(folder);
+        var refused = Assert.Throws<ModItException>(() => sources.Download(Source, Skyrim, release, folder, null, CancellationToken.None));
+        Assert.Contains("Premium", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("Install from file", refused.Message, StringComparison.Ordinal);
+
+        var path = sources.Download(Source, Skyrim, release, folder, null, CancellationToken.None,
+            new Dictionary<string, string> { ["nxmKey"] = "abcDEF123_-", ["nxmExpires"] = "1767225600" });
+        Assert.True(File.Exists(path));
+        Assert.Contains(_web.Requests, r => r.Url == "https://api.nexusmods.com/v1/games/skyrimspecialedition/mods/3479/files/200/download_link.json?key=abcDEF123_-&expires=1767225600");
+
+        var bad = Assert.Throws<ModItException>(() => sources.Download(Source, Skyrim, release, folder, null, CancellationToken.None,
+            new Dictionary<string, string> { ["nxmKey"] = "a&b=c", ["nxmExpires"] = "1" }));
+        Assert.Contains("isn't valid", bad.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ABadKey_AndUsedUpLimits_AreExplained()
+    {
+        var (_, sources) = Start("wrong-key");
+        _web.V1Answer = (HttpStatusCode.Unauthorized, """{"message":"Please provide a valid API Key"}""", null);
+        Assert.Contains("didn't accept your API key", Assert.Throws<ModItException>(() => sources.Versions(Source, Skyrim, "3479", CancellationToken.None)).Message, StringComparison.Ordinal);
+
+        _web.V1Answer = (HttpStatusCode.TooManyRequests, "{}", new Dictionary<string, string>
+        {
+            ["X-RL-Daily-Limit"] = "2500", ["X-RL-Daily-Remaining"] = "0", ["X-RL-Daily-Reset"] = "2026-12-04 00:00:00 +0000",
+            ["X-RL-Hourly-Limit"] = "100", ["X-RL-Hourly-Remaining"] = "12", ["X-Secret-Other"] = "not passed on",
+        });
+        var limited = Assert.Throws<ModItException>(() => sources.Versions(Source, Skyrim, "3480", CancellationToken.None));
+        Assert.Contains("2,500 Nexus Mods requests for today", limited.Message, StringComparison.Ordinal);
+        Assert.Contains("resets at", limited.Message, StringComparison.Ordinal);
+
+        Assert.Contains("isn't a Nexus Mods mod id", Assert.Throws<ModItException>(() => sources.Versions(Source, Skyrim, "../x", CancellationToken.None)).Message, StringComparison.Ordinal);
     }
 
     public async ValueTask DisposeAsync()
@@ -182,8 +273,62 @@ public sealed class NexusBrowseTests : IAsyncDisposable
 
             var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
             Requests.Enqueue(new Request(request.Method.Method, request.RequestUri!.ToString(), headers, body));
+            var url = request.RequestUri!.ToString();
+            if (url.StartsWith("https://cf-files.nexus-cdn.com/", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(url.Contains("/200/", StringComparison.Ordinal) ? "Immersive Armors 8.0 archive bytes" : "Immersive Armors 8.1 archive bytes") };
+            }
+
+            if (url.StartsWith(V1, StringComparison.Ordinal))
+            {
+                if (V1Answer is { } forced)
+                {
+                    var answer = new HttpResponseMessage(forced.Status) { Content = new StringContent(forced.Body, Encoding.UTF8, "application/json") };
+                    foreach (var (name, value) in forced.Headers ?? [])
+                    {
+                        answer.Headers.TryAddWithoutValidation(name, value);
+                    }
+
+                    return answer;
+                }
+
+                if (url.Contains("/download_link.json", StringComparison.Ordinal))
+                {
+                    if (!Premium && !url.Contains("?key=", StringComparison.Ordinal))
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("""{"code":403,"message":"You don't have permission to get download links from the API without visting nexusmods.com - this is for premium users only."}""") };
+                    }
+
+                    var fileId = url.Split("/files/")[1].Split('/')[0];
+                    return Json($$"""[{"name":"Nexus CDN","short_name":"Nexus CDN","URI":"https://cf-files.nexus-cdn.com/1704/3479/{{fileId}}/archive.7z?md5=x&expires=1"}]""");
+                }
+
+                return Json(Files);
+            }
+
             var (status, text) = Answer ?? (HttpStatusCode.OK, Mods);
             return new HttpResponseMessage(status) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
         }
+
+        private const string V1 = "https://api.nexusmods.com/v1/";
+
+        public bool Premium { get; set; } = true;
+
+        public (HttpStatusCode Status, string Body, Dictionary<string, string>? Headers)? V1Answer { get; set; }
+
+        private static HttpResponseMessage Json(string text) => new(HttpStatusCode.OK) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
+
+        /// <summary>The v1 files.json shape: main files (one primary), an optional file, an update, an old version, an archived file.</summary>
+        private const string Files = """
+            {"files":[
+              {"id":[100,1704],"file_id":100,"name":"Immersive Armors","version":"7.0","category_id":4,"category_name":"OLD_VERSION","is_primary":false,"size":5,"size_kb":5,"size_in_bytes":5000,"file_name":"Immersive_Armors-3479-7-0.7z","uploaded_timestamp":1500000000,"mod_version":"7.0"},
+              {"id":[200,1704],"file_id":200,"name":"Immersive Armors","version":"8.0","category_id":1,"category_name":"MAIN","is_primary":false,"size":1,"size_kb":1,"size_in_bytes":34,"file_name":"Immersive_Armors-3479-8-0.7z","uploaded_timestamp":1600000000,"mod_version":"8.0"},
+              {"id":[300,1704],"file_id":300,"name":"Immersive Armors","version":"8.1","category_id":1,"category_name":"MAIN","is_primary":true,"size":1,"size_kb":1,"size_in_bytes":34,"file_name":"Immersive_Armors-3479-8-1.7z","uploaded_timestamp":1590000000,"mod_version":"8.1"},
+              {"id":[310,1704],"file_id":310,"name":"Fix &amp; tweaks","version":"8.1","category_id":6,"category_name":"MISCELLANEOUS","is_primary":false,"size":1,"size_kb":1,"size_in_bytes":null,"file_name":"..\\..\\evil.7z","uploaded_timestamp":1590000001,"mod_version":"8.1"},
+              {"id":[400,1704],"file_id":400,"name":"Patch Pack","version":"1.2 hotfix","category_id":3,"category_name":"OPTIONAL","is_primary":false,"size":1,"size_kb":1,"size_in_bytes":900,"file_name":"Patch Pack.zip","uploaded_timestamp":1700000000,"mod_version":"8.1"},
+              {"id":[500,1704],"file_id":500,"name":"Very old","version":"1.0","category_id":7,"category_name":"ARCHIVED","is_primary":false,"size":1,"size_kb":1,"size_in_bytes":5,"file_name":"old.7z","uploaded_timestamp":1400000000,"mod_version":"1.0"}
+            ],"file_updates":[]}
+            """;
+
     }
 }

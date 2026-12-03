@@ -23,6 +23,10 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
             {
                 var node = await manager.RequestAsync(plugin.Id, Methods.SourceDescribe, null, cancellationToken: cancellationToken).ConfigureAwait(false);
                 var described = ProtocolJson.Read<SourceDescribeResult>(node);
+
+                // A source that installs only with a saved credential (e.g. an API key) is browse-only until it's saved.
+                var needed = described?.InstallsNeed is { } key ? plugin.Settings.FirstOrDefault(s => s.Secret && s.Key == key) : null;
+                var missing = needed is not null && !manager.HasSecret(plugin.Id, needed.Key);
                 foreach (var g in described?.Games ?? [])
                 {
                     result.Add(new ModSourceInfo(plugin.Id, described!.DisplayName, g.GameKey)
@@ -33,7 +37,8 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
                         ContentTypes = described.ContentTypes.Where(t => System.Text.RegularExpressions.Regex.IsMatch(t, "^[a-z][a-z0-9-]{0,23}$")).Take(10).DefaultIfEmpty("mod").ToList(),
                         BrowseOptions = described.BrowseOptions.Where(o => described.ContentTypes.Contains(o.Key)).Take(10)
                             .ToDictionary(o => o.Key, o => new BrowseOptions(Choices(o.Value.Sorts), Choices(o.Value.Tags))),
-                        BrowseOnly = described.BrowseOnly,
+                        BrowseOnly = described.BrowseOnly || missing,
+                        MissingSetting = missing && !described.BrowseOnly ? needed!.Label : null,
                     });
                 }
             }

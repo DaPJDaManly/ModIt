@@ -3,6 +3,16 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-03 · Nexus Mods installs for testers
+Version: 0.8.0-alpha
+Summary: Testers can install Nexus Mods files with their own personal API key while ModIt awaits registration with Nexus Mods.
+
+### New Features
+- Nexus Mods Installs [Skyrim, Morrowind]: Installs a mod's main file or any listed file using a personal API key saved on the Plugins page.
+
+### Improvements
+- Request Limits [Skyrim, Morrowind]: Names the Nexus Mods request limit reached and when it resets.
+
 ## 2026-12-01 · Nexus Mods browsing
 Version: 0.8.0-alpha
 Summary: Get mods lists Nexus Mods' Skyrim and Morrowind mods, with categories, sort orders and links to each mod's page.

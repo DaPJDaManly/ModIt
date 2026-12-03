@@ -82,12 +82,14 @@ internal sealed class HostBroker
     private readonly IReadOnlyList<string> _netScope;
     private readonly ScopedHttp _http;
     private readonly Func<string, string?> _secret;
+    private readonly PluginManifest _manifest;
 
     public HostBroker(string pluginId, Func<IReadOnlySet<string>> granted, HandleRegistry handles, string dataDir, PluginAuditLog audit,
         PluginManifest manifest, ScopedHttp http, Func<string, string?>? secret = null)
     {
         _pluginId = pluginId;
         _secret = secret ?? (_ => null);
+        _manifest = manifest;
         _granted = granted;
         _handles = handles;
         _dataDir = dataDir;
@@ -131,12 +133,17 @@ internal sealed class HostBroker
         }
 
         // Credentials: only a declared secret, only with net.auth granted; the plugin names it, the host supplies it.
-        string? bearer = null;
+        HttpCredential? bearer = null;
         if (p.Auth is { } authKey)
         {
             Require(Permissions.NetAuth, Methods.HostNetFetch);
-            bearer = _secret(authKey);
-            if (bearer is null && !p.AuthOptional)
+            if (_secret(authKey) is { } value)
+            {
+                // Sent as a bearer token, or in the header the manifest names for this secret (never one the plugin picks now).
+                var settingKey = authKey.Split(':', 2)[0];
+                bearer = new HttpCredential(value, _manifest.Settings.FirstOrDefault(s => s.Secret && s.Key == settingKey)?.Header);
+            }
+            else if (!p.AuthOptional)
             {
                 Deny(Methods.HostNetFetch, $"no credential '{authKey}' is saved for this plugin (add it on the Plugins page)", RpcErrorCodes.ApplicationError, ErrorCodes.PermissionDenied);
             }
@@ -164,11 +171,11 @@ internal sealed class HostBroker
             if (method != HttpMethod.Get || p.Body is not null || p.BodyHandle is not null)
             {
                 using var content = OpenBody(p);
-                var (sentStatus, sentText) = await _http.SendTextAsync(method, uri!, _netScope, headers, content, bearer,
+                var sent = await _http.SendForTextAsync(method, uri!, _netScope, headers, content, bearer,
                     (int)Math.Clamp(p.MaxBytes, 1, MaxTextBytes), cancellationToken).ConfigureAwait(false);
                 _audit.Record(_pluginId, Methods.HostNetFetch, "allowed",
-                    $"{method} {uri!.Host}{authNote}{(content?.Headers.ContentLength is long n ? $", sent {n:N0} bytes" : "")} ({sentStatus})");
-                return JsonSerializer.SerializeToNode(new NetFetchResult(sentStatus, sentText, null, null), JsonRpcConnection.JsonOptions);
+                    $"{method} {uri!.Host}{authNote}{(content?.Headers.ContentLength is long n ? $", sent {n:N0} bytes" : "")} ({sent.Status})");
+                return JsonSerializer.SerializeToNode(new NetFetchResult(sent.Status, sent.Text, null, null) { Headers = sent.Limits.Count > 0 ? sent.Limits : null }, JsonRpcConnection.JsonOptions);
             }
 
             if (p.SaveTo is not null)
@@ -185,9 +192,9 @@ internal sealed class HostBroker
                 return JsonSerializer.SerializeToNode(new NetFetchResult(200, null, bytes, sha), JsonRpcConnection.JsonOptions);
             }
 
-            var (status, text) = await _http.GetTextAsync(p.Url, _netScope, (int)Math.Clamp(p.MaxBytes, 1, MaxTextBytes), cancellationToken, bearer).ConfigureAwait(false);
-            _audit.Record(_pluginId, Methods.HostNetFetch, "allowed", $"{uri!.Host}{authNote} ({status})");
-            return JsonSerializer.SerializeToNode(new NetFetchResult(status, text, null, null), JsonRpcConnection.JsonOptions);
+            var got = await _http.SendForTextAsync(HttpMethod.Get, uri!, _netScope, headers, null, bearer, (int)Math.Clamp(p.MaxBytes, 1, MaxTextBytes), cancellationToken).ConfigureAwait(false);
+            _audit.Record(_pluginId, Methods.HostNetFetch, "allowed", $"{uri!.Host}{authNote} ({got.Status})");
+            return JsonSerializer.SerializeToNode(new NetFetchResult(got.Status, got.Text, null, null) { Headers = got.Limits.Count > 0 ? got.Limits : null }, JsonRpcConnection.JsonOptions);
         }
         catch (NetworkDeniedException ex)
         {

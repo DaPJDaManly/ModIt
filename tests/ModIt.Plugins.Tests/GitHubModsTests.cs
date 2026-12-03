@@ -275,6 +275,27 @@ public sealed class GitHubModsTests : IAsyncDisposable
         Assert.Contains(ManifestValidator.Validate(bad), p => p.Contains("net.auth", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("apikey", true, true)]
+    [InlineData("X-Api-Key", true, true)]
+    [InlineData("Authorization", true, false)]
+    [InlineData("Cookie", true, false)]
+    [InlineData("Application-Name", true, false)]
+    [InlineData("User-Agent", true, false)]
+    [InlineData("Proxy-Token", true, false)]
+    [InlineData("Sec-Fetch", true, false)]
+    [InlineData("bad header", true, false)]
+    [InlineData("apikey", false, false)]
+    public void ACredentialHeader_IsOnlyForSecrets_AndNeverAStandardOrModItHeader(string header, bool secret, bool allowed)
+    {
+        var manifest = PluginManifest.Parse($$"""
+            {"id":"sample.auth","kind":"source","name":"A","version":"1.0.0","api":{"version":"^1.0"},"entry":{"runtime":"dotnet","path":"a.dll"},
+             "permissions":[{"name":"net.http","scope":["api.example.com"]},{"name":"net.auth"}],
+             "settings":[{"key":"key","label":"Key","secret":{{(secret ? "true" : "false")}},"header":"{{header}}"},{"key":"other","label":"Other","secret":true}]}
+            """);
+        Assert.Equal(allowed, !ManifestValidator.Validate(manifest).Any(p => p.Contains("header", StringComparison.Ordinal)));
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (_manager is not null)

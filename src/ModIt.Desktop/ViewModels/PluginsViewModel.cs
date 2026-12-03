@@ -384,6 +384,7 @@ public sealed partial class PluginsViewModel(AppServices services) : PageViewMod
         }
 
         await Services.Jobs.Run($"Remove {setting.Label}", (_, _, _) => manager.SetSecret(plugin.Id, setting.Key, null));
+        await Services.RefreshGameTypesAsync(); // a source that needs this credential to install goes back to browse-only
         await LoadAsync();
     }
 

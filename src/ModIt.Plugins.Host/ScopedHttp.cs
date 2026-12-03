@@ -7,6 +7,20 @@ namespace ModIt.Plugins.Host;
 public sealed class NetworkDeniedException(string message) : Exception(message);
 
 /// <summary>
+/// A saved credential: sent as a bearer Authorization header, or in the header its manifest setting names (e.g. "apikey").
+/// Only ever sent to the request's own host.
+/// </summary>
+public sealed record HttpCredential(string Value, string? Header = null)
+{
+    public static implicit operator HttpCredential?(string? value) => value is null ? null : new HttpCredential(value);
+
+    public override string ToString() => "HttpCredential { (hidden) }";
+}
+
+/// <summary>A text response, with the rate-limit headers a site sent (see <see cref="ScopedHttp.LimitHeaders"/>).</summary>
+public sealed record TextResponse(int Status, string Text, IReadOnlyDictionary<string, string> Limits);
+
+/// <summary>
 /// The only way plugins reach the network: HTTPS GETs to hosts in the plugin's declared net.http scope.
 /// Redirects are followed manually so every hop is checked against the scope; bodies are size-limited.
 /// </summary>
@@ -32,7 +46,7 @@ public sealed class ScopedHttp
     }
 
     /// <summary>Sends a GET, following in-scope redirects. Caller disposes the response.</summary>
-    public Task<HttpResponseMessage> GetAsync(string url, IReadOnlyList<string> scope, CancellationToken cancellationToken, string? bearerToken = null) =>
+    public Task<HttpResponseMessage> GetAsync(string url, IReadOnlyList<string> scope, CancellationToken cancellationToken, HttpCredential? bearerToken = null) =>
         SendAsync(HttpMethod.Get, new Uri(url, UriKind.Absolute), scope, null, null, bearerToken, cancellationToken);
 
     /// <summary>
@@ -40,7 +54,7 @@ public sealed class ScopedHttp
     /// A bearer token is sent only to the original host; it is never forwarded to another host on a redirect.
     /// </summary>
     public async Task<HttpResponseMessage> SendAsync(HttpMethod method, Uri url, IReadOnlyList<string> scope, IReadOnlyDictionary<string, string>? headers,
-        HttpContent? content, string? bearerToken, CancellationToken cancellationToken)
+        HttpContent? content, HttpCredential? bearerToken, CancellationToken cancellationToken)
     {
         var uri = url;
         var authHost = url.IdnHost;
@@ -67,7 +81,14 @@ public sealed class ScopedHttp
 
             if (bearerToken is not null && string.Equals(uri.IdnHost, authHost, StringComparison.OrdinalIgnoreCase))
             {
-                request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearerToken);
+                if (bearerToken.Header is { } header)
+                {
+                    request.Headers.TryAddWithoutValidation(header, bearerToken.Value);
+                }
+                else
+                {
+                    request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearerToken.Value);
+                }
             }
 
             if (hop == 0)
@@ -98,10 +119,44 @@ public sealed class ScopedHttp
 
     /// <summary>Sends a request and reads a text response (≤ maxBytes).</summary>
     public async Task<(int Status, string Text)> SendTextAsync(HttpMethod method, Uri url, IReadOnlyList<string> scope, IReadOnlyDictionary<string, string>? headers,
-        HttpContent? content, string? bearerToken, int maxBytes, CancellationToken cancellationToken)
+        HttpContent? content, HttpCredential? bearerToken, int maxBytes, CancellationToken cancellationToken)
+    {
+        var answer = await SendForTextAsync(method, url, scope, headers, content, bearerToken, maxBytes, cancellationToken).ConfigureAwait(false);
+        return (answer.Status, answer.Text);
+    }
+
+    /// <summary>Sends a request and reads a text response (≤ maxBytes), keeping the rate-limit headers.</summary>
+    public async Task<TextResponse> SendForTextAsync(HttpMethod method, Uri url, IReadOnlyList<string> scope, IReadOnlyDictionary<string, string>? headers,
+        HttpContent? content, HttpCredential? bearerToken, int maxBytes, CancellationToken cancellationToken)
     {
         using var response = await SendAsync(method, url, scope, headers, content, bearerToken, cancellationToken).ConfigureAwait(false);
-        return ((int)response.StatusCode, await ReadLimitedAsync(response, maxBytes, cancellationToken).ConfigureAwait(false));
+        return new TextResponse((int)response.StatusCode, await ReadLimitedAsync(response, maxBytes, cancellationToken).ConfigureAwait(false), LimitHeaders(response));
+    }
+
+    /// <summary>
+    /// The rate-limit headers of a response (X-RL-*, X-RateLimit-*, Retry-After), at most 12, short values only. No
+    /// other response header is ever passed to a plugin.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> LimitHeaders(HttpResponseMessage response)
+    {
+        var limits = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, values) in response.Headers)
+        {
+            if (limits.Count >= 12)
+            {
+                break;
+            }
+
+            var isLimit = name.StartsWith("X-RL-", StringComparison.OrdinalIgnoreCase) || name.StartsWith("X-RateLimit-", StringComparison.OrdinalIgnoreCase) ||
+                          name.Equals("Retry-After", StringComparison.OrdinalIgnoreCase);
+            var value = string.Join(", ", values);
+            if (isLimit && name.Length <= 40 && value.Length <= 64 && !value.Any(char.IsControl))
+            {
+                limits[name] = value;
+            }
+        }
+
+        return limits;
     }
 
     private static async Task<string> ReadLimitedAsync(HttpResponseMessage response, int maxBytes, CancellationToken cancellationToken)
@@ -125,7 +180,7 @@ public sealed class ScopedHttp
 
     /// <summary>Downloads to a file with a size cap; returns (bytes, sha256 hex).</summary>
     public async Task<(long Bytes, string Sha256)> DownloadAsync(string url, IReadOnlyList<string> scope, string path, long maxBytes,
-        IProgress<(long Done, long? Total)>? progress, CancellationToken cancellationToken, string? bearerToken = null)
+        IProgress<(long Done, long? Total)>? progress, CancellationToken cancellationToken, HttpCredential? bearerToken = null)
     {
         using var response = await GetAsync(url, scope, cancellationToken, bearerToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
@@ -177,7 +232,7 @@ public sealed class ScopedHttp
     }
 
     /// <summary>Reads a text body (≤ maxBytes).</summary>
-    public async Task<(int Status, string Text)> GetTextAsync(string url, IReadOnlyList<string> scope, int maxBytes, CancellationToken cancellationToken, string? bearerToken = null)
+    public async Task<(int Status, string Text)> GetTextAsync(string url, IReadOnlyList<string> scope, int maxBytes, CancellationToken cancellationToken, HttpCredential? bearerToken = null)
     {
         using var response = await GetAsync(url, scope, cancellationToken, bearerToken).ConfigureAwait(false);
         return ((int)response.StatusCode, await ReadLimitedAsync(response, maxBytes, cancellationToken).ConfigureAwait(false));

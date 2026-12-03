@@ -954,7 +954,9 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public bool IsBrowseOnly => SelectedSource?.BrowseOnly == true;
 
     public string BrowseDescription => IsBrowseOnly
-        ? $"Browse only: open a mod's page to download it from {SourceName}. ModIt can't install from {SourceName} yet."
+        ? SelectedSource?.MissingSetting is { } setting
+            ? $"Browse only: open a mod's page to download it from {SourceName}, or save your {setting} for {SourceName} on the Plugins page to install from here."
+            : $"Browse only: open a mod's page to download it from {SourceName}. ModIt can't install from {SourceName} yet."
         : "Downloaded from the site itself; anything a mod needs comes along automatically.";
 
     // ------------------------------------------------------------------ sort orders and categories

@@ -22,6 +22,12 @@ public sealed record ModSourceInfo(string PluginId, string DisplayName, string G
     /// <summary>Lists mods with a link to their page only; ModIt can't install from it.</summary>
     public bool BrowseOnly { get; init; }
 
+    /// <summary>
+    /// Set when the source is browse-only only because a setting it needs to install isn't saved yet: that setting's
+    /// label (e.g. "Personal API key"), saved on the Plugins page.
+    /// </summary>
+    public string? MissingSetting { get; init; }
+
     private static readonly string[] ModsOnly = ["mod"];
 }
 

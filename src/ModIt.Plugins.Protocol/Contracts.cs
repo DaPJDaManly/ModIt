@@ -514,6 +514,12 @@ public sealed record SourceDescribeResult(string DisplayName, IReadOnlyList<Sour
     /// whose download rules ModIt doesn't support yet). Resolve and download aren't called.
     /// </summary>
     public bool BrowseOnly { get; init; }
+
+    /// <summary>
+    /// One of the plugin's secret settings that installing needs (e.g. an API key): until the user saves it, the host
+    /// treats the source as browse-only and says which setting to save.
+    /// </summary>
+    public string? InstallsNeed { get; init; }
 }
 
 /// <summary>Sort orders (the first is the default) and tags a source's search offers for one content type.</summary>
@@ -687,7 +693,14 @@ public sealed record NetFetchParams(string Url, string? SaveTo = null, long MaxB
     public bool AuthOptional { get; init; }
 }
 
-public sealed record NetFetchResult(int Status, string? Text, long? SavedBytes, string? Sha256);
+public sealed record NetFetchResult(int Status, string? Text, long? SavedBytes, string? Sha256)
+{
+    /// <summary>
+    /// The response's rate-limit headers (X-RL-*, X-RateLimit-*, Retry-After), so a plugin can say which limit was
+    /// reached and when it resets. No other response headers are passed on.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? Headers { get; init; }
+}
 
 public sealed record LogParams(string Level, string Message);
 

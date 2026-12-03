@@ -55,7 +55,7 @@
 >
 > **Added for group mods (2026-11-29):**
 > - **Settings:** `settings` in `plugin.json` (`key`, `label`, `description`, `secret`, `default`). Non-secret values arrive in `InitializeParams.settings` (`PluginBase.Settings`); secret ones never reach the plugin.
-> - **The `net.auth` permission:** `host/net.fetch` can name a secret in `auth` (`authOptional` to proceed without one); the host adds it as a bearer token.
+> - **The `net.auth` permission:** `host/net.fetch` can name a secret in `auth` (`authOptional` to proceed without one); the host adds it as a bearer token, or in the header the secret setting names with `"header"` (e.g. `"apikey"`; standard headers such as Authorization, Cookie, User-Agent and Application-Name are refused). Responses pass back only rate-limit headers (`X-RL-*`, `X-RateLimit-*`, `Retry-After`) in `headers`. A source whose installs need a secret sets `installsNeed` in `source/describe`: it stays browse-only until the user saves that secret.
 > - **Richer requests:** `host/net.fetch` also accepts `method` (GET/POST/PATCH/DELETE), allow-listed `headers`, a text `body` (≤ 1 MiB), or a file body from a handle (`bodyHandle`/`bodyPath`, ≤ 2 GiB). In the SDK this is `IHostApi.SendAsync`.
 > - **Posting mods:** sources can set `canPublish` and implement `source/publish` (`SourcePlugin.PublishAsync`).
 > - **Every game:** a source can serve every game with the game key `"*"`.

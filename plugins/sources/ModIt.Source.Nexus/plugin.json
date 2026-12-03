@@ -2,17 +2,27 @@
   "id": "modit.source.nexus",
   "kind": "source",
   "name": "Nexus Mods",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": { "id": "modit", "name": "ModIt" },
   "license": "MPL-2.0",
-  "description": "Browse Skyrim Special Edition and Morrowind mods on Nexus Mods (nexusmods.com) by category, search and sort order, with their pictures, using Nexus Mods' public GraphQL API. Browse only: each mod links to its page on Nexus Mods, where you download it. ModIt doesn't sign in to Nexus Mods or download from it yet. Adult content is never shown.",
+  "description": "Browse Skyrim Special Edition and Morrowind mods on Nexus Mods (nexusmods.com) by category, search and sort order, with their pictures. Testers can install mods with their own Nexus Mods personal API key: Premium members straight from ModIt, others from the site's Mod Manager Download button. The key is kept in Windows Credential Manager and never given to this plugin. Adult content is never shown.",
   "api": { "version": "^1.0" },
   "entry": { "runtime": "dotnet", "path": "ModIt.Source.Nexus.dll" },
   "permissions": [
     {
       "name": "net.http",
-      "scope": [ "api.nexusmods.com", "staticdelivery.nexusmods.com" ],
-      "reason": "List mods through Nexus Mods' public API and show their pictures"
+      "scope": [ "api.nexusmods.com", "staticdelivery.nexusmods.com", "*.nexusmods.com", "*.nexus-cdn.com" ],
+      "reason": "List mods through Nexus Mods' API, show their pictures, and download the files you choose from Nexus Mods' servers"
+    },
+    { "name": "net.auth", "reason": "Ask Nexus Mods for a mod's files and download links with the API key you saved" }
+  ],
+  "settings": [
+    {
+      "key": "apikey",
+      "label": "Personal API key",
+      "secret": true,
+      "header": "apikey",
+      "description": "For testers only, as Nexus Mods' API policy asks: copy it from nexusmods.com, Site preferences, API Access. Never share it. Needed to install from Nexus Mods; browsing works without it."
     }
   ],
   "platforms": [ "windows-x64" ]

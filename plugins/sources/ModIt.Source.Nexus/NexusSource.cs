@@ -8,10 +8,13 @@ using ModIt.Plugins.Sdk;
 namespace ModIt.Source.Nexus;
 
 /// <summary>
-/// Nexus Mods, browse only, through its public GraphQL API (no sign-in, no downloads; Nexus says its GraphQL endpoint
-/// can be used for metadata without registering an application). Each mod links to its page on nexusmods.com. The host
-/// identifies every request with Application-Name and Application-Version, as Nexus' API policy asks. Results are
-/// fetched only for the page the user looks at and cached briefly here; nothing is collected in bulk.
+/// Nexus Mods. Browsing uses its public GraphQL API without a key (Nexus says its GraphQL endpoint can be used for
+/// metadata without registering an application). Installing uses the v1 API with the user's own personal API key, which
+/// Nexus' Acceptable Use Policy allows for testers until ModIt is registered and can sign users in with OAuth; the host
+/// keeps the key in Windows Credential Manager and sends it in the "apikey" header, so this plugin never sees it. The host
+/// identifies every request with Application-Name, Application-Version and a User-Agent naming the system, as the
+/// policy asks. Requests are only made for what the user is looking at or installing, and cached briefly; nothing is
+/// collected in bulk.
 /// </summary>
 public sealed partial class NexusSource : SourcePlugin
 {
@@ -59,7 +62,7 @@ public sealed partial class NexusSource : SourcePlugin
     public override Task<SourceDescribeResult> DescribeAsync(CancellationToken cancellationToken) =>
         Task.FromResult(new SourceDescribeResult("Nexus Mods", Games.Keys.Select(k => new SourceGameDto(k, null)).ToList(), "https://help.nexusmods.com/article/114-api-acceptable-use-policy")
         {
-            BrowseOnly = true,
+            InstallsNeed = "apikey", // browse-only until the user saves a key
             BrowseOptions = new Dictionary<string, BrowseOptionsDto> { ["mod"] = new(Sorts, []) },
         });
 
@@ -185,7 +188,7 @@ public sealed partial class NexusSource : SourcePlugin
 
         if (result.Status == 429)
         {
-            throw new RpcErrorException(RpcErrorCodes.ApplicationError, "Nexus Mods is limiting requests right now; try again in a minute.", "MIT-SOURCE-RATE-LIMITED");
+            throw new RpcErrorException(RpcErrorCodes.ApplicationError, RateLimitMessage(result.Headers), "MIT-SOURCE-RATE-LIMITED");
         }
 
         if (result.Status is < 200 or > 299 || result.Text is null)
@@ -222,12 +225,282 @@ public sealed partial class NexusSource : SourcePlugin
         return answer;
     }
 
-    public override Task<SourceReleaseDto> ResolveAsync(SourceResolveParams request, CancellationToken cancellationToken) => throw BrowseOnly();
+    // ------------------------------------------------------------------ files and downloads (v1 API, with the user's key)
 
-    public override Task<DownloadTicket> DownloadAsync(SourceDownloadParams request, CancellationToken cancellationToken) => throw BrowseOnly();
+    /// <summary>
+    /// A mod's files that can be installed, newest first: main files, updates, optional and miscellaneous files, then old
+    /// versions (archived files are left out). Asked once per mod within the cache age, and only when the user acts.
+    /// </summary>
+    public async Task<IReadOnlyList<NexusFile>> FilesAsync(string domain, int modId, CancellationToken cancellationToken)
+    {
+        var answer = await GetV1Async($"games/{domain}/mods/{modId}/files.json", "list the mod's files", cancellationToken);
+        var files = new List<NexusFile>();
+        foreach (var node in answer["files"]?.AsArray() ?? [])
+        {
+            if (node?["file_id"]?.GetValue<long>() is not long fileId || fileId <= 0)
+            {
+                continue;
+            }
 
-    private static RpcErrorException BrowseOnly() =>
-        new(RpcErrorCodes.ApplicationError, "ModIt only browses Nexus Mods for now: open the mod's page to download it from Nexus Mods.", "MIT-SOURCE-BROWSE-ONLY");
+            var category = node["category_name"] is JsonValue c && c.TryGetValue<string>(out var cat) ? cat.ToUpperInvariant() : "";
+            if (category is "ARCHIVED" or "DELETED" or "")
+            {
+                continue;
+            }
+
+            files.Add(new NexusFile(
+                fileId,
+                Text(node["name"]) ?? $"File {fileId}",
+                Text(node["version"]) ?? Text(node["mod_version"]) ?? "",
+                category,
+                node["is_primary"] is JsonValue p && p.TryGetValue<bool>(out var primary) && primary,
+                node["size_in_bytes"] is JsonValue s && s.TryGetValue<long>(out var bytes) && bytes > 0 ? bytes
+                    : node["size_kb"] is JsonValue k && k.TryGetValue<long>(out var kb) && kb > 0 ? kb * 1024 : null,
+                FileName(node["file_name"]) ?? $"{modId}-{fileId}.zip",
+                node["uploaded_timestamp"] is JsonValue t && t.TryGetValue<long>(out var at) ? at : 0));
+        }
+
+        return files.OrderBy(f => CategoryRank(f.Category)).ThenByDescending(f => f.Primary).ThenByDescending(f => f.Uploaded).ToList();
+    }
+
+    /// <summary>A file Nexus lists for a mod. <see cref="Category"/> is Nexus' category name (MAIN, UPDATE, OPTIONAL, …).</summary>
+    public sealed record NexusFile(long FileId, string Name, string Version, string Category, bool Primary, long? Size, string FileName, long Uploaded)
+    {
+        /// <summary>
+        /// The version ModIt records: the file's own version plus its Nexus file id ("1.2+f12345"), since several files
+        /// of one mod can share a version (a main file and its optional files).
+        /// </summary>
+        public string Token => $"{SafeVersion(Version)}+f{FileId.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+
+        public string Label => $"{Name}{(Version.Length > 0 ? $" {Version}" : "")} · {CategoryLabel(Category)}";
+    }
+
+    private static int CategoryRank(string category) => category switch
+    {
+        "MAIN" => 0,
+        "UPDATE" => 1,
+        "OPTIONAL" => 2,
+        "MISCELLANEOUS" => 3,
+        _ => 4, // OLD_VERSION and anything new
+    };
+
+    private static string CategoryLabel(string category) => category switch
+    {
+        "MAIN" => "Main file",
+        "UPDATE" => "Update",
+        "OPTIONAL" => "Optional file",
+        "MISCELLANEOUS" => "Miscellaneous",
+        "OLD_VERSION" => "Old version",
+        _ => "File",
+    };
+
+    /// <summary>Letters, digits, '.', '-' and '_' only, at most 40 characters ("0" when the file has no version).</summary>
+    private static string SafeVersion(string version)
+    {
+        var safe = new string(version.Select(ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or '-' or '_' ? ch : '-').ToArray()).Trim('-', '.');
+        return safe.Length == 0 ? "0" : safe.Length > 40 ? safe[..40] : safe;
+    }
+
+    /// <summary>The Nexus file id in a version ModIt recorded ("1.2+f12345"), or a plain file id.</summary>
+    public static long? FileIdOf(string? version)
+    {
+        if (string.IsNullOrEmpty(version))
+        {
+            return null;
+        }
+
+        var match = FileIdPattern().Match(version);
+        return match.Success && long.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0 ? id : null;
+    }
+
+    [GeneratedRegex(@"(?:^|\+f)(\d{1,12})$")]
+    private static partial Regex FileIdPattern();
+
+    public override async Task<SourceVersionsResult> VersionsAsync(SourceVersionsParams request, CancellationToken cancellationToken)
+    {
+        var files = await FilesAsync(DomainOf(request.GameKey), ModIdOf(request.PackageId), cancellationToken);
+        var shown = files.Take(50).ToList();
+        return new SourceVersionsResult(shown.Select(f => f.Token).ToList()) { Labels = shown.Select(f => (string?)f.Label).ToList() };
+    }
+
+    public override async Task<SourceReleaseDto> ResolveAsync(SourceResolveParams request, CancellationToken cancellationToken)
+    {
+        var file = await PickAsync(request.GameKey, request.PackageId, request.Version, cancellationToken);
+        return new SourceReleaseDto(request.PackageId, file.Token, [], file.Size); // Nexus doesn't list requirements in a form ModIt can install
+    }
+
+    public override async Task<DownloadTicket> DownloadAsync(SourceDownloadParams request, CancellationToken cancellationToken)
+    {
+        var domain = DomainOf(request.GameKey);
+        var modId = ModIdOf(request.PackageId);
+        var file = await PickAsync(request.GameKey, request.PackageId, request.Version, cancellationToken);
+
+        // Premium members get a link straight away; anyone else needs the one-time key from the site's
+        // "Mod Manager Download" button (an nxm:// link), passed in the context.
+        var path = $"games/{domain}/mods/{modId}/files/{file.FileId}/download_link.json";
+        if (request.Context?.GetValueOrDefault("nxmKey") is { } key && request.Context.GetValueOrDefault("nxmExpires") is { } expires)
+        {
+            if (!NxmValue().IsMatch(key) || !long.TryParse(expires, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _))
+            {
+                throw new RpcErrorException(RpcErrorCodes.InvalidParams, "That Nexus Mods download link isn't valid.", "MIT-SOURCE-BAD-LINK");
+            }
+
+            path += $"?key={Uri.EscapeDataString(key)}&expires={expires}";
+        }
+
+        var links = await GetV1Async(path, "get a download link", cancellationToken, premiumOnly: true);
+        var url = (links as JsonArray ?? [])
+            .Select(l => l?["URI"] is JsonValue u && u.TryGetValue<string>(out var s) ? s : null)
+            .FirstOrDefault(s => s is not null && s.StartsWith("https://", StringComparison.Ordinal) && Uri.TryCreate(s, UriKind.Absolute, out _))
+            ?? throw new RpcErrorException(RpcErrorCodes.ApplicationError, "Nexus Mods didn't give a download link for this file.", "MIT-NET-ERROR");
+        return new DownloadTicket(url, file.FileName, file.Size);
+    }
+
+    [GeneratedRegex(@"^[A-Za-z0-9_-]{1,100}$")]
+    private static partial Regex NxmValue();
+
+    /// <summary>The file a version names, or with none, the mod's main file (the one Nexus marks primary, else the newest).</summary>
+    private async Task<NexusFile> PickAsync(string gameKey, string packageId, string? version, CancellationToken cancellationToken)
+    {
+        var files = await FilesAsync(DomainOf(gameKey), ModIdOf(packageId), cancellationToken);
+        if (FileIdOf(version) is long wanted)
+        {
+            return files.FirstOrDefault(f => f.FileId == wanted)
+                   ?? throw new RpcErrorException(RpcErrorCodes.ApplicationError, "That file is no longer available on Nexus Mods (it may have been archived or removed).", "MIT-SOURCE-NOT-FOUND");
+        }
+
+        return files.FirstOrDefault(f => f.Category == "MAIN" && f.Primary)
+               ?? files.FirstOrDefault(f => f.Category == "MAIN")
+               ?? files.FirstOrDefault()
+               ?? throw new RpcErrorException(RpcErrorCodes.ApplicationError, "This mod has no files to download on Nexus Mods.", "MIT-SOURCE-NOT-FOUND");
+    }
+
+    private static string DomainOf(string gameKey) =>
+        Games.TryGetValue(gameKey, out var domain) ? domain
+            : throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"Nexus Mods isn't set up for '{gameKey}'.", "MIT-SOURCE-UNSUPPORTED");
+
+    private static int ModIdOf(string packageId) =>
+        int.TryParse(packageId, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0 ? id
+            : throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"'{(packageId.Length > 20 ? packageId[..20] : packageId)}' isn't a Nexus Mods mod id.", "MIT-SOURCE-NOT-FOUND");
+
+    /// <summary>
+    /// A GET to the v1 API with the user's key (the host adds it in the "apikey" header; this plugin never sees it).
+    /// Answers are cached briefly so one install asks once. Rate limits are reported with which limit and when it resets.
+    /// </summary>
+    private async Task<JsonNode> GetV1Async(string path, string doing, CancellationToken cancellationToken, bool premiumOnly = false)
+    {
+        var url = V1 + path;
+        lock (_cache)
+        {
+            if (!premiumOnly && _cache.TryGetValue(url, out var cached) && DateTimeOffset.UtcNow - cached.At < CacheAge)
+            {
+                return JsonNode.Parse(cached.Body)!;
+            }
+        }
+
+        var result = await Host.SendAsync(new NetFetchParams(url, null, 4 * 1024 * 1024)
+        {
+            Headers = new Dictionary<string, string> { ["Accept"] = "application/json" },
+            Auth = "apikey",
+        }, cancellationToken);
+        LastLimits = result.Headers;
+
+        switch (result.Status)
+        {
+            case 401:
+                throw new RpcErrorException(RpcErrorCodes.ApplicationError,
+                    "Nexus Mods didn't accept your API key. Check it on the Plugins page (Nexus Mods → Personal API key).", "MIT-SOURCE-AUTH");
+            case 403 when premiumOnly:
+                throw new RpcErrorException(RpcErrorCodes.ApplicationError,
+                    "Nexus Mods only lets Premium members download straight from an app. Download this file from the mod's page on nexusmods.com, then use Install from file….",
+                    "MIT-SOURCE-PREMIUM-ONLY");
+            case 403:
+                throw new RpcErrorException(RpcErrorCodes.ApplicationError, $"Nexus Mods refused to {doing} (the mod may be hidden or under moderation).", "MIT-SOURCE-AUTH");
+            case 404:
+                throw new RpcErrorException(RpcErrorCodes.ApplicationError, "Nexus Mods couldn't find that mod or file (it may have been removed).", "MIT-SOURCE-NOT-FOUND");
+            case 410:
+                throw new RpcErrorException(RpcErrorCodes.ApplicationError, "That Nexus Mods download link has expired. Click Mod Manager Download on the site again.", "MIT-SOURCE-BAD-LINK");
+            case 429:
+                throw new RpcErrorException(RpcErrorCodes.ApplicationError, RateLimitMessage(result.Headers), "MIT-SOURCE-RATE-LIMITED");
+        }
+
+        if (result.Status is < 200 or > 299 || result.Text is null)
+        {
+            throw new RpcErrorException(RpcErrorCodes.ApplicationError, $"Nexus Mods answered {result.Status} when asked to {doing}.", "MIT-NET-ERROR");
+        }
+
+        JsonNode answer;
+        try
+        {
+            answer = JsonNode.Parse(result.Text) ?? throw new JsonException();
+        }
+        catch (JsonException)
+        {
+            throw new RpcErrorException(RpcErrorCodes.ApplicationError, "Nexus Mods sent an answer ModIt couldn't read.", "MIT-NET-ERROR");
+        }
+
+        if (!premiumOnly) // download links expire, so they're never reused
+        {
+            lock (_cache)
+            {
+                if (_cache.Count > 200)
+                {
+                    _cache.Clear();
+                }
+
+                _cache[url] = (DateTimeOffset.UtcNow, result.Text);
+            }
+        }
+
+        return answer;
+    }
+
+    public const string V1 = "https://api.nexusmods.com/v1/";
+
+    /// <summary>The rate-limit headers of the last v1 answer (X-RL-Hourly-Remaining and so on), for diagnostics.</summary>
+    public IReadOnlyDictionary<string, string>? LastLimits { get; private set; }
+
+    /// <summary>
+    /// Which of Nexus' limits was reached and when it resets: 2,500 requests a day, then 100 an hour (both per user),
+    /// or more than 30 requests a second.
+    /// </summary>
+    public static string RateLimitMessage(IReadOnlyDictionary<string, string>? headers)
+    {
+        string? Get(string name) => headers?.FirstOrDefault(h => h.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
+        static string When(string? reset) =>
+            DateTimeOffset.TryParse(reset, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at)
+                ? $" It resets at {at.ToLocalTime():HH:mm} ({at.ToLocalTime():d MMM})."
+                : "";
+
+        if (Get("X-RL-Hourly-Remaining") == "0" && Get("X-RL-Daily-Remaining") == "0")
+        {
+            return "You've used your Nexus Mods requests for today and this hour (2,500 a day, then 100 an hour)." + When(Get("X-RL-Hourly-Reset"));
+        }
+
+        if (Get("X-RL-Daily-Remaining") == "0")
+        {
+            return "You've used your 2,500 Nexus Mods requests for today." + When(Get("X-RL-Daily-Reset"));
+        }
+
+        if (Get("X-RL-Hourly-Remaining") == "0")
+        {
+            return "You've used your Nexus Mods requests for this hour." + When(Get("X-RL-Hourly-Reset"));
+        }
+
+        return "Nexus Mods is limiting requests right now; try again in a minute.";
+    }
+
+    /// <summary>A plain file name from Nexus (no folders), at most 150 characters.</summary>
+    private static string? FileName(JsonNode? node)
+    {
+        if (node is not JsonValue v || !v.TryGetValue<string>(out var name))
+        {
+            return null;
+        }
+
+        name = Path.GetFileName(name.Replace('\\', '/').Split('/')[^1]);
+        return name.Length is > 0 and <= 150 && !name.Any(char.IsControl) ? name : null;
+    }
 
     /// <summary>Text from Nexus with HTML entities and line-break tags turned into plain text.</summary>
     private static string? Text(JsonNode? node)

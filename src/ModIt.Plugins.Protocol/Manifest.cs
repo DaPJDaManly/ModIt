@@ -78,6 +78,12 @@ public sealed record PluginSettingDefinition(string Key, string Label, string? D
 
     /// <summary>Managed by a dedicated page in ModIt rather than the plugin's settings card.</summary>
     public bool Hidden { get; init; }
+
+    /// <summary>
+    /// For a secret: the request header the host sends it in (e.g. "apikey"), for sites that don't take a bearer token.
+    /// Fixed in the manifest, so the user sees it before granting net.auth; standard and ModIt's own headers aren't allowed.
+    /// </summary>
+    public string? Header { get; init; }
 }
 
 public sealed class ManifestException(string message) : Exception(message);
@@ -200,6 +206,11 @@ public static partial class ManifestValidator
             {
                 problems.Add($"setting '{s.Key}' can only be keyed if it is secret.");
             }
+
+            if (s.Header is not null && (!s.Secret || !IsAllowedCredentialHeader(s.Header)))
+            {
+                problems.Add($"setting '{s.Key}' can only name a header if it is secret, and '{s.Header}' isn't an allowed credential header.");
+            }
         }
 
         if (m.Permissions.Any(p => p.Name == Permissions.NetAuth) &&
@@ -213,6 +224,22 @@ public static partial class ManifestValidator
 
     [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_]{0,31}$")]
     private static partial Regex SettingKeyPattern();
+
+    /// <summary>Headers that carry a request's meaning or identify ModIt; a credential can never be sent in one of them.</summary>
+    private static readonly HashSet<string> ReservedHeaders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Accept", "Accept-Encoding", "Accept-Language", "Application-Name", "Application-Version", "Authorization", "Connection",
+        "Content-Length", "Content-Type", "Content-Encoding", "Cookie", "Expect", "Forwarded", "Host", "Origin", "Proxy-Authorization",
+        "Range", "Referer", "TE", "Trailer", "Transfer-Encoding", "Upgrade", "User-Agent", "Via",
+    };
+
+    /// <summary>A plain header name (letters, digits, '-'; at most 40) that isn't a standard or ModIt-set header.</summary>
+    public static bool IsAllowedCredentialHeader(string name) =>
+        CredentialHeaderPattern().IsMatch(name) && !ReservedHeaders.Contains(name) &&
+        !name.StartsWith("Proxy-", StringComparison.OrdinalIgnoreCase) && !name.StartsWith("Sec-", StringComparison.OrdinalIgnoreCase);
+
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9-]{0,39}$")]
+    private static partial Regex CredentialHeaderPattern();
 
     /// <summary>Accepts "^1.0", "^1", "1.x" style ranges against the current major/minor.</summary>
     public static bool IsApiCompatible(string range)
