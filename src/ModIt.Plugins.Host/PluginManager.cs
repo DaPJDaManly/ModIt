@@ -37,13 +37,27 @@ public sealed record PluginHostOptions
     /// <summary>Test hook: replaces the network (all plugin traffic goes through here).</summary>
     public HttpMessageHandler? HttpHandler { get; init; }
 
-    /// <summary>Identifies ModIt to mod sites with its version and project page, as sites ask (no user data).</summary>
+    /// <summary>Identifies ModIt to mod sites with its version, system information and project page, as sites ask (no user
+    /// data).</summary>
     public string UserAgent { get; init; } = DefaultUserAgent;
 
     /// <summary>Sent as the Application-Name header on every plugin request (never blank, never another app's name).</summary>
     public string ApplicationName { get; init; } = "ModIt";
 
-    public static string DefaultUserAgent =>$"ModIt/{ModIt.Core.ModItApp.AppVersion} (+{ModIt.Core.ModItApp.ProjectUrl})";
+    /// <summary>For example <c>ModIt/0.8.0-alpha (Windows_NT 10.0.26200; x64) .NET/10.0.4 (+https://…)</c>: the app,
+    /// the operating system and architecture, and the runtime, in the form mod sites ask for.</summary>
+    public static string DefaultUserAgent
+    {
+        get
+        {
+            var os = Environment.OSVersion.Version;
+            var system = OperatingSystem.IsWindows() ? "Windows_NT" : System.Runtime.InteropServices.RuntimeInformation.OSDescription.Split(' ')[0];
+            var arch = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant();
+            var runtime = Environment.Version;
+            return $"ModIt/{ModIt.Core.ModItApp.AppVersion} ({system} {os.Major}.{os.Minor}.{os.Build}; {arch}) " +
+                   $".NET/{runtime.Major}.{runtime.Minor}.{runtime.Build} (+{ModIt.Core.ModItApp.ProjectUrl})";
+        }
+    }
 
     /// <summary>Largest mod archive the host will download.</summary>
     public long MaxDownloadBytes { get; init; } = 2L * 1024 * 1024 * 1024;
