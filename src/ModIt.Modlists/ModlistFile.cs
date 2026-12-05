@@ -305,7 +305,16 @@ public static partial class ModlistFile
 
             foreach (var f in mod.Files)
             {
-                if (!Sha256Pattern().IsMatch(f.Hashes.Sha256))
+                if (f.Hashes?.Sha256 is not { } sha)
+                {
+                    // A starter entry: allowed only for the newest file from a source that can download it.
+                    var policy = mod.VersionPolicy ?? (list.Mode == "exact" ? "exact" : "latest");
+                    if (policy != "latest" || !f.Sources.Any(s => s["package"] is not null))
+                    {
+                        problems.Add($"{where}: sha256 is missing (only a 'latest' file with a source package may leave it out)");
+                    }
+                }
+                else if (!Sha256Pattern().IsMatch(sha))
                 {
                     problems.Add($"{where}: sha256 must be 64 hex characters");
                 }

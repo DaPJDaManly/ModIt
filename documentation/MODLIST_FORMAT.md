@@ -98,7 +98,7 @@ The MIME type proposal is `application/vnd.modit.modlist+json` (plain) and `appl
     "role": "main",
     "fileName": "SkyUI_5_2_SE-12604-5-2SE.7z",
     "size": 3260517,
-    "hashes": { "sha256": "…", "md5": "…" },           // sha256 REQUIRED; others optional/source-native
+    "hashes": { "sha256": "…", "md5": "…" },           // sha256 REQUIRED (except starter entries); others optional
     "sources": [                                       // ordered alternatives; first resolvable wins
       { "source": "nexus", "game": "skyrimspecialedition", "modId": 12604, "fileId": 35407 },
       { "source": "url", "url": "https://example.org/skyui.7z" }
@@ -124,6 +124,7 @@ The MIME type proposal is `application/vnd.modit.modlist+json` (plain) and `appl
 
 Rules:
 - `files[].hashes.sha256` and `size` are mandatory. They're how we verify that a file obtained from *any* source is the right file, which is what makes manual downloads safe to accept.
+- **Starter entries** are the one exception. A list that has only been planned, not installed yet, may leave out `sha256` for a file whose version policy is `latest` and which names a source `package`. ModIt then installs that source's newest main file as it comes and can't check it, and it won't accept a file the user provides in its place. Install the list, then export the profile: the exported list gives every file's `sha256`, `size` and file version, so it can be installed exactly. `size` may be `0` in a starter entry.
 - `sources` contains only references (§3 of MOD_SOURCE_INTEGRATION_SPEC.md). It never contains credentials, API keys, or signed or expiring download URLs.
 - Dependencies reference other `key`s in the list. External, unlisted dependencies are expressed as `{ "source-ref": {…}, "range": "…" }` and resolved at import.
 

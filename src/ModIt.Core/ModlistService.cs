@@ -323,8 +323,9 @@ public sealed class ModlistService(ModItApp app)
         foreach (var mod in list.Mods.OrderBy(m => m.Priority))
         {
             var file = mod.Files[0];
-            var stored = app.Library.FindArchive(Hashing.FromHex(file.Hashes.Sha256));
-            if (stored is not null && System.IO.File.Exists(app.Paths.ArchivePath(file.Hashes.Sha256.ToLowerInvariant())))
+            var sha = file.Hashes?.Sha256;
+            var stored = sha is null ? null : app.Library.FindArchive(Hashing.FromHex(sha));
+            if (stored is not null && System.IO.File.Exists(app.Paths.ArchivePath(sha!.ToLowerInvariant())))
             {
                 items.Add(new ImportItem(mod, ImportAvailability.InLibrary, null, null));
                 continue;
@@ -385,7 +386,8 @@ public sealed class ModlistService(ModItApp app)
     {
         var mod = item.Mod;
         var file = item.File;
-        var expected = file.Hashes.Sha256.ToLowerInvariant();
+        // null in a starter entry: the newest file is installed as it comes, and exporting the profile records its SHA-256.
+        var expected = file.Hashes?.Sha256?.ToLowerInvariant();
         var exact = (mod.VersionPolicy ?? (listMode == "exact" ? "exact" : "latest")) == "exact";
         string archivePath;
         var version = mod.Version;
@@ -397,7 +399,7 @@ public sealed class ModlistService(ModItApp app)
             switch (item.Availability)
             {
                 case ImportAvailability.InLibrary:
-                    archivePath = app.Paths.ArchivePath(expected);
+                    archivePath = app.Paths.ArchivePath(expected!);
                     break;
 
                 case ImportAvailability.Download:
@@ -407,7 +409,7 @@ public sealed class ModlistService(ModItApp app)
                     PackageRelease release;
                     try
                     {
-                        release = app.Sources.Resolve(item.SourcePluginId!, gameKey, package, mod.Version, cancellationToken, app.SettingsOf(gameId));
+                        release = app.Sources.Resolve(item.SourcePluginId!, gameKey, package, expected is null ? null : mod.Version, cancellationToken, app.SettingsOf(gameId));
                     }
                     catch (ModItException) when (!exact)
                     {
@@ -436,7 +438,7 @@ public sealed class ModlistService(ModItApp app)
 
                     archivePath = app.Sources.Download(item.SourcePluginId!, gameKey, release, downloadDir, null, cancellationToken, app.SettingsOf(gameId));
                     version = release.Version;
-                    if (release.Version == mod.Version && !HashMatches(archivePath, expected))
+                    if (expected is not null && release.Version == mod.Version && !HashMatches(archivePath, expected))
                     {
                         return new ImportItemResult(mod.Key, mod.Version, ImportOutcome.Failed,
                             "the downloaded file doesn't match the modlist's SHA-256 (the source may have changed it); not installed");
@@ -451,6 +453,12 @@ public sealed class ModlistService(ModItApp app)
                     if (providedFiles is null || !providedFiles.TryGetValue(mod.Key, out var provided))
                     {
                         return new ImportItemResult(mod.Key, mod.Version, ImportOutcome.Skipped, item.Detail);
+                    }
+
+                    if (expected is null)
+                    {
+                        return new ImportItemResult(mod.Key, mod.Version, ImportOutcome.Failed,
+                            "this modlist doesn't give the file's SHA-256, so a file you provide can't be checked; install its source plugin to download it instead");
                     }
 
                     if (!HashMatches(provided, expected))

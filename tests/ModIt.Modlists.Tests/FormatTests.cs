@@ -39,6 +39,26 @@ public sealed class FormatTests
     };
 
     [Fact]
+    public void MissingSha256_IsAllowedOnlyForALatestFileWithASourcePackage()
+    {
+        static ModlistFileEntry NoHash(bool withPackage) => new()
+        {
+            FileName = "m.zip",
+            Size = 0,
+            Sources = [withPackage ? new JsonObject { ["source"] = "s", ["package"] = "m" } : new JsonObject { ["source"] = "s" }],
+        };
+
+        var starter = Mod("m") with { Version = "latest", VersionPolicy = "latest", Files = [NoHash(true)] };
+        Assert.Empty(ModlistFile.Validate(List(starter)));
+        Assert.Empty(ModlistFile.Validate(List(starter with { VersionPolicy = null }) with { Mode = "flexible" }));
+
+        Assert.Contains(ModlistFile.Validate(List(starter with { VersionPolicy = "exact" })), p => p.Contains("sha256 is missing", StringComparison.Ordinal));
+        Assert.Contains(ModlistFile.Validate(List(starter with { VersionPolicy = null })), p => p.Contains("sha256 is missing", StringComparison.Ordinal)); // list mode is exact
+        Assert.Contains(ModlistFile.Validate(List(starter with { Files = [NoHash(false)] })), p => p.Contains("sha256 is missing", StringComparison.Ordinal));
+        Assert.Contains(ModlistFile.Validate(List(Mod("m", sha: "xyz"))), p => p.Contains("64 hex", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void RoundTrip_PreservesContent_AndHashIsStable()
     {
         var list = List(Mod("BepInEx-BepInExPack", "5.4.2305", 0), Mod("Zehs-REPOLib", "4.3.0", 1)) with

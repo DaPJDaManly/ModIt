@@ -99,7 +99,8 @@ public sealed record ModlistFileEntry
 
     public required long Size { get; init; }
 
-    public required ModlistHashes Hashes { get; init; }
+    /// <summary>Required, with a sha256, except in a starter entry (see ModlistFile.Validate).</summary>
+    public ModlistHashes Hashes { get; init; } = new();
 
     /// <summary>Ordered alternatives; each is an opaque source reference with at least a "source" property.</summary>
     public IReadOnlyList<JsonObject> Sources { get; init; } = [];
@@ -112,7 +113,11 @@ public sealed record ModlistFileEntry
 
 public sealed record ModlistHashes
 {
-    public required string Sha256 { get; init; }
+    /// <summary>
+    /// The file's SHA-256. Only a starter entry leaves it out: a file the list asks for at its source's current version
+    /// ("latest"), which can't be checked until it's downloaded. Exporting the installed profile writes it.
+    /// </summary>
+    public string? Sha256 { get; init; }
 
     public string? Md5 { get; init; }
 }

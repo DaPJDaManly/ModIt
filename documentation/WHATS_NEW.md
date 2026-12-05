@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-05 · Starter modlists
+Version: 0.8.0-alpha
+Summary: A modlist can name mods by their source alone, installing each mod's newest file, before exact files are known.
+
+### New Features
+- Starter Modlists: Imports lists that name each mod's source without file checksums, installing the newest main file of each. Export the profile afterwards for a complete list with exact files.
+
 ## 2026-12-03 · Mod Manager Download links
 Version: 0.8.0-alpha
 Summary: Nexus Mods' Mod Manager Download button can install into ModIt, so free accounts can install from Nexus Mods too.

@@ -75,7 +75,7 @@ public sealed class ModlistTests : IDisposable
 
         var list = ModlistFile.Read(listPath);
         Assert.Equal(["Team-Lib", "Team-Cool", "Handmade"], list.Order!.AssetPriority);
-        Assert.All(list.Mods, m => Assert.Equal(64, m.Files[0].Hashes.Sha256.Length));
+        Assert.All(list.Mods, m => Assert.Equal(64, m.Files[0].Hashes.Sha256!.Length));
         Assert.Empty(list.Mods.Single(m => m.Key == "Handmade").Files[0].Sources); // local file: no source to cite
         Assert.Equal("Friend A", list.Authors.Single().Name);
 
@@ -97,6 +97,75 @@ public sealed class ModlistTests : IDisposable
         // B's profile now matches the list exactly; the history shows the import.
         Assert.True(b.Modlists.CompareWithProfile(list, "tg", "Party").Identical);
         Assert.Contains(b.Modlists.History(), h => h.Origin == "imported" && h.Revision == 1);
+    }
+
+    [Fact]
+    public void StarterList_WithoutChecksums_InstallsTheNewestFiles_AndItsExportIsComplete()
+    {
+        var (b, _) = Machine("B");
+        var starter = new Modlist
+        {
+            Id = Guid.NewGuid().ToString(),
+            Name = "Planned list",
+            Game = new ModlistGame { Id = "test.game:tg" },
+            Mode = "flexible",
+            Mods =
+            [
+                new ModlistMod
+                {
+                    Key = "Team-Cool",
+                    Name = "Team-Cool",
+                    Version = "latest",
+                    VersionPolicy = "latest",
+                    Files = [new ModlistFileEntry { FileName = "Team-Cool", Size = 0, Sources = [new System.Text.Json.Nodes.JsonObject { ["source"] = SharedSource.Id, ["package"] = "Team-Cool" }] }],
+                },
+            ],
+        };
+        Assert.Empty(ModlistFile.Validate(starter));
+        var reread = ModlistFile.Parse(ModlistFile.ToBytes(starter));
+        Assert.Null(reread.Mods[0].Files[0].Hashes.Sha256);
+
+        var preview = b.Modlists.Preview(reread);
+        Assert.Equal(ImportAvailability.Download, preview.Items.Single().Availability);
+        var result = b.Modlists.Import(preview, "Planned");
+        Assert.True(result.Complete, string.Join("; ", result.Items.Select(i => $"{i.Key}: {i.Outcome} {i.Detail}")));
+        Assert.Equal("1.0.0", result.Items.Single().Version);
+
+        // Exporting the installed profile gives the complete list: real version, size and SHA-256.
+        var full = b.Modlists.Build("tg", "Planned", mode: "exact");
+        var file = full.Mods.Single().Files[0];
+        Assert.Equal("1.0.0", full.Mods.Single().Version);
+        Assert.Equal(64, file.Hashes.Sha256!.Length);
+        Assert.True(file.Size > 0);
+        Assert.Empty(ModlistFile.Validate(full));
+    }
+
+    [Fact]
+    public void StarterEntry_FileProvidedByHand_IsNotAccepted()
+    {
+        var (b, _) = Machine("B");
+        var starter = new Modlist
+        {
+            Id = Guid.NewGuid().ToString(),
+            Name = "Planned list",
+            Game = new ModlistGame { Id = "test.game:tg" },
+            Mode = "flexible",
+            Mods =
+            [
+                new ModlistMod
+                {
+                    Key = "Elsewhere",
+                    Name = "Elsewhere",
+                    Version = "latest",
+                    Files = [new ModlistFileEntry { FileName = "elsewhere.zip", Size = 0, Sources = [new System.Text.Json.Nodes.JsonObject { ["source"] = "not.installed", ["package"] = "Elsewhere" }] }],
+                },
+            ],
+        };
+        var local = LocalZip("elsewhere.zip", ("x.txt", "x"));
+        var result = b.Modlists.Import(b.Modlists.Preview(starter), "Planned", new Dictionary<string, string> { ["Elsewhere"] = local });
+        var item = result.Items.Single();
+        Assert.Equal(ImportOutcome.Failed, item.Outcome);
+        Assert.Contains("SHA-256", item.Detail, StringComparison.Ordinal);
     }
 
     [Fact]
