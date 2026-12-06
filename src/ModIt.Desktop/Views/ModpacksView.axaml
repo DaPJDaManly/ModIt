@@ -84,7 +84,12 @@
           </StackPanel>
           <ComboBox MinWidth="160" Margin="0,0,12,8" IsVisible="{Binding HasSeveralSources}" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource}"
                     DisplayMemberBinding="{Binding DisplayName, x:DataType=core:ModSourceInfo}" AutomationProperties.Name="Mod site" />
-          <Button Content="Search" Command="{Binding SearchCommand}" Margin="0,0,0,8" AutomationProperties.Name="Search" />
+          <Button Content="Search" Command="{Binding SearchCommand}" Margin="0,0,8,8" AutomationProperties.Name="Search" />
+          <Button Classes="icon" Command="{Binding RefreshCommand}" Margin="0,0,0,8" IsEnabled="{Binding !IsSearching}" VerticalAlignment="Center"
+                  ToolTip.Tip="Refresh: get the latest from the site, including packs uploaded or updated since this page opened"
+                  AutomationProperties.Name="Refresh results from the site">
+            <PathIcon Data="{StaticResource IconRefresh}" />
+          </Button>
         </WrapPanel>
 
         <!-- Tags: click several to see the packs that have all of them -->

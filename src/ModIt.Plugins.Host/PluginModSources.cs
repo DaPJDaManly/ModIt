@@ -119,7 +119,11 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
 
     public SourceSearchPage SearchPage(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
     {
-        var result = Call<SourceSearchResult>(sourcePluginId, Methods.SourceSearch, new SourceSearchParams(gameKey, query, Math.Clamp(limit, 1, 200)) { Context = context }, SearchTimeout, cancellationToken);
+        // ModIt asks for a refresh with the context key "modit.fresh"; the plugin gets it as Fresh, not as a search setting.
+        var fresh = context?.ContainsKey(ModSourcesExtensions.FreshKey) == true;
+        var settings = fresh ? context!.Where(e => e.Key != ModSourcesExtensions.FreshKey).ToDictionary() : context;
+        var result = Call<SourceSearchResult>(sourcePluginId, Methods.SourceSearch,
+            new SourceSearchParams(gameKey, query, Math.Clamp(limit, 1, 200)) { Context = settings, Fresh = fresh }, SearchTimeout, cancellationToken);
         return new SourceSearchPage(result.Packages.Take(200).Select(ToPackage).ToList(), Categories(result.Categories), result.Total is >= 0 ? result.Total : null);
     }
 

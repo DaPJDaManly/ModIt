@@ -274,6 +274,16 @@ public sealed partial class ModpacksViewModel(AppServices services, string typeK
         return context;
     }
 
+    private bool _freshNext;
+
+    /// <summary>The same search again, straight from the site (packs uploaded or updated since the page was opened).</summary>
+    [RelayCommand]
+    private Task Refresh()
+    {
+        _freshNext = true;
+        return SearchAsync();
+    }
+
     [RelayCommand]
     private async Task SearchAsync()
     {
@@ -295,6 +305,12 @@ public sealed partial class ModpacksViewModel(AppServices services, string typeK
         if (Tags.Where(t => t.IsSelected).Select(t => t.Id).ToList() is { Count: > 0 } tags)
         {
             context["tags"] = string.Join(',', tags);
+        }
+
+        if (_freshNext)
+        {
+            _freshNext = false;
+            context = ModSourcesExtensions.Fresh(context);
         }
 
         try

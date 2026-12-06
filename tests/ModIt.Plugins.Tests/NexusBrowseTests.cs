@@ -100,6 +100,13 @@ public sealed class NexusBrowseTests : IAsyncDisposable
         // The same search again within a few minutes comes from the plugin's cache.
         sources.SearchPage(Source, Skyrim, "armor", 100, CancellationToken.None, new Dictionary<string, string> { ["sort"] = "downloads", ["category"] = "Armour" });
         Assert.Single(_web.Requests);
+
+        // Refresh asks Nexus Mods again; the refresh flag itself isn't a search setting sent to the site.
+        sources.SearchPage(Source, Skyrim, "armor", 100, CancellationToken.None,
+            ModSourcesExtensions.Fresh(new Dictionary<string, string> { ["sort"] = "downloads", ["category"] = "Armour" }));
+        Assert.Equal(2, _web.Requests.Count);
+        Assert.DoesNotContain(ModSourcesExtensions.FreshKey, _web.Requests.Last().Body, StringComparison.Ordinal);
+        Assert.Equal(request.Body, _web.Requests.Last().Body);
     }
 
     [Fact]

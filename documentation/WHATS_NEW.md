@@ -3,6 +3,16 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-05 · Refresh buttons
+Version: 0.8.0-alpha
+Summary: Lists from mod sites and repositories can be refreshed to show what was uploaded or updated while ModIt was open.
+
+### New Features
+- Refresh: Gets the latest from the site on Get Mods (and its resource pack and shader tabs), Get modpacks and Community Modlists.
+
+### Improvements
+- Community Modlists: Shows a modlist just shared right away, without waiting for the list to expire.
+
 ## 2026-12-05 · Saved FOMOD choices
 Version: 0.8.0-alpha
 Summary: Choices made in a FOMOD installer are saved and shared in modlists, so imports install the same files without asking.

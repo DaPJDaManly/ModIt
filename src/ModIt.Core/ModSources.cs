@@ -84,6 +84,13 @@ public sealed record ModRequirement(string Name, string? PackageId, string? Url,
 
 public static class ModSourcesExtensions
 {
+    /// <summary>Context key for a search the user asked to refresh: the source answers from the site, not from its cache.</summary>
+    public const string FreshKey = "modit.fresh";
+
+    /// <summary>A search context asking for fresh results.</summary>
+    public static Dictionary<string, string> Fresh(IReadOnlyDictionary<string, string>? context) =>
+        new(context ?? new Dictionary<string, string>()) { [FreshKey] = "1" };
+
     /// <summary>The game's mod sources that ModIt can install from (not browse-only ones).</summary>
     public static IReadOnlyList<ModSourceInfo> InstallableFor(this IModSources sources, string gameKey) =>
         sources.SourcesFor(gameKey).Where(s => !s.BrowseOnly).ToList();

@@ -69,6 +69,14 @@ public sealed partial class NexusSource : SourcePlugin
 
     public override async Task<SourceSearchResult> SearchAsync(SourceSearchParams request, CancellationToken cancellationToken)
     {
+        if (request.Fresh)
+        {
+            lock (_cache)
+            {
+                _cache.Clear(); // the user refreshed: ask Nexus Mods again
+            }
+        }
+
         if (!Games.TryGetValue(request.GameKey, out var domain))
         {
             throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"Nexus Mods browsing isn't set up for '{request.GameKey}'.", "MIT-SOURCE-UNSUPPORTED");

@@ -1099,7 +1099,11 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     [RelayCommand]
     private Task Search() => SearchAsync();
 
-    private async Task SearchAsync()
+    /// <summary>The same search again, straight from the site (new uploads and updates since the page was opened).</summary>
+    [RelayCommand]
+    private Task RefreshBrowse() => SearchAsync(fresh: true);
+
+    private async Task SearchAsync(bool fresh = false)
     {
         if (_source is not { } source || Services.Core.GameKey(_gameId) is not { } gameKey)
         {
@@ -1120,6 +1124,12 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         if (SelectedBrowseCategory is { Id.Length: > 0 } category)
         {
             context["category"] = category.Id;
+        }
+
+        if (fresh)
+        {
+            context = ModIt.Core.ModSourcesExtensions.Fresh(context);
+            BrowseStatus = "Refreshing…";
         }
 
         try

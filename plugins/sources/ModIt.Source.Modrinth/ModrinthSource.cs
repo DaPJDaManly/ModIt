@@ -45,6 +45,13 @@ public sealed partial class ModrinthSource : SourcePlugin
     public override async Task<SourceSearchResult> SearchAsync(SourceSearchParams request, CancellationToken cancellationToken)
     {
         Require(request.GameKey);
+        if (request.Fresh)
+        {
+            lock (_cache)
+            {
+                _cache.Clear(); // the user refreshed: ask Modrinth again
+            }
+        }
         var content = ContentType(request.Context);
         var facets = new List<string[]> { new[] { "project_type:" + content } };
         var (loaders, gameVersion) = Filters(request.Context);

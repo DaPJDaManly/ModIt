@@ -391,13 +391,22 @@
               </ComboBox.ItemTemplate>
             </ComboBox>
           </Grid>
-          <Grid ColumnDefinitions="*,Auto">
+          <Grid ColumnDefinitions="*,Auto,Auto">
             <TextBox Classes="search" Text="{Binding SearchText}" PlaceholderText="{Binding SearchPlaceholder}" AutomationProperties.Name="{Binding SearchPlaceholder}">
               <TextBox.KeyBindings>
                 <KeyBinding Gesture="Enter" Command="{Binding SearchCommand}" />
+                <KeyBinding Gesture="F5" Command="{Binding RefreshBrowseCommand}" />
               </TextBox.KeyBindings>
             </TextBox>
             <Button Grid.Column="1" Classes="primary" Margin="10,0,0,0" Content="Search" Command="{Binding SearchCommand}" />
+            <Button Grid.Column="2" Margin="8,0,0,0" Command="{Binding RefreshBrowseCommand}" IsEnabled="{Binding !IsSearching}"
+                    ToolTip.Tip="Refresh (F5): get the latest from the site, including anything uploaded or updated since this page opened"
+                    AutomationProperties.Name="Refresh results from the site">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Data="{StaticResource IconRefresh}" />
+                <TextBlock Text="Refresh" />
+              </StackPanel>
+            </Button>
           </Grid>
           <!-- The site's own category and sort choices, when it has them. -->
           <WrapPanel Orientation="Horizontal" IsVisible="{Binding HasBrowseSorts}">

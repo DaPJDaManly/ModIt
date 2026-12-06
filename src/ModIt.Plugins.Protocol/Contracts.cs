@@ -549,6 +549,9 @@ public sealed record ProfileImportDto(string Label, IReadOnlyList<string> FilePa
 public sealed record SourceSearchParams(string GameKey, string Query, int Limit = 50)
 {
     public IReadOnlyDictionary<string, string>? Context { get; init; }
+
+    /// <summary>The user asked to refresh: answer from the site, not from anything kept from earlier requests.</summary>
+    public bool Fresh { get; init; }
 }
 
 public sealed record SourcePackageDto

@@ -80,7 +80,17 @@
       <!-- Modlists shared in the repositories added on the Repositories page -->
       <Border Classes="card" IsVisible="{Binding IsShowingShared}">
         <StackPanel Spacing="10">
-          <TextBlock Classes="heading" Text="Community Modlists" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="heading" Text="Community Modlists" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Command="{Binding RefreshSharedCommand}"
+                    ToolTip.Tip="Refresh: look in your repositories again for modlists shared or updated since this list was shown"
+                    AutomationProperties.Name="Refresh community modlists">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Data="{StaticResource IconRefresh}" />
+                <TextBlock Text="Refresh" />
+              </StackPanel>
+            </Button>
+          </Grid>
           <TextBlock Classes="muted" Text="{Binding SharedStatus}" TextWrapping="Wrap" IsVisible="{Binding SharedStatus, Converter={x:Static ObjectConverters.IsNotNull}}" />
           <ItemsControl ItemsSource="{Binding SharedModlists}">
             <ItemsControl.ItemTemplate>

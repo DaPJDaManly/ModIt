@@ -221,7 +221,7 @@ public sealed partial class GameGroupViewModel
             await LoadAsync(); // it now offers Update Modlist
             if (IsShowingShared)
             {
-                await LoadSharedAsync();
+                await LoadSharedAsync(fresh: true); // the upload just made, not the list from before it
             }
         }
     }
@@ -246,8 +246,12 @@ public sealed partial class GameGroupViewModel
         }
     }
 
-    /// <summary>Lists the modlists shared for this game in the repositories added in ModIt.</summary>
-    public async Task LoadSharedAsync()
+    /// <summary>The shared modlists again, straight from the repositories (anything shared since they were listed).</summary>
+    [RelayCommand]
+    private Task RefreshShared() => LoadSharedAsync(fresh: true);
+
+    /// <summary>Lists the modlists shared for this game in the repositories added in ModIt (with fresh, not from the source's cache).</summary>
+    public async Task LoadSharedAsync(bool fresh = false)
     {
         SharedModlists.Clear();
         if (ModlistUploader.Find(Services) is not { } uploader || uploader.Repositories.Count == 0 || GameKey is not { } gameKey)
@@ -256,9 +260,10 @@ public sealed partial class GameGroupViewModel
             return;
         }
 
-        SharedStatus = "Looking in your repositories…";
+        SharedStatus = fresh ? "Refreshing…" : "Looking in your repositories…";
+        var context = new Dictionary<string, string> { ["contentType"] = ModlistFileType };
         var outcome = await Services.Jobs.Run("Find shared modlists", (core, _, ct) =>
-            core.Sources.Search(uploader.PluginId, gameKey, "", 200, ct, new Dictionary<string, string> { ["contentType"] = ModlistFileType }));
+            core.Sources.Search(uploader.PluginId, gameKey, "", 200, ct, fresh ? ModSourcesExtensions.Fresh(context) : context));
         foreach (var p in outcome.Value ?? [])
         {
             SharedModlists.Add(new SharedModlistRow(uploader.PluginId, p.PackageId, p.Name, p.Owner, p.LatestVersion, p.Summary, p.Categories.FirstOrDefault() ?? ""));

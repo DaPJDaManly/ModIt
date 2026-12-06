@@ -34,6 +34,11 @@ public sealed partial class GitHubModsSource : SourcePlugin
 
     public override async Task<SourceSearchResult> SearchAsync(SourceSearchParams request, CancellationToken cancellationToken)
     {
+        if (request.Fresh)
+        {
+            _cache.Clear(); // the user refreshed: read the repositories' releases again
+        }
+
         var releases = await AllReleasesAsync(cancellationToken);
         var terms = request.Query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var content = request.Context?.GetValueOrDefault("contentType") is { Length: > 0 } c ? c : "mod";
