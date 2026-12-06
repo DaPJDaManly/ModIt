@@ -3,12 +3,24 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-05 · Link Imports and dependencies
+Version: 0.8.0-alpha
+Summary: Imported mods can be linked to their mod site pages, and every mod can show what it needs.
+
+### New Features
+- Link Imports: Links mods added from a file or another mod manager to their mod site page by name, with its pictures, versions and details.
+- Dependencies: Lists what a mod needs on Get Mods and in modlists, marks what the modlist has, and installs missing mods ModIt can download.
+
+### Improvements
+- Nexus Mods Categories [Skyrim, Morrowind]: Lists categories on Get Mods in alphabetical order.
+- Nexus Mods Details [Skyrim, Morrowind]: Shows the name, pictures and version from Nexus Mods for mods installed from there.
+
 ## 2026-12-05 · Starter modlists
 Version: 0.8.0-alpha
 Summary: A modlist can name mods by their source alone, installing each mod's newest file, before exact files are known.
 
 ### New Features
-- Starter Modlists: Imports lists that name each mod's source without file checksums, installing the newest main file of each. Export the profile afterwards for a complete list with exact files.
+- Starter Modlists: Imports lists that name mods by source without checksums, installing each newest main file. Export afterwards for the exact list.
 
 ## 2026-12-03 · Mod Manager Download links
 Version: 0.8.0-alpha

@@ -87,33 +87,114 @@ public sealed partial class NexusSource : SourcePlugin
                 continue; // adult content is filtered out by the request too; never show it
             }
 
-            var name = Text(node["name"]) ?? $"Mod {modId}";
-            packages.Add(new SourcePackageDto
-            {
-                PackageId = PackageIdFor(name, modId),
-                Name = name,
-                Owner = Text(node["author"]) ?? Text(node["uploader"]?["name"]) ?? "",
-                Summary = Text(node["summary"]),
-                LatestVersion = Text(node["version"]) ?? "",
-                Downloads = node["downloads"]?.GetValue<long>() ?? 0,
-                Endorsements = node["endorsements"]?.GetValue<long>(),
-                Updated = DateTimeOffset.TryParse(node["updatedAt"]?.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var updated) ? updated : null,
-                Categories = Text(node["category"]) is { } category ? [category] : [],
-                WebsiteUrl = $"https://www.nexusmods.com/{domain}/mods/{modId}",
-                IconUrl = Https(node["thumbnailUrl"]),
-                Images = Https(node["pictureUrl"]) is { } picture ? [picture] : [],
-            });
+            packages.Add(PackageOf(node, modId, domain));
         }
 
-        // Categories with their counts for the whole game (or search), largest first; the chosen one stays listed.
+        // Categories for the whole game (or search), in alphabetical order; the chosen one stays listed.
         var categories = (mods["facetsData"]?["categoryName"] as JsonObject ?? [])
             .Select(c => (Name: c.Key, Count: c.Value?.GetValue<long>() ?? 0))
             .Where(c => c.Name.Length is > 0 and <= 80)
-            .OrderByDescending(c => c.Count).ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
             .Select(c => new BrowseChoiceDto(c.Name, c.Name.Length > 60 ? c.Name[..60] : c.Name))
             .ToList();
 
         return new SourceSearchResult(packages) { Categories = categories, Total = mods["totalCount"]?.GetValue<long>() };
+    }
+
+    /// <summary>A mod as Nexus lists it, in ModIt's terms.</summary>
+    private static SourcePackageDto PackageOf(JsonNode node, int modId, string domain)
+    {
+        var name = Text(node["name"]) ?? $"Mod {modId}";
+        return new SourcePackageDto
+        {
+            PackageId = PackageIdFor(name, modId),
+            Name = name,
+            Owner = Text(node["author"]) ?? Text(node["uploader"]?["name"]) ?? "",
+            Summary = Text(node["summary"]),
+            LatestVersion = Text(node["version"]) ?? "",
+            Downloads = node["downloads"]?.GetValue<long>() ?? 0,
+            Endorsements = node["endorsements"]?.GetValue<long>(),
+            Updated = DateTimeOffset.TryParse(node["updatedAt"]?.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var updated) ? updated : null,
+            Categories = Text(node["category"]) is { } category ? [category] : [],
+            WebsiteUrl = $"https://www.nexusmods.com/{domain}/mods/{modId}",
+            IconUrl = Https(node["thumbnailUrl"]),
+            Images = Https(node["pictureUrl"]) is { } picture ? [picture] : [],
+            Requirements = node["modRequirements"] is JsonObject requirements ? RequirementsOf(requirements, node["game"]?["id"]?.ToString(), domain) : null,
+        };
+    }
+
+    /// <summary>
+    /// The requirements a mod's page lists: mods on Nexus for the same game by package id (so ModIt can tell whether they're
+    /// installed), and the rest (another game's page, or a site outside Nexus) by link. Adult-only pages aren't named.
+    /// </summary>
+    private static List<RequirementDto> RequirementsOf(JsonObject requirements, string? gameId, string domain)
+    {
+        var result = new List<RequirementDto>();
+        foreach (var r in requirements["nexusRequirements"]?["nodes"]?.AsArray() ?? [])
+        {
+            if (r is null || Text(r["modName"]) is not { } name)
+            {
+                continue;
+            }
+
+            var notes = Text(r["notes"]);
+            var external = r["externalRequirement"] is JsonValue e && e.TryGetValue<bool>(out var x) && x;
+            var sameGame = gameId is not null && r["gameId"]?.ToString() == gameId;
+            if (!external && sameGame && int.TryParse(r["modId"]?.ToString(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0)
+            {
+                result.Add(new RequirementDto(name) { PackageId = PackageIdFor(name, id), Url = $"https://www.nexusmods.com/{domain}/mods/{id}", Notes = notes });
+            }
+            else
+            {
+                result.Add(new RequirementDto(name) { Url = Https(r["url"]), Notes = notes });
+            }
+        }
+
+        return result;
+    }
+
+    private const string PackagesQuery = """
+        query ModItPackages($ids: [CompositeDomainWithIdInput!]!, $count: Int) {
+          legacyModsByDomain(ids: $ids, count: $count) {
+            nodes { modId name summary author uploader { name } category version endorsements downloads updatedAt adultContent thumbnailUrl pictureUrl game { id domainName }
+              modRequirements { nexusRequirements { nodes { modId modName notes url gameId externalRequirement } } } }
+          }
+        }
+        """;
+
+    /// <summary>Nexus answers at most this many mods by id at once (its limit on how much one query may ask).</summary>
+    private const int PackagesPerQuery = 20;
+
+    /// <summary>Installed mods' details by package id (names, pictures, versions and what each requires), 20 per request.</summary>
+    public override async Task<SourcePackagesResult> PackagesAsync(SourcePackagesParams request, CancellationToken cancellationToken)
+    {
+        var domain = DomainOf(request.GameKey);
+        var ids = request.PackageIds.Select(p => { try { return ModIdOf(p); } catch (RpcErrorException) { return 0; } }).Where(id => id > 0).Distinct().Take(100).ToList();
+        var packages = new List<SourcePackageDto>();
+        foreach (var chunk in ids.Chunk(PackagesPerQuery))
+        {
+            var variables = new JsonObject
+            {
+                ["count"] = PackagesPerQuery,
+                ["ids"] = new JsonArray(chunk.Select(id => (JsonNode)new JsonObject { ["gameDomain"] = domain, ["modId"] = id }).ToArray()),
+            };
+            var body = JsonSerializer.Serialize(new JsonObject { ["query"] = PackagesQuery, ["variables"] = variables });
+            var answer = await PostAsync(body, cancellationToken);
+            foreach (var node in answer["data"]?["legacyModsByDomain"]?["nodes"]?.AsArray() ?? [])
+            {
+                if (node is null || node["adultContent"]?.GetValue<bool>() == true || node["modId"]?.GetValue<int>() is not int modId)
+                {
+                    continue; // never show adult content
+                }
+
+                // The package id the request named, so ModIt can match it (names on the site may have changed since).
+                var package = PackageOf(node, modId, domain);
+                var asked = request.PackageIds.FirstOrDefault(p => { try { return ModIdOf(p) == modId; } catch (RpcErrorException) { return false; } });
+                packages.Add(asked is null ? package : package with { PackageId = asked });
+            }
+        }
+
+        return new SourcePackagesResult(packages);
     }
 
     /// <summary>The GraphQL variables: always this game and no adult content; search text, sort and category as chosen.</summary>

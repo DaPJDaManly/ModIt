@@ -575,6 +575,25 @@ public sealed record SourcePackageDto
 
     /// <summary>When the package was last updated on the site.</summary>
     public DateTimeOffset? Updated { get; init; }
+
+    /// <summary>
+    /// What its page says it requires (the site's own requirements list), when the source gives details by id; null when
+    /// the source doesn't say (its releases' Dependencies are then the only list).
+    /// </summary>
+    public IReadOnlyList<RequirementDto>? Requirements { get; init; }
+}
+
+/// <summary>
+/// One requirement a package's page lists: its name, and the package id when it's on the same source and game, or a link
+/// (https) when it's elsewhere; the author's notes about it (e.g. "optional").
+/// </summary>
+public sealed record RequirementDto(string Name)
+{
+    public string? PackageId { get; init; }
+
+    public string? Url { get; init; }
+
+    public string? Notes { get; init; }
 }
 
 public sealed record SourceSearchResult(IReadOnlyList<SourcePackageDto> Packages)

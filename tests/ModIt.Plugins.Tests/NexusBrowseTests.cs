@@ -94,12 +94,38 @@ public sealed class NexusBrowseTests : IAsyncDisposable
         Assert.Equal(["Armour"], first.Categories);
         Assert.Equal("https://staticdelivery.nexusmods.com/mods/1704/images/thumbnails/3479-1.jpg", first.IconUrl);
         Assert.Equal("Wind Ruler", page.Packages[1].Owner); // no author name: the uploader's
-        Assert.Equal(["Armour", "Gameplay", "Weapons"], page.Categories.Select(c => c.Id)); // largest first
+        Assert.Equal(["Armour", "Gameplay", "Weapons"], page.Categories.Select(c => c.Id)); // alphabetical, not by size
         Assert.Equal(4326, page.Total);
 
         // The same search again within a few minutes comes from the plugin's cache.
         sources.SearchPage(Source, Skyrim, "armor", 100, CancellationToken.None, new Dictionary<string, string> { ["sort"] = "downloads", ["category"] = "Armour" });
         Assert.Single(_web.Requests);
+    }
+
+    [Fact]
+    public void InstalledMods_AreLookedUpById_WithWhatTheirPagesSayTheyNeed_WithoutAKey()
+    {
+        var (_, sources) = Start();
+        var found = sources.Packages(Source, Morrowind, ["Project-Cyrodiil-44922", "Adult-Thing-777"], CancellationToken.None);
+
+        var request = Assert.Single(_web.Requests);
+        Assert.Contains("legacyModsByDomain", request.Body, StringComparison.Ordinal);
+        Assert.Contains("\"gameDomain\":\"morrowind\"", request.Body, StringComparison.Ordinal);
+        Assert.False(request.Headers.ContainsKey("apikey"));
+
+        var mod = Assert.Single(found); // the adult mod is never shown
+        Assert.Equal("Project-Cyrodiil-44922", mod.PackageId); // as asked, so ModIt can match it
+        Assert.Equal("26.09a", mod.LatestVersion);
+        Assert.NotNull(mod.IconUrl);
+        var needs = mod.Requirements!;
+        Assert.Equal(["Tamriel_Data", "UI Expansion", "Other Game Mod", "OpenMW", "Sketchy"], needs.Select(r => r.Name));
+        Assert.Equal("Tamriel-Data-44537", needs[0].PackageId);
+        Assert.Equal("https://www.nexusmods.com/morrowind/mods/44537", needs[0].Url);
+        Assert.Equal("MWSE only. Optional.", needs[1].Notes);
+        Assert.Null(needs[2].PackageId); // another game's mod: by name only
+        Assert.Null(needs[3].PackageId);
+        Assert.Equal("https://openmw.org/downloads/", needs[3].Url);
+        Assert.Null(needs[4].Url); // only https links are passed on
     }
 
     [Fact]
@@ -294,7 +320,7 @@ public sealed class NexusBrowseTests : IAsyncDisposable
 
         private const string Mods = """
             {"data":{"mods":{"totalCount":4326,
-              "facetsData":{"categoryName":{"Gameplay":2193,"Armour":4326,"Weapons":409}},
+              "facetsData":{"categoryName":{"Weapons":9409,"Gameplay":2193,"Armour":4326}},
               "nodes":[
                 {"modId":3479,"name":"Immersive Armors","summary":"Adds 55 new armor sets &amp; that&#39;s<br />it.","author":"hothtrooper44","uploader":{"name":"hothtrooper44"},
                  "category":"Armour","version":"8.1","endorsements":98765,"downloads":4500000,"updatedAt":"2024-05-01T12:00:00Z","adultContent":false,
@@ -356,9 +382,32 @@ public sealed class NexusBrowseTests : IAsyncDisposable
                 return Json(Files);
             }
 
+            if (body.Contains("legacyModsByDomain", StringComparison.Ordinal) && Answer is null)
+            {
+                return Json(ById);
+            }
+
             var (status, text) = Answer ?? (HttpStatusCode.OK, Mods);
             return new HttpResponseMessage(status) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
         }
+
+        /// <summary>legacyModsByDomain's shape: a mod with requirements on Nexus (same game, another game) and outside it, and an adult mod.</summary>
+        private const string ById = """
+            {"data":{"legacyModsByDomain":{"nodes":[
+              {"modId":44922,"name":"Project Cyrodiil","summary":"New lands.","author":"Project Tamriel Team","uploader":{"name":"ProjectTamriel"},"category":"New Lands","version":"26.09a",
+               "endorsements":4414,"downloads":275673,"updatedAt":"2026-09-14T08:28:24Z","adultContent":false,
+               "thumbnailUrl":"https://staticdelivery.nexusmods.com/mods/100/images/thumbnails/44922/1.png","pictureUrl":"https://staticdelivery.nexusmods.com/mods/100/images/44922/1.png",
+               "game":{"id":100,"domainName":"morrowind"},
+               "modRequirements":{"nexusRequirements":{"nodes":[
+                 {"modId":"44537","modName":"Tamriel_Data","notes":"","url":"","gameId":"100","externalRequirement":false},
+                 {"modId":"46071","modName":"UI Expansion","notes":"MWSE only. Optional.","url":"","gameId":"100","externalRequirement":false},
+                 {"modId":"1","modName":"Other Game Mod","notes":"","url":"","gameId":"1704","externalRequirement":false},
+                 {"modId":"0","modName":"OpenMW","notes":"0.49 or newer","url":"https://openmw.org/downloads/","gameId":"100","externalRequirement":true},
+                 {"modId":"0","modName":"Sketchy","notes":"","url":"http://insecure.example/","gameId":"100","externalRequirement":true}]}}},
+              {"modId":777,"name":"Adult Thing","summary":"x","author":"a","uploader":{"name":"a"},"category":"x","version":"1","endorsements":1,"downloads":1,
+               "updatedAt":"2024-01-01T00:00:00Z","adultContent":true,"thumbnailUrl":null,"pictureUrl":null,"game":{"id":100,"domainName":"morrowind"},"modRequirements":null}
+            ]}}}
+            """;
 
         private const string V1 = "https://api.nexusmods.com/v1/";
 

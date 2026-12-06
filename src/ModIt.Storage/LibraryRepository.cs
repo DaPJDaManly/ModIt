@@ -653,6 +653,15 @@ public sealed class LibraryRepository(SqliteDatabase db)
             r => ((string, string, string)?)(r.GetString(0), r.GetString(1), r.GetString(2)), ("$a", archiveId)).SingleOrDefault();
     }
 
+    /// <summary>Records another origin for an archive already stored (e.g. the mod site page a file was linked to).</summary>
+    public void AddProvenance(long archiveId, string source, string sourceRef, string method)
+    {
+        using var c = Database.Open();
+        c.Execute(
+            "INSERT INTO archive_provenance(archive_id, source, source_ref, method, obtained_at) VALUES ($a, $s, $r, $m, $t);",
+            ("$a", archiveId), ("$s", source), ("$r", sourceRef), ("$m", method), ("$t", Clock.NowMs()));
+    }
+
     public sealed record ModlistRevisionRow(string ListUid, string Name, string GameKey, string Origin, int Revision, string DocHash, string? PrevHash, string Document, long AddedAt);
 
     /// <summary>Stores a revision (idempotent for the same uid + revision).</summary>

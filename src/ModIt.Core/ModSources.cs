@@ -74,7 +74,13 @@ public sealed record SourcePackage(
 
     /// <summary>When it was last updated on the site.</summary>
     public DateTimeOffset? Updated { get; init; }
+
+    /// <summary>What its page says it requires; null when the source doesn't say.</summary>
+    public IReadOnlyList<ModRequirement>? Requirements { get; init; }
 }
+
+/// <summary>A requirement a package's page lists: by package id on the same source, or a link (https) to elsewhere.</summary>
+public sealed record ModRequirement(string Name, string? PackageId, string? Url, string? Notes);
 
 public static class ModSourcesExtensions
 {

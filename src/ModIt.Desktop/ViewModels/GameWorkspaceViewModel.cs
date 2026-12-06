@@ -1242,13 +1242,14 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         try
         {
             var missing = rows.Any(r => !_modInfo.ContainsKey(r.Name));
-            var (info, fromSite) = await Task.Run(() =>
+            var (info, fromSite, unlinked) = await Task.Run(() =>
             {
                 var core = Services.Core;
                 var found = missing ? core.InstalledPackages(_gameId, profile) : new Dictionary<string, InstalledPackage>();
                 var canChange = rows.Where(r => core.CanChangeVersion(_gameId, profile, r.Name)).Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                return (found, canChange);
+                return (found, canChange, core.UnlinkedMods(_gameId, profile).Count);
             });
+            UnlinkedCount = unlinked;
             foreach (var (name, package) in info)
             {
                 _modInfo[name] = package;
@@ -1435,6 +1436,134 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         if (outcome.Succeeded && outcome.Value is { } done)
         {
             Services.Notifications.Show(NotificationLevel.Success, fix.Label, done + " Deploy to apply.");
+            await RefreshProfileAsync();
+        }
+    }
+
+    /// <summary>Mods in the modlist that aren't tied to a mod site page (added from a file or imported), which Link Imports can look up.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanLinkImports), nameof(LinkImportsTip))]
+    public partial int UnlinkedCount { get; set; }
+
+    public bool CanLinkImports => UnlinkedCount > 0;
+
+    public string LinkImportsTip =>
+        $"Find the {UnlinkedCount:N0} mod(s) added from a file or imported on this game's mod site, to show their page's pictures, versions and what they need. Their files aren't changed.";
+
+    /// <summary>Links mods added from a file or imported from another manager to their pages on the game's mod sites.</summary>
+    [RelayCommand]
+    private async Task LinkImports()
+    {
+        if (SelectedProfile is not { } selected)
+        {
+            return;
+        }
+
+        var profile = selected.Name;
+        var outcome = await Services.Jobs.Run("Link imported mods", (core, progress, ct) => core.LinkImports(_gameId, profile, progress, ct));
+        if (!outcome.Succeeded || outcome.Value is not { } report)
+        {
+            return;
+        }
+
+        if (report.NotLinked.Count == 0)
+        {
+            Services.Notifications.Show(NotificationLevel.Success, "Mods linked", $"Linked {report.Linked.Count:N0} mod(s) to their mod site pages.");
+        }
+        else
+        {
+            var lines = report.NotLinked.Take(15).Select(n => $"• {n.Mod}: {n.Problem}").ToList();
+            var message = $"Linked {report.Linked.Count:N0} mod(s) to their mod site pages. {report.NotLinked.Count:N0} weren't linked:\n\n{string.Join("\n", lines)}"
+                          + (report.NotLinked.Count > lines.Count ? $"\n…and {report.NotLinked.Count - lines.Count} more (copy the list to see them all)" : "")
+                          + "\n\nRenaming a mod to its name on the site, then linking again, can help.";
+            var choice = await Services.Dialogs.ChooseAsync(report.Linked.Count > 0 ? "Some mods linked" : "No mods linked", message, ["Copy the list"]);
+            if (choice is 0)
+            {
+                await Services.Dialogs.CopyTextAsync(string.Join("\n", report.NotLinked.Select(n => $"{n.Mod}: {n.Problem}")));
+            }
+        }
+
+        await RefreshProfileAsync();
+    }
+
+    /// <summary>What a mod in the modlist is known to need, from its mod site page.</summary>
+    [RelayCommand]
+    private async Task ShowModDependencies(ModRowViewModel mod)
+    {
+        if (SelectedProfile is not { } selected)
+        {
+            return;
+        }
+
+        var profile = selected.Name;
+        var found = await Services.Jobs.Run($"Find what {mod.Title} needs", (core, _, ct) => core.ModDependencies(_gameId, profile, mod.Name, ct));
+        if (found.Succeeded && found.Value is { } deps)
+        {
+            await ShowDependenciesAsync(mod.Title, deps, profile);
+        }
+    }
+
+    /// <summary>What a mod on the Get Mods page is known to need, from its page (marking the ones in the selected modlist).</summary>
+    [RelayCommand]
+    private async Task ShowBrowseDependencies(BrowseItemViewModel item)
+    {
+        if ((item.SourcePluginId ?? _source?.PluginId) is not { } source)
+        {
+            return;
+        }
+
+        var profile = SelectedProfile?.Name;
+        var found = await Services.Jobs.Run($"Find what {item.Name} needs", (core, _, ct) => core.PackageDependencies(_gameId, profile, source, item.PackageId, null, ct));
+        if (found.Succeeded && found.Value is { } deps)
+        {
+            await ShowDependenciesAsync(item.Name, deps, profile);
+        }
+    }
+
+    /// <summary>Lists what a mod needs (and which of those the modlist has), offering to install the missing ones ModIt can download.</summary>
+    private async Task ShowDependenciesAsync(string name, KnownDependencies deps, string? profile)
+    {
+        var title = $"What {name} needs";
+        if (!deps.Known)
+        {
+            await Services.Dialogs.ShowInfoAsync(title, deps.Detail ?? "ModIt doesn't know what this mod needs. See the mod's page.", "Close");
+            return;
+        }
+
+        if (deps.Items.Count == 0)
+        {
+            await Services.Dialogs.ShowInfoAsync(title, "Its mod site lists nothing it needs.", "Close");
+            return;
+        }
+
+        string Line(KnownDependency d) =>
+            $"• {d.Name}{(d.Version is { Length: > 0 } v ? $" {v}" : "")}"
+            + (profile is null ? "" : d.InProfile ? " — in this modlist" : " — not in this modlist")
+            + (d.Notes is { Length: > 0 } n ? $"\n   {n}" : "")
+            + (d.PackageId is null && d.Url is { } url ? $"\n   {url}" : "");
+        var message = string.Join("\n", deps.Items.Take(20).Select(Line))
+                      + (deps.Items.Count > 20 ? $"\n…and {deps.Items.Count - 20} more" : "")
+                      + "\n\nAuthors' notes may say a requirement is optional.";
+        var missing = profile is null || !deps.CanInstall || deps.Source is null
+            ? []
+            : deps.Items.Where(d => !d.InProfile && d.PackageId is not null)
+                .Select(d => new MissingDependency(d.PackageId!, d.Source ?? deps.Source, [name], false)).ToList();
+        if (missing.Count == 0)
+        {
+            await Services.Dialogs.ShowInfoAsync(title, message, "Close");
+            return;
+        }
+
+        var choice = await Services.Dialogs.ChooseAsync(title, message, [$"Install {missing.Count} missing"]);
+        if (choice is not 0 || profile is null)
+        {
+            return;
+        }
+
+        var added = await Services.Jobs.Run($"Install what {name} needs", (core, progress, ct) => core.AddMissingDependencies(_gameId, profile, missing, progress, ct));
+        if (added.Succeeded)
+        {
+            Services.Notifications.Show(NotificationLevel.Success, "Installed", $"{missing.Count} mod(s) {name} needs were added to \"{profile}\" — deploy to apply.");
             await RefreshProfileAsync();
         }
     }

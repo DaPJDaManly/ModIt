@@ -67,7 +67,7 @@ public sealed record VerifyReport(
 /// Application services façade over storage and the installation engine. UI and CLI talk to this, never to
 /// repositories or the engine directly.
 /// </summary>
-public sealed class ModItApp
+public sealed partial class ModItApp
 {
     public const string AppVersion = "0.8.0-alpha";
 
@@ -970,8 +970,11 @@ public sealed class ModItApp
         };
     }
 
-    /// <summary>Where a mod in the profile was downloaded from (its source plugin and package id), if from a mod source that's available.</summary>
-    private (string Source, string Package)? SourceOf(string gameId, string profileName, string modName)
+    /// <summary>
+    /// Where a mod in the profile was downloaded from, or was linked to (its source plugin and package id), if from a mod
+    /// source that's available: one ModIt can install from, or with anySource, also one it can only browse.
+    /// </summary>
+    private (string Source, string Package)? SourceOf(string gameId, string profileName, string modName, bool anySource = false)
     {
         var gameKey = GameKey(gameId);
         if (gameKey is null)
@@ -982,7 +985,7 @@ public sealed class ModItApp
         var profile = ResolveProfile(gameId, profileName);
         var row = Library.ListProfileMods(profile.Id).FirstOrDefault(r => string.Equals(r.ModName, modName, StringComparison.OrdinalIgnoreCase));
         if (row is null || Library.GetLatestProvenance(Library.GetStaging(row.StagingId).ArchiveId) is not { } p
-            || !Sources.InstallableFor(gameKey).Any(s => s.PluginId == p.Source))
+            || !(anySource ? Sources.SourcesFor(gameKey) : Sources.InstallableFor(gameKey)).Any(s => s.PluginId == p.Source))
         {
             return null;
         }
@@ -1285,7 +1288,7 @@ public sealed class ModItApp
 
         var profile = ResolveProfile(gameId, profileName);
         var bySource = Library.ListProfileMods(profile.Id)
-            .Select(r => (r.ModName, Origin: SourceOf(gameId, profileName, r.ModName)))
+            .Select(r => (r.ModName, Origin: SourceOf(gameId, profileName, r.ModName, anySource: true)))
             .Where(x => x.Origin is not null)
             .GroupBy(x => x.Origin!.Value.Source);
         foreach (var group in bySource)
