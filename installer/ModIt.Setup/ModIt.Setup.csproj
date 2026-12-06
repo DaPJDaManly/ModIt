@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    ModIt's setup program: a small native exe (no .NET needed on the PC) that downloads the newest ModIt release,
+    checks it, installs it for the current user and adds shortcuts and an uninstall entry. Published by
+    scripts/publish.ps1 -Release (native AOT; a trimmed single file where the C++ build tools aren't installed).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RootNamespace>ModIt.Setup</RootNamespace>
+    <AssemblyName>ModIt-Setup</AssemblyName>
+    <ApplicationIcon>..\..\src\ModIt.Desktop\Assets\ModIt.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <IsAotCompatible>true</IsAotCompatible>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+  </PropertyGroup>
+</Project>

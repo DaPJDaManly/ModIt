@@ -15,6 +15,9 @@
     <Project Path="plugins/sources/ModIt.Source.Tools/ModIt.Source.Tools.csproj" />
     <Project Path="samples/ModIt.Sample.HelloGame/ModIt.Sample.HelloGame.csproj" />
   </Folder>
+  <Folder Name="/installer/">
+    <Project Path="installer/ModIt.Setup/ModIt.Setup.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/ModIt.Archives/ModIt.Archives.csproj" />
     <Project Path="src/ModIt.Cli/ModIt.Cli.csproj" />
@@ -38,6 +41,7 @@
     <Project Path="tests/ModIt.Modlists.Tests/ModIt.Modlists.Tests.csproj" />
     <Project Path="tests/ModIt.Fuzz.Tests/ModIt.Fuzz.Tests.csproj" />
     <Project Path="tests/ModIt.Plugins.Tests/ModIt.Plugins.Tests.csproj" />
+    <Project Path="tests/ModIt.Setup.Tests/ModIt.Setup.Tests.csproj" />
     <Project Path="tests/ModIt.Storage.Tests/ModIt.Storage.Tests.csproj" />
     <Project Path="tests/ModIt.TestPlugins.Chaos/ModIt.TestPlugins.Chaos.csproj" />
     <Project Path="tests/ModIt.TestPlugins.Probe/ModIt.TestPlugins.Probe.csproj" />

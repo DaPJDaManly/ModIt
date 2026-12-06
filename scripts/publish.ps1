@@ -15,12 +15,14 @@
 
 .EXAMPLE
   ./scripts/publish.ps1
-  ./scripts/publish.ps1 -Zip
+  ./scripts/publish.ps1 -Zip                     # also the checksum and ModIt-Setup.exe
+  ./scripts/publish.ps1 -Release                 # all that, published as a GitHub release (new AppVersion each time)
   ./scripts/publish.ps1 -UseInstalledRuntime     # smaller; every PC needs the .NET 10 Runtime installed
 #>
 param(
     [string]$Output = (Join-Path $env:LOCALAPPDATA "ModIt-build\publish"),
     [switch]$Zip,
+    [switch]$Release,
     [switch]$UseInstalledRuntime,
     [string]$CertificateThumbprint,
     [string]$TimestampUrl = "http://timestamp.digicert.com"
@@ -77,9 +79,55 @@ if ($CertificateThumbprint) {
     Write-Host "Not signed. On first run Windows SmartScreen may say 'Windows protected your PC': choose More info, then Run anyway."
 }
 
-if ($Zip) {
+if ($Zip -or $Release) {
     $zipPath = Join-Path $Output "ModIt-$version-win-x64.zip"
     if (Test-Path $zipPath) { Remove-Item $zipPath }
     Compress-Archive -Path (Join-Path $target "*") -DestinationPath $zipPath
     Write-Host ("Zipped to {0} ({1:N0} MB)." -f $zipPath, ((Get-Item $zipPath).Length / 1MB))
+
+    # The checksum ModIt Setup checks the download against.
+    $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    Set-Content -Path "$zipPath.sha256" -Value "$hash  $(Split-Path -Leaf $zipPath)" -Encoding ascii -NoNewline
+
+    # ModIt Setup: a native exe (no .NET needed); a trimmed single file where the C++ build tools aren't installed.
+    $setupOut = Join-Path $Output "setup"
+    if (Test-Path $setupOut) { Remove-Item -Recurse -Force $setupOut }
+    $installerDir = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+    if (Test-Path $installerDir) { $env:PATH = "$env:PATH;$installerDir" } # the native linker step looks for vswhere.exe
+    $setupProject = Join-Path $root "installer\ModIt.Setup\ModIt.Setup.csproj"
+    dotnet publish $setupProject -c Release -o $setupOut -p:PublishAot=true -p:DebugType=none
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Native build unavailable (install Visual Studio's 'Desktop development with C++'); building a single-file setup instead."
+        dotnet publish $setupProject -c Release -o $setupOut -p:PublishSingleFile=true -p:SelfContained=true -p:PublishTrimmed=true -p:DebugType=none
+        if ($LASTEXITCODE -ne 0) { throw "building ModIt Setup failed" }
+    }
+    $setupExe = Join-Path $Output "ModIt-Setup.exe"
+    Copy-Item (Join-Path $setupOut "ModIt-Setup.exe") $setupExe -Force
+    if ($CertificateThumbprint) {
+        & $signtool.Source sign /sha1 $CertificateThumbprint /fd SHA256 /tr $TimestampUrl /td SHA256 $setupExe
+        if ($LASTEXITCODE -ne 0) { throw "signing ModIt Setup failed" }
+    }
+    Write-Host ("ModIt Setup: {0} ({1:N1} MB)." -f $setupExe, ((Get-Item $setupExe).Length / 1MB))
+}
+
+if ($Release) {
+    # A GitHub release ModIt Setup installs from: the app zip, its checksum and the setup exe, with this version's notes.
+    $tag = "v$version"
+    gh release view $tag 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { throw "Release $tag already exists. Raise AppVersion (src/ModIt.Core/ModItApp.cs) before releasing again." }
+    if (git -C $root status --porcelain) { throw "Commit (and push) your changes before releasing." }
+    git -C $root fetch -q origin main
+    if (git -C $root rev-list --count "origin/main..HEAD" -ne "0") { throw "Push your commits to main before releasing." }
+
+    # This version's What's New entries, without the comment at the top.
+    $notes = (Get-Content (Join-Path $root "documentation\WHATS_NEW.md") -Raw) -replace '(?s)<!--.*?-->', ''
+    $blocks = [regex]::Split($notes, '(?m)^(?=## )') | Where-Object { $_ -match "(?m)^Version: $([regex]::Escape($version))\s*$" }
+    $notesFile = Join-Path $Output "release-notes.md"
+    $intro = "Download **ModIt-Setup.exe** and run it: it installs ModIt for your Windows account (no administrator rights) and updates it when run again. Or unzip the zip anywhere and run ModIt.exe.`n`n"
+    Set-Content -Path $notesFile -Value ($intro + ($blocks -join "`n").Trim()) -Encoding utf8
+
+    $prerelease = if ($version -match '-') { @("--prerelease") } else { @() }
+    gh release create $tag $zipPath "$zipPath.sha256" $setupExe --title "ModIt $version" --notes-file $notesFile --target main @prerelease
+    if ($LASTEXITCODE -ne 0) { throw "creating the GitHub release failed" }
+    Write-Host "Released $tag."
 }

@@ -30,7 +30,12 @@ README covers what the app does, and the `documentation/` folder covers how it's
    ```
 
    `--home` keeps your test data apart from your real ModIt data.
-5. Make a portable zip to try or share: `scripts/publish.ps1 -Zip`.
+5. Make a portable zip to try or share: `scripts/publish.ps1 -Zip` (it also writes the zip's `.sha256` and
+   `ModIt-Setup.exe`).
+6. To publish a release that ModIt Setup installs: raise `AppVersion` in `src/ModIt.Core/ModItApp.cs`, commit and push,
+   then run `scripts/publish.ps1 -Release`. It creates the GitHub release `v<version>` with the zip, its checksum, the
+   setup and this version's What's New notes, and refuses to reuse a version. The native setup needs Visual Studio's
+   "Desktop development with C++"; without it a larger single-file setup is built.
 
 A few tests are opt-in and talk to real websites. They're skipped unless their variable is set, for example
 `MODIT_LIVE_MODRINTH=1` or `MODIT_LIVE_MINECRAFT=1`. The Minecraft one downloads a few hundred MB into a temp folder.

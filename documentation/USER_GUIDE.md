@@ -7,6 +7,18 @@ puts everything back exactly as it was.
 > This is an alpha. It works fully offline and needs no account. Back up anything you can't afford to lose (saves,
 > hand-made configs) before you start; that's good practice with any mod manager.
 
+## Installing ModIt
+
+Download **ModIt-Setup.exe** from the newest release on ModIt's GitHub page and run it. It downloads ModIt, checks the
+download against the release's checksum, installs it for your Windows account (no administrator rights needed), adds
+Start menu and desktop shortcuts, and starts it. Windows may first say "Windows protected your PC" because ModIt isn't
+signed yet: choose **More info**, then **Run anyway**.
+
+- **Updating:** run ModIt Setup again (Settings, Apps, Installed apps, ModIt, Modify starts it too). Close ModIt first.
+- **Removing:** Settings, Apps, Installed apps, ModIt, Uninstall. Your modlists, library and settings stay in
+  `%LOCALAPPDATA%\ModIt`; delete that folder too to remove everything. Use **Restore game folder** first if you want
+  deployed mods taken out of your games.
+
 ## 1. Add a game
 
 Open **My Games → Add a game**. The **Supported Games** page shows a tile for each game ModIt can manage: hover one

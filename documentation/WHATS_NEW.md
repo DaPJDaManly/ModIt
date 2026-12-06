@@ -3,6 +3,14 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-06 · ModIt Setup
+Version: 0.8.0-alpha
+Summary: ModIt can be installed and updated with a small setup program that downloads the newest release.
+
+### New Features
+- ModIt Setup: Downloads the newest release, checks it, installs it for your account with shortcuts, and updates it when run again.
+- Uninstall: Removes ModIt from Settings, Apps, keeping your modlists, library and settings.
+
 ## 2026-12-05 · Refresh buttons
 Version: 0.8.0-alpha
 Summary: Lists from mod sites and repositories can be refreshed to show what was uploaded or updated while ModIt was open.
