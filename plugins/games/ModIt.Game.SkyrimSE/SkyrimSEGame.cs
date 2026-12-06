@@ -111,11 +111,11 @@ public sealed class SkyrimSEGame : GamePlugin
     public override Task<PlanInstallResult> PlanInstallAsync(PlanInstallParams request, CancellationToken cancellationToken)
     {
         var files = request.Files;
-        if (files.Any(f => f.EndsWith("fomod/ModuleConfig.xml", StringComparison.OrdinalIgnoreCase)))
+        // A FOMOD installer (a step-by-step options wizard): ModIt runs it and installs the chosen files into Data.
+        if (files.Select(f => f.Replace('\\', '/')).Where(f => f.EndsWith("fomod/ModuleConfig.xml", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(f => f.Length).FirstOrDefault() is { } config)
         {
-            throw new RpcErrorException(RpcErrorCodes.ApplicationError,
-                "This mod uses a FOMOD installer (a step-by-step options wizard), which ModIt doesn't support yet. " +
-                "Its files can't be placed correctly without your choices, so it wasn't installed.", ErrorCodes.NotSupported);
+            return Task.FromResult(new PlanInstallResult { Rules = [], Fomod = new FomodDto(config[..^"fomod/ModuleConfig.xml".Length], "data") });
         }
 
         var prefix = WrapperPrefix(files);

@@ -463,6 +463,9 @@ public sealed record PlanInstallParams
 
 public sealed record MappingRuleDto(string From, string Root, string To);
 
+/// <summary>Where a FOMOD installer is in the archive (the folder holding "fomod/") and the deploy root its paths are relative to.</summary>
+public sealed record FomodDto(string Folder, string Root);
+
 public sealed record PlanInstallResult
 {
     public required IReadOnlyList<MappingRuleDto> Rules { get; init; }
@@ -477,6 +480,12 @@ public sealed record PlanInstallResult
 
     /// <summary>When set, Rules are ignored and the archive file itself is deployed here.</summary>
     public WholeArchiveDto? KeepArchive { get; init; }
+
+    /// <summary>
+    /// The archive has a FOMOD installer (Folder + "fomod/ModuleConfig.xml"; Folder "" or ending in '/'): the host runs it
+    /// (asking the user its options) and installs the chosen files into Root. Rules are then ignored.
+    /// </summary>
+    public FomodDto? Fomod { get; init; }
 
     /// <summary>
     /// The archive is a collection of separate mods (e.g. a zip of mod files): these files inside it, each installed as

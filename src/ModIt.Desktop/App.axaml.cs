@@ -48,6 +48,7 @@ public partial class App : Application
             var core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), new EnvironmentCrashInjector(), integrations, platformServices);
             var window = new MainWindow();
             var dialogHost = new DialogHost();
+            core.FomodPrompt = new FomodPrompt(dialogHost); // mods with an installer ask their options in a wizard
             var services = new AppServices(core, new AvaloniaDialogService(window, dialogHost), new AvaloniaThemeService(this),
                 plugins: plugins, gameIntegrations: integrations, modSources: sources)
             {

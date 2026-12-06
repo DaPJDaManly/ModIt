@@ -136,6 +136,26 @@ public sealed partial class DialogHost : ObservableObject
         }
     }
 
+    /// <summary>A mod's FOMOD installer wizard, while it's open (one dialog at a time, like the others).</summary>
+    [ObservableProperty]
+    public partial ViewModels.FomodWizardViewModel? Fomod { get; set; }
+
+    /// <summary>Shows an installer wizard; true when the user chose Install.</summary>
+    public async Task<bool> ShowFomodAsync(ViewModels.FomodWizardViewModel wizard)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            Fomod = wizard;
+            return await wizard.Result;
+        }
+        finally
+        {
+            Fomod = null;
+            _gate.Release();
+        }
+    }
+
     /// <summary>The What's New window, while it's open (one dialog at a time, like the others).</summary>
     [ObservableProperty]
     public partial ViewModels.WhatsNewViewModel? WhatsNew { get; set; }

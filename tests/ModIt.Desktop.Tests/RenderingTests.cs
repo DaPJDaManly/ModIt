@@ -96,6 +96,58 @@ public sealed class RenderingTests : IDisposable
         window.Close();
     });
 
+    /// <summary>A mod's FOMOD installer: the wizard renders, keeps each group's rule, steps forward and back, and finishes with the choices.</summary>
+    [Fact]
+    public Task FomodWizard_Renders_AndFinishesWithTheChoices() => Ui.Run(() =>
+    {
+        const string config = """
+            <config><moduleName>Better Things</moduleName>
+              <installSteps order="Explicit">
+                <installStep name="Textures"><optionalFileGroups order="Explicit"><group name="Style" type="SelectExactlyOne"><plugins order="Explicit">
+                  <plugin name="Bright"><description>Brighter colours, for daytime screenshots.</description><files><folder source="a" destination="" /></files><typeDescriptor><type name="Optional" /></typeDescriptor></plugin>
+                  <plugin name="Dark"><description>Darker, closer to the original.</description><files><folder source="b" destination="" /></files><typeDescriptor><type name="Recommended" /></typeDescriptor></plugin>
+                </plugins></group>
+                <group name="Extras" type="SelectAny"><plugins order="Explicit">
+                  <plugin name="Fishing patch"><description>Needs the fishing add-on.</description><typeDescriptor><type name="NotUsable" /></typeDescriptor></plugin>
+                  <plugin name="Readme"><description>The author's notes.</description><typeDescriptor><type name="Optional" /></typeDescriptor></plugin>
+                </plugins></group></optionalFileGroups></installStep>
+                <installStep name="Finishing touches"><optionalFileGroups><group name="Sounds" type="SelectAtMostOne"><plugins order="Explicit">
+                  <plugin name="Quiet"><description /><typeDescriptor><type name="Optional" /></typeDescriptor></plugin>
+                </plugins></group></optionalFileGroups></installStep>
+              </installSteps></config>
+            """;
+        var session = new ModIt.Installation.Fomod.FomodSession(ModIt.Installation.Fomod.FomodReader.Read(System.Text.Encoding.UTF8.GetBytes(config)));
+        var shell = new MainWindowViewModel(_env.Services, new DialogHost());
+        var window = new MainWindow { DataContext = shell, Width = 1320, Height = 840 };
+        window.Show();
+
+        var wizard = new FomodWizardViewModel(session, _ => null);
+        var pending = shell.DialogHost.ShowFomodAsync(wizard);
+        Assert.Equal("Textures", wizard.StepTitle);
+        Assert.Equal("Step 1 of 2", wizard.StepCaption);
+        var style = wizard.Groups[0].Options;
+        Assert.True(style[1].IsChosen); // recommended
+        Assert.Equal("Recommended", style[1].Label);
+        Assert.False(wizard.Groups[1].Options[0].CanChange); // not usable
+        style[0].IsChosen = true;
+        Assert.False(style[1].IsChosen); // one of a pick-one group
+        Assert.Equal("Bright", wizard.Highlight!.Name);
+        Capture(window, "fomod-wizard");
+        AssertInteractiveControlsLabelled(window, "fomod-wizard");
+
+        wizard.NextCommand.Execute(null);
+        Assert.Equal("Finishing touches", wizard.StepTitle);
+        Assert.Equal("Install", wizard.NextText);
+        wizard.BackCommand.Execute(null);
+        Assert.True(wizard.Groups[0].Options[0].IsChosen); // kept
+        wizard.NextCommand.Execute(null);
+        wizard.NextCommand.Execute(null);
+        Assert.True(Ui.Wait(pending));
+        Assert.Null(shell.DialogHost.Fomod);
+        Assert.Equal(["Bright"], session.Choices().Steps[0].Groups[0].Options);
+        window.Close();
+    });
+
     /// <summary>Empty library: Home, My Games and Downloads show their empty states.</summary>
     [Fact]
     public Task EmptyStates_Render() => Ui.Run(() =>

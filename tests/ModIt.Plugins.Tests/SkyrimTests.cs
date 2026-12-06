@@ -8,7 +8,7 @@ namespace ModIt.Plugins.Tests;
 
 /// <summary>
 /// Skyrim SE end to end through the real sandboxed game plugin: install mapping (Data, loose, wrapper, SKSE),
-/// FOMOD refusal, header-based load order, Plugins.txt generation (copied, never linked), diagnostics,
+/// FOMOD installers, header-based load order, Plugins.txt generation (copied, never linked), diagnostics,
 /// and purge back to the original game folder and Plugins.txt. Uses a fake game folder and a fake
 /// LocalAppData, never the user's real ones.
 /// </summary>
@@ -172,13 +172,103 @@ public sealed class SkyrimTests : IAsyncDisposable
         Assert.Equal("# original\r\n*UserAdded.esp\r\n", File.ReadAllText(Path.Combine(local, "Plugins.txt")));
     }
 
-    [Fact]
-    public void FomodArchives_AreRefusedWithAnExplanation()
+    /// <summary>A FOMOD installer: required files, a pick-one group, a patch recommended when a file is in the game, a conditional file by flag.</summary>
+    private const string FomodConfig = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+          <moduleName>Better Things</moduleName>
+          <requiredInstallFiles><folder source="Core" destination="" /></requiredInstallFiles>
+          <installSteps order="Explicit">
+            <installStep name="Choose">
+              <optionalFileGroups order="Explicit">
+                <group name="Textures" type="SelectExactlyOne">
+                  <plugins order="Explicit">
+                    <plugin name="Style A">
+                      <description>Bright.</description>
+                      <image path="fomod\images\a.png" />
+                      <conditionFlags><flag name="style">A</flag></conditionFlags>
+                      <files><folder source="Textures A" destination="textures" /></files>
+                      <typeDescriptor><type name="Optional" /></typeDescriptor>
+                    </plugin>
+                    <plugin name="Style B">
+                      <description>Dark.</description>
+                      <files><folder source="Textures B" destination="textures" /></files>
+                      <typeDescriptor><type name="Recommended" /></typeDescriptor>
+                    </plugin>
+                  </plugins>
+                </group>
+                <group name="Patches" type="SelectAny">
+                  <plugins order="Explicit">
+                    <plugin name="Fish patch">
+                      <description>For the fishing add-on.</description>
+                      <files><file source="Patches\fish.esp" destination="FishPatch.esp" /></files>
+                      <typeDescriptor><dependencyType><defaultType name="NotUsable" />
+                        <patterns><pattern><dependencies operator="And"><fileDependency file="ccBGSSSE001-Fish.esm" state="Active" /></dependencies><type name="Recommended" /></pattern></patterns>
+                      </dependencyType></typeDescriptor>
+                    </plugin>
+                  </plugins>
+                </group>
+              </optionalFileGroups>
+            </installStep>
+          </installSteps>
+          <conditionalFileInstalls><patterns>
+            <pattern><dependencies><flagDependency flag="style" value="A" /></dependencies><files><file source="Extras\a.ini" destination="BetterThings.ini" /></files></pattern>
+          </patterns></conditionalFileInstalls>
+        </config>
+        """;
+
+    private sealed class ScriptedChoices(Func<ModIt.Installation.Fomod.FomodSession, Func<string, string?>, bool> choose) : IFomodPrompt
     {
-        var (core, _, _) = Start();
-        var zip = ZipTo(Path.Combine(_root, "fomod.zip"), ("fomod/ModuleConfig.xml", Text("<config/>")), ("00 Core/Data/x.esp", Plugin(0)));
-        var ex = Assert.Throws<ModItException>(() => core.InstallMod("skyrimse", zip));
-        Assert.Contains("FOMOD", ex.Message, StringComparison.Ordinal);
+        public bool Choose(ModIt.Installation.Fomod.FomodSession session, Func<string, string?> imagePath, CancellationToken cancellationToken) =>
+            choose(session, imagePath);
+    }
+
+    [Fact]
+    public void FomodInstallers_AskTheirOptions_AndInstallTheChosenFilesIntoData()
+    {
+        var (core, game, _) = Start();
+        var zip = ZipTo(Path.Combine(_root, "fomod.zip"),
+            ("Better Things/fomod/ModuleConfig.xml", Text(FomodConfig)),
+            ("Better Things/fomod/images/a.png", [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0]),
+            ("Better Things/Core/BetterThings.esp", Plugin(0, "Skyrim.esm")),
+            ("Better Things/Textures A/a.dds", Text("bright")),
+            ("Better Things/Textures B/a.dds", Text("dark")),
+            ("Better Things/Patches/fish.esp", Plugin(0, "Skyrim.esm")),
+            ("Better Things/Extras/a.ini", Text("[A]")));
+
+        // Nobody to ask: it says where it can be installed.
+        Assert.Contains("ModIt's window", Assert.Throws<ModItException>(() => core.InstallMod("skyrimse", zip, "Better Things", "1")).Message, StringComparison.Ordinal);
+
+        // Cancelled: nothing is installed.
+        core.FomodPrompt = new ScriptedChoices((_, _) => false);
+        Assert.ThrowsAny<OperationCanceledException>(() => core.InstallMod("skyrimse", zip, "Better Things", "1"));
+
+        string? image = null;
+        core.FomodPrompt = new ScriptedChoices((session, imagePath) =>
+        {
+            Assert.Equal("Better Things", session.Config.ModuleName);
+            var step = Assert.Single(session.VisibleSteps());
+            session.UseDefaults(step);
+            Assert.Equal([1], session.Chosen(step, 0)); // Style B is recommended
+            Assert.Equal([0], session.Chosen(step, 1)); // the fishing add-on is in the game, so its patch is recommended
+            session.Choose(step, 0, 0, true); // Style A instead
+            Assert.Null(session.Problem(step));
+            image = imagePath(session.Config.Steps[0].Groups[0].Options[0].Image!);
+            Assert.True(image is not null && File.Exists(image), "the option's picture is a file in the archive, while the installer is open");
+            return true;
+        });
+        var installed = core.InstallMod("skyrimse", zip, "Better Things", "1");
+        Assert.Contains(installed.Notes, n => n.Contains("FOMOD installer", StringComparison.Ordinal));
+
+        core.AddModToProfile("skyrimse", "Main", "Better Things");
+        core.Deploy("skyrimse", "Main");
+        var data = Path.Combine(game, "Data");
+        Assert.True(File.Exists(Path.Combine(data, "BetterThings.esp")));
+        Assert.Equal("bright", File.ReadAllText(Path.Combine(data, "textures", "a.dds")));
+        Assert.True(File.Exists(Path.Combine(data, "FishPatch.esp")));
+        Assert.Equal("[A]", File.ReadAllText(Path.Combine(data, "BetterThings.ini")));
+        Assert.False(Directory.Exists(Path.Combine(data, "fomod")));
+        Assert.False(File.Exists(Path.Combine(data, "Patches", "fish.esp")));
     }
 
     [Fact]

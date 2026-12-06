@@ -162,6 +162,8 @@ Each looks different through its section set, composites, density setting (`comf
 
 Wizards are view documents returned by `game/planInstall` (`wizard` field): steps → groups → options (radio/checkbox semantics, images, descriptions, conditions evaluated **by the plugin** on `game/continueInstall`). The host provides the frame (back/next, progress, summary page, "remember choices").
 
+**As built today:** FOMOD is a format, not a game, so the host reads it: the game plugin returns `fomod` from `game/planInstall` (where the installer is and which root its paths are in), and the desktop shows the wizard over the main window (step title and "Step n of m", each group as radio buttons or checkboxes with Recommended / Required / Not usable labels, the option's picture and description beside them, Back / Cancel / Next or Install). Conditions are evaluated by the host as choices change.
+
 ## 7. Shell pages
 
 | Page | Purpose |

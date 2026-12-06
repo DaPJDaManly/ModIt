@@ -115,6 +115,90 @@
       </ItemsControl.ItemTemplate>
     </ItemsControl>
 
+    <!-- ============================================================ A mod's FOMOD installer (its options, step by step) -->
+    <!-- Header (mod, step, cancel); the step's groups on the left, the chosen option's picture and description on the right; Back / Next. -->
+    <Panel IsVisible="{Binding DialogHost.Fomod, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource ScrimBrush}">
+      <Border DataContext="{Binding DialogHost.Fomod}" x:DataType="vm:FomodWizardViewModel" Width="900" MaxHeight="680" Margin="24"
+              HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="16" ClipToBounds="True"
+              Background="{DynamicResource SurfaceOverlayBrush}" BoxShadow="0 24 64 0 #80000000">
+        <Grid RowDefinitions="Auto,*,Auto">
+          <Border Padding="28,22,18,18" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock Classes="caption" Text="{Binding ModuleName, StringFormat='Installing {0}'}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding StepTitle}" FontSize="22" FontWeight="SemiBold" LetterSpacing="-0.2" TextTrimming="CharacterEllipsis" />
+                <TextBlock Classes="small muted" Text="{Binding StepCaption}" IsVisible="{Binding StepCaption, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="icon" VerticalAlignment="Top" Command="{Binding CancelCommand}" IsCancel="True"
+                      AutomationProperties.Name="Cancel installing" ToolTip.Tip="Cancel (Esc): nothing is installed">
+                <PathIcon Data="{StaticResource IconClose}" Width="14" Height="14" />
+              </Button>
+            </Grid>
+          </Border>
+
+          <Grid Grid.Row="1" ColumnDefinitions="*,320">
+            <ScrollViewer>
+              <ItemsControl ItemsSource="{Binding Groups}" Margin="28,18,20,8">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:FomodGroupViewModel">
+                    <StackPanel Spacing="8" Margin="0,0,0,18">
+                      <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Classes="subheading" Text="{Binding Name}" />
+                        <TextBlock Classes="caption" Text="{Binding Hint}" VerticalAlignment="Center" />
+                      </StackPanel>
+                      <ItemsControl ItemsSource="{Binding Options}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:FomodOptionViewModel">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                              <Panel ToolTip.Tip="{Binding Description}">
+                                <RadioButton IsVisible="{Binding IsSingle}" GroupName="{Binding RadioGroup}" IsChecked="{Binding IsChosen}"
+                                             IsEnabled="{Binding CanChange}" Content="{Binding Name}" AutomationProperties.Name="{Binding Name}" />
+                                <CheckBox IsVisible="{Binding IsMultiple}" IsChecked="{Binding IsChosen}" IsEnabled="{Binding CanChange}"
+                                          Content="{Binding Name}" AutomationProperties.Name="{Binding Name}" />
+                              </Panel>
+                              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Border Classes="chip" IsVisible="{Binding HasLabel}" VerticalAlignment="Center"><TextBlock Text="{Binding Label}" VerticalAlignment="Center" /></Border>
+                                <Button Classes="subtle" Padding="8,2" Content="About" Command="{Binding PreviewCommand}"
+                                        ToolTip.Tip="Show its description and picture" AutomationProperties.Name="{Binding Name, StringFormat='About {0}'}" />
+                              </StackPanel>
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+
+            <!-- The option's picture and description -->
+            <Border Grid.Column="1" Padding="18" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1,0,0,0">
+              <ScrollViewer>
+                <StackPanel Spacing="12">
+                  <Border CornerRadius="10" ClipToBounds="True" IsVisible="{Binding HasPreviewImage}" MaxHeight="220">
+                    <Image Stretch="Uniform" Source="{Binding PreviewImage, Converter={x:Static v:PathToBitmapConverter.Instance}, ConverterParameter=600}" />
+                  </Border>
+                  <TextBlock Classes="subheading" Text="{Binding Highlight.Name, FallbackValue=''}" TextWrapping="Wrap" IsVisible="{Binding HasHighlight}" />
+                  <SelectableTextBlock Classes="muted" Text="{Binding Highlight.Description, FallbackValue=''}" TextWrapping="Wrap" LineHeight="21" IsVisible="{Binding HasHighlight}" />
+                </StackPanel>
+              </ScrollViewer>
+            </Border>
+          </Grid>
+
+          <Border Grid.Row="2" Padding="28,14,20,16" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Foreground="{DynamicResource DangerBrush}" Text="{Binding Problem}" IsVisible="{Binding HasProblem}" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                <Button Content="Back" Command="{Binding BackCommand}" IsVisible="{Binding CanGoBack}" />
+                <Button Content="Cancel" Command="{Binding CancelCommand}" />
+                <Button Classes="primary" Content="{Binding NextText}" Command="{Binding NextCommand}" IsDefault="True" />
+              </StackPanel>
+            </Grid>
+          </Border>
+        </Grid>
+      </Border>
+    </Panel>
+
     <!-- ============================================================ What's New (once after an update) -->
     <!-- Header (version, date, close), the changes by category in a scrolling body, and a footer that's always reachable. -->
     <Panel IsVisible="{Binding DialogHost.WhatsNew, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource ScrimBrush}">

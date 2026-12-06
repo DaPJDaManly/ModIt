@@ -160,6 +160,22 @@ public sealed record InstallPlanProposal(InstallPlan Plan, string? ModName, stri
 {
     /// <summary>Files inside the archive that are each a mod of their own (a collection), relative with '/'.</summary>
     public IReadOnlyList<string> Split { get; init; } = [];
+
+    /// <summary>The archive has a FOMOD installer: run it, and install the chosen files into its root (Plan is then ignored).</summary>
+    public FomodInstall? Fomod { get; init; }
+}
+
+/// <summary>A FOMOD installer in an archive: Folder ("" or ending in '/') holds "fomod/ModuleConfig.xml"; its paths go into deploy root Root.</summary>
+public sealed record FomodInstall(string Folder, string Root);
+
+/// <summary>
+/// Asks the user a FOMOD installer's options (the desktop shows a wizard). Called on a background job thread; it blocks
+/// until the user finishes (the session then holds their choices: true) or cancels (false). ImagePath turns an image the
+/// installer names into a file on disk, or null.
+/// </summary>
+public interface IFomodPrompt
+{
+    bool Choose(ModIt.Installation.Fomod.FomodSession session, Func<string, string?> imagePath, CancellationToken cancellationToken);
 }
 
 /// <summary>

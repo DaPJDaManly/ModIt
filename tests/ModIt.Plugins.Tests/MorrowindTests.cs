@@ -197,8 +197,19 @@ public sealed class MorrowindTests : IAsyncDisposable
         var (core, _, _) = Start();
         var options = ZipTo(Path.Combine(_root, "options.zip"), ("Textures A/textures/a.dds", Text("a")), ("Textures B/textures/a.dds", Text("b")));
         Assert.Contains("several folders", Assert.Throws<ModItException>(() => core.InstallMod("morrowind", options)).Message, StringComparison.Ordinal);
-        var fomod = ZipTo(Path.Combine(_root, "fomod.zip"), ("fomod/ModuleConfig.xml", Text("<config/>")), ("00 Core/x.esp", Plugin()));
-        Assert.Contains("FOMOD", Assert.Throws<ModItException>(() => core.InstallMod("morrowind", fomod)).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FomodInstallers_WithoutOptions_InstallTheirFilesIntoDataFiles_WithoutAsking()
+    {
+        var (core, game, _) = Start();
+        var config = """<config><moduleName>Simple</moduleName><requiredInstallFiles><folder source="00 Core" destination="" /></requiredInstallFiles></config>""";
+        var fomod = ZipTo(Path.Combine(_root, "fomod.zip"), ("fomod/ModuleConfig.xml", Text(config)), ("00 Core/x.esp", Plugin()), ("01 Optional/y.esp", Plugin()));
+        Add(core, "Simple", fomod);
+        core.Deploy("morrowind", "Main");
+        var data = Path.Combine(game, "Data Files");
+        Assert.True(File.Exists(Path.Combine(data, "x.esp")));
+        Assert.False(File.Exists(Path.Combine(data, "y.esp")));
     }
 
     [Fact]

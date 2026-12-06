@@ -602,6 +602,25 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
         return result;
     }
 
+    /// <summary>The plugin's FOMOD folder, only when its ModuleConfig.xml really is in the archive; never a path it made up.</summary>
+    private static FomodInstall? FomodOf(FomodDto? fomod, IReadOnlySet<string> listed)
+    {
+        if (fomod is null || fomod.Root.Length is 0 or > 64)
+        {
+            return null;
+        }
+
+        var folder = fomod.Folder.Replace('\\', '/').TrimStart('/');
+        if (folder.Length > 0 && !folder.EndsWith('/'))
+        {
+            folder += "/";
+        }
+
+        return listed.Contains(folder + "fomod/ModuleConfig.xml") && ModIt.Installation.Fomod.FomodSession.Clean(folder) is not null
+            ? new FomodInstall(folder, fomod.Root)
+            : null;
+    }
+
     public InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint,
         IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) =>
         PlanInstall(pluginId, gameType, extractedRoot, files, archiveFileName, packageHint, settings, null, cancellationToken);
@@ -628,6 +647,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
             {
                 // Only files that really are in the archive; never paths the plugin made up.
                 Split = result.Split.Select(s => s.Replace('\\', '/')).Where(listed.Contains).Distinct(StringComparer.OrdinalIgnoreCase).Take(2000).ToList(),
+                Fomod = FomodOf(result.Fomod, listed),
             };
         }
         catch (PluginUnavailableException ex)

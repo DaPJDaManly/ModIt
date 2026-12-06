@@ -175,7 +175,7 @@ folder you want as its own mod.
     mod uses two (three from a Mod Manager Download button). If you reach a limit, ModIt says which one and when it resets.
   - Adult content is never shown.
 - **Install from file…:** any `.zip`, `.7z` or `.rar`, or a `.jar` for Minecraft. ModIt decides where the files go, and tells you about anything unusual:
-  - Skyrim FOMOD installers and Minecraft data packs aren't supported yet. ModIt says so instead of guessing.
+  - Mods with a FOMOD installer (Skyrim, Morrowind) open a wizard to choose their options; only the chosen files are installed. Installers written as C# scripts aren't run. Minecraft data packs aren't supported yet: ModIt says so instead of guessing.
   - A Minecraft mod made for a different loader gets a warning.
   - **A zip of several mods** (Minecraft `.jar`s and pack zips, or R.E.P.O. package zips) installs **each mod separately**, so you can turn them on and off one by one. A zip that also has config files stays one mod, because those files belong together.
 - **Imports:**
@@ -313,7 +313,7 @@ own work, or mods you have permission to share.
 
 ## 8. Not there yet
 
-- **Skyrim:** installing from Nexus Mods without a personal API key (signing in comes once Nexus registers ModIt), FOMOD installers, manual load-order editing.
+- **Skyrim:** installing from Nexus Mods without a personal API key (signing in comes once Nexus registers ModIt), replaying FOMOD choices when a modlist is imported (the wizard asks again), manual load-order editing.
 - **Morrowind:** installing from Nexus Mods without a personal API key, other mod sites, mlox load-order rules, the original engine (Morrowind.exe with MGE XE / MWSE).
 - **Minecraft:** CurseForge; installing mod loaders and launching. For now, create an installation in the official launcher and set its game directory to your instance folder.
 - **Releases:** signed releases and automatic updates.

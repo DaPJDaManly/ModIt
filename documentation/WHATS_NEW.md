@@ -3,6 +3,16 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-05 · FOMOD installers
+Version: 0.8.0-alpha
+Summary: Mods with a FOMOD installer can be installed, choosing their options in a step-by-step wizard.
+
+### New Features
+- FOMOD Installers [Skyrim, Morrowind]: Opens a wizard with the installer's steps, options, pictures and descriptions, then installs only the files chosen.
+
+### Improvements
+- Recommended Options [Skyrim, Morrowind]: Preselects the options an installer recommends, including patches for mods already in the game.
+
 ## 2026-12-05 · More Nexus Mods pictures
 Version: 0.8.0-alpha
 Summary: Nexus Mods mods show the pictures in their descriptions, not only their main picture.

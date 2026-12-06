@@ -102,18 +102,35 @@ public sealed partial record InstallPlan
         var unmapped = new List<string>();
         var targets = new Dictionary<(string, string), string>();
 
+        // A rule whose From is a file's whole path maps that one file to To (e.g. an installer's chosen files).
+        var exact = new Dictionary<string, MappingRule>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in Rules.Where(r => r.From.Length > 0 && r.To.Length > 0))
+        {
+            exact.TryAdd(r.From.TrimEnd('/'), r);
+        }
+
         foreach (var file in files)
         {
             var path = prefix is null ? file : file[(prefix.Length + 1)..];
-            var rule = Rules.FirstOrDefault(r => r.From.Length == 0 || path.StartsWith(r.From.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase));
-            if (rule is null)
+            string target;
+            MappingRule? rule;
+            if (exact.TryGetValue(path, out var whole))
             {
-                unmapped.Add(file);
-                continue;
+                rule = whole;
+                target = ArchivePathValidator.Normalize(whole.To);
             }
+            else
+            {
+                rule = Rules.FirstOrDefault(r => r.From.Length == 0 || path.StartsWith(r.From.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase));
+                if (rule is null)
+                {
+                    unmapped.Add(file);
+                    continue;
+                }
 
-            var remainder = rule.From.Length == 0 ? path : path[(rule.From.TrimEnd('/').Length + 1)..];
-            var target = ArchivePathValidator.Normalize(rule.To.Length == 0 ? remainder : rule.To.TrimEnd('/') + "/" + remainder);
+                var remainder = rule.From.Length == 0 ? path : path[(rule.From.TrimEnd('/').Length + 1)..];
+                target = ArchivePathValidator.Normalize(rule.To.Length == 0 ? remainder : rule.To.TrimEnd('/') + "/" + remainder);
+            }
 
             var key = (rule.Root, PathKeys.For(target));
             if (targets.TryGetValue(key, out var other))

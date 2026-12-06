@@ -794,6 +794,12 @@ public sealed partial class ModItApp
             {
                 proposal = Integrations.PlanInstall(game.PluginId, definition.GameType!, root, files, fileName, packageHint, definition.Settings, fileType, cancellationToken);
                 chosen = proposal.Plan;
+                if (proposal.Fomod is { } fomod)
+                {
+                    var (fomodPlan, notes) = FomodPlan(game, root, files, fomod, cancellationToken);
+                    chosen = fomodPlan;
+                    proposal = proposal with { Notes = [.. proposal.Notes, .. notes] };
+                }
                 if (splitTo is not null && proposal.Split.Count > 1)
                 {
                     // A collection: keep a copy of each mod file (in its own folder, so names stay as they were).

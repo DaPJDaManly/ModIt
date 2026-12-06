@@ -150,7 +150,7 @@ Declared in the manifest (`contributes.ui`). The plugin answers `ui/*` data requ
 | UI sections | *Mods* (priority list with categories, separators, and search), *Plugins* (load order), *Conflicts*, *Data* (merged virtual tree view of what the game will see), *INI*, *Diagnostics*, *Tools* (SSEEdit, BodySlide, etc. as registered tools), *Saves* (optional, per-profile save folders through the `SLocalSavePath` INI setting). |
 | Diagnostics | Missing masters, plugin limit, SKSE mismatch, Address Library missing, BSA/plugin version mismatch (form 43 vs 44), "dirty edits" info via LOOT messages, unmanaged files in `Data/`. |
 
-**M6 implementation:** see `plugins/games/ModIt.Game.SkyrimSE`. Detection uses Steam only. The roots are `game`, `data` and `local` (`${known:LocalAppData}/Skyrim Special Edition`). Load order is computed automatically and isn't editable yet. FOMOD archives are refused. INI overlays, BSA indexing, conflicts, LOOT, SKSE launch and GOG come later (DEVELOPMENT_ROADMAP.md, M6 status).
+**M6 implementation:** see `plugins/games/ModIt.Game.SkyrimSE`. Detection uses Steam only. The roots are `game`, `data` and `local` (`${known:LocalAppData}/Skyrim Special Edition`). Load order is computed automatically and isn't editable yet. FOMOD archives: the plugin returns `fomod` (the folder holding `fomod/`, root `data`); the host reads ModuleConfig.xml, shows its wizard and installs the chosen files (src/ModIt.Installation/Fomod.cs). INI overlays, BSA indexing, conflicts, LOOT, SKSE launch and GOG come later (DEVELOPMENT_ROADMAP.md, M6 status).
 
 ## 5. Reference design: Minecraft (Java Edition)
 
