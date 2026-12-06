@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-05 · More Nexus Mods pictures
+Version: 0.8.0-alpha
+Summary: Nexus Mods mods show the pictures in their descriptions, not only their main picture.
+
+### Improvements
+- Mod Pictures [Skyrim, Morrowind]: Shows the main picture and those in a mod's description hosted on Nexus Mods, fetched when the pictures are opened.
+
 ## 2026-12-05 · Link Imports and dependencies
 Version: 0.8.0-alpha
 Summary: Imported mods can be linked to their mod site pages, and every mod can show what it needs.

@@ -97,11 +97,28 @@ public sealed partial class BrowseItemViewModel(ModIt.Core.SourcePackage package
 
     public string? IconUrl => package.IconUrl;
 
-    public IReadOnlyList<string> Images => package.Images;
+    public IReadOnlyList<string> Images { get; private set; } = package.Images;
+
+    /// <summary>The full set of pictures, once fetched from the site (search results may carry only the main one).</summary>
+    public void UseImages(IReadOnlyList<string> images)
+    {
+        if (images.Count > Images.Count)
+        {
+            Images = images;
+            OnPropertyChanged(nameof(Images));
+            OnPropertyChanged(nameof(HasImages));
+        }
+
+        OnPropertyChanged(nameof(PicturesText));
+    }
+
+    /// <summary>The full set of pictures was asked for already (installed mods' details are full from the start).</summary>
+    public bool DetailsFetched { get; set; }
 
     public bool HasImages => Images.Count > 0;
 
-    public string PicturesText => Images.Count == 1 ? "1 picture" : $"{Images.Count} pictures";
+    // One picture from a search may be only the main one (the rest come when they're opened), so it isn't counted yet.
+    public string PicturesText => Images.Count == 1 ? (DetailsFetched ? "1 picture" : "Pictures") : $"{Images.Count} pictures";
 
     public string Initial => Name.Length > 0 ? Name[..1].ToUpperInvariant() : "?";
 
@@ -875,11 +892,32 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public string PictureCaption => PictureItem is { } item ? $"{item.Name} · {PictureIndex + 1} of {item.Images.Count}" : "";
 
     [RelayCommand]
-    private Task ShowPictures(BrowseItemViewModel item)
+    private async Task ShowPictures(BrowseItemViewModel item)
     {
         PictureItem = item;
         PictureIndex = 0;
-        return LoadPictureAsync();
+        var loading = LoadPictureAsync();
+
+        // Search results may carry only the main picture: ask the site for all of them, once.
+        if (!item.DetailsFetched && (item.SourcePluginId ?? _source?.PluginId) is { } source)
+        {
+            item.DetailsFetched = true;
+            try
+            {
+                var details = await Task.Run(() => Services.Core.PackageDetails(_gameId, source, item.PackageId, CancellationToken.None));
+                if (details is not null)
+                {
+                    item.UseImages(details.Images);
+                    OnPropertyChanged(nameof(PictureCaption));
+                }
+            }
+            catch (Exception ex) when (ex is ModItException or IOException)
+            {
+                // the pictures already known are shown
+            }
+        }
+
+        await loading;
     }
 
     [RelayCommand]
@@ -1261,7 +1299,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 row.FromSite = fromSite.Contains(row.Name);
                 if (_modInfo.TryGetValue(row.Name, out var p))
                 {
-                    var item = new BrowseItemViewModel(p.Package, true) { SourcePluginId = p.Source };
+                    var item = new BrowseItemViewModel(p.Package, true) { SourcePluginId = p.Source, DetailsFetched = true };
                     row.Info = item;
                     if (item.IconUrl is not null)
                     {

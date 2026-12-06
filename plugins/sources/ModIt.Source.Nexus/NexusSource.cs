@@ -118,7 +118,7 @@ public sealed partial class NexusSource : SourcePlugin
             Categories = Text(node["category"]) is { } category ? [category] : [],
             WebsiteUrl = $"https://www.nexusmods.com/{domain}/mods/{modId}",
             IconUrl = Https(node["thumbnailUrl"]),
-            Images = Https(node["pictureUrl"]) is { } picture ? [picture] : [],
+            Images = PicturesOf(node),
             Requirements = node["modRequirements"] is JsonObject requirements ? RequirementsOf(requirements, node["game"]?["id"]?.ToString(), domain) : null,
         };
     }
@@ -156,7 +156,7 @@ public sealed partial class NexusSource : SourcePlugin
     private const string PackagesQuery = """
         query ModItPackages($ids: [CompositeDomainWithIdInput!]!, $count: Int) {
           legacyModsByDomain(ids: $ids, count: $count) {
-            nodes { modId name summary author uploader { name } category version endorsements downloads updatedAt adultContent thumbnailUrl pictureUrl game { id domainName }
+            nodes { modId name summary description author uploader { name } category version endorsements downloads updatedAt adultContent thumbnailUrl pictureUrl game { id domainName }
               modRequirements { nexusRequirements { nodes { modId modName notes url gameId externalRequirement } } } }
           }
         }
@@ -706,6 +706,38 @@ public sealed partial class NexusSource : SourcePlugin
         text = WhitespaceRun().Replace(new string(text.Where(c => !char.IsControl(c)).ToArray()), " ").Trim();
         return text.Length == 0 ? null : text.Length > 500 ? text[..500] : text;
     }
+
+    /// <summary>
+    /// A mod's pictures: its main picture, then those its description shows from Nexus Mods' own image servers ([img] and
+    /// &lt;img&gt;; the API has no gallery). Pictures from other sites are left out: ModIt only fetches from Nexus Mods.
+    /// </summary>
+    public static IReadOnlyList<string> PicturesOf(JsonNode node)
+    {
+        var pictures = new List<string>();
+        if (Https(node["pictureUrl"]) is { } main)
+        {
+            pictures.Add(main);
+        }
+
+        if (node["description"] is JsonValue d && d.TryGetValue<string>(out var description) && description.Length <= 200_000)
+        {
+            foreach (Match m in DescriptionImage().Matches(description))
+            {
+                var url = System.Net.WebUtility.HtmlDecode(m.Groups["url"].Value).Trim();
+                if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+                    && (uri.Host.EndsWith(".nexusmods.com", StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith(".nexus-cdn.com", StringComparison.OrdinalIgnoreCase))
+                    && !pictures.Contains(uri.AbsoluteUri, StringComparer.OrdinalIgnoreCase))
+                {
+                    pictures.Add(uri.AbsoluteUri);
+                }
+            }
+        }
+
+        return pictures.Take(20).ToList();
+    }
+
+    [GeneratedRegex(@"\[img(?:=[^\]]*)?\]\s*(?<url>https://[^\s\[\]""<>]+?)\s*\[/img\]|<img[^>]+src\s*=\s*[""'](?<url>https://[^""'<>\s]+)[""']", RegexOptions.IgnoreCase)]
+    private static partial Regex DescriptionImage();
 
     private static string? Https(JsonNode? node) =>
         node is JsonValue v && v.TryGetValue<string>(out var url) && url.StartsWith("https://", StringComparison.Ordinal) && Uri.TryCreate(url, UriKind.Absolute, out _) ? url : null;

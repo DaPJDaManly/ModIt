@@ -117,6 +117,14 @@ public sealed class NexusBrowseTests : IAsyncDisposable
         Assert.Equal("Project-Cyrodiil-44922", mod.PackageId); // as asked, so ModIt can match it
         Assert.Equal("26.09a", mod.LatestVersion);
         Assert.NotNull(mod.IconUrl);
+
+        // The main picture, then the description's pictures from Nexus Mods' servers (https only, no repeats, no other sites).
+        Assert.Equal(
+        [
+            "https://staticdelivery.nexusmods.com/mods/100/images/44922/1.png",
+            "https://staticdelivery.nexusmods.com/mods/100/images/44922/2.png",
+            "https://staticdelivery.nexusmods.com/mods/100/images/44922/3.jpg",
+        ], mod.Images);
         var needs = mod.Requirements!;
         Assert.Equal(["Tamriel_Data", "UI Expansion", "Other Game Mod", "OpenMW", "Sketchy"], needs.Select(r => r.Name));
         Assert.Equal("Tamriel-Data-44537", needs[0].PackageId);
@@ -394,7 +402,7 @@ public sealed class NexusBrowseTests : IAsyncDisposable
         /// <summary>legacyModsByDomain's shape: a mod with requirements on Nexus (same game, another game) and outside it, and an adult mod.</summary>
         private const string ById = """
             {"data":{"legacyModsByDomain":{"nodes":[
-              {"modId":44922,"name":"Project Cyrodiil","summary":"New lands.","author":"Project Tamriel Team","uploader":{"name":"ProjectTamriel"},"category":"New Lands","version":"26.09a",
+              {"modId":44922,"name":"Project Cyrodiil","summary":"New lands.","description":"[center][img]https://staticdelivery.nexusmods.com/mods/100/images/44922/2.png[/img] [img]https://i.imgur.com/x.png[/img] <img src=\"https://staticdelivery.nexusmods.com/mods/100/images/44922/3.jpg\" /> [img]http://staticdelivery.nexusmods.com/insecure.png[/img] [img]https://staticdelivery.nexusmods.com/mods/100/images/44922/1.png[/img]","author":"Project Tamriel Team","uploader":{"name":"ProjectTamriel"},"category":"New Lands","version":"26.09a",
                "endorsements":4414,"downloads":275673,"updatedAt":"2026-09-14T08:28:24Z","adultContent":false,
                "thumbnailUrl":"https://staticdelivery.nexusmods.com/mods/100/images/thumbnails/44922/1.png","pictureUrl":"https://staticdelivery.nexusmods.com/mods/100/images/44922/1.png",
                "game":{"id":100,"domainName":"morrowind"},

@@ -221,6 +221,15 @@ public sealed partial class ModItApp
             .ToList(), true) { Source = sourcePluginId, CanInstall = true };
     }
 
+    /// <summary>
+    /// A package's full details from its source (e.g. all its pictures, where search results carry only the main one);
+    /// null when the source can't give details by id.
+    /// </summary>
+    public SourcePackage? PackageDetails(string gameId, string sourcePluginId, string packageId, CancellationToken cancellationToken = default) =>
+        GameKey(gameId) is { } gameKey
+            ? Sources.Packages(sourcePluginId, gameKey, [packageId], cancellationToken).FirstOrDefault(p => string.Equals(p.PackageId, packageId, StringComparison.OrdinalIgnoreCase))
+            : null;
+
     /// <summary>The profile's mod names, their compared names, and the package ids they came from or are linked to.</summary>
     private HashSet<string> ProfileNamesAndPackages(string gameId, string profileName)
     {
