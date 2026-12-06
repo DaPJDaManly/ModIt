@@ -711,8 +711,9 @@ public sealed partial class ModItApp
     // ================================================================ mods
 
     public InstallResult InstallMod(string gameId, string archivePath, string? modName = null, string? version = null, InstallPlan? plan = null,
-        CancellationToken cancellationToken = default, string? packageHint = null, ArchiveOrigin? origin = null, string? fileType = null) =>
-        InstallModCore(gameId, archivePath, modName, version, plan, cancellationToken, packageHint, origin, splitTo: null, fileType)!;
+        CancellationToken cancellationToken = default, string? packageHint = null, ArchiveOrigin? origin = null, string? fileType = null,
+        ModIt.Installation.Fomod.FomodChoices? fomodChoices = null) =>
+        InstallModCore(gameId, archivePath, modName, version, plan, cancellationToken, packageHint, origin, splitTo: null, fileType, fomodChoices)!;
 
     /// <summary>
     /// Installs an archive the user chose. When the game's integration says it's a collection of separate mods (e.g. a
@@ -757,9 +758,11 @@ public sealed partial class ModItApp
     }
 
     private InstallResult? InstallModCore(string gameId, string archivePath, string? modName, string? version, InstallPlan? plan,
-        CancellationToken cancellationToken, string? packageHint, ArchiveOrigin? origin, string? splitTo, string? fileType = null)
+        CancellationToken cancellationToken, string? packageHint, ArchiveOrigin? origin, string? splitTo, string? fileType = null,
+        ModIt.Installation.Fomod.FomodChoices? fomodChoices = null)
     {
         var game = ResolveGame(gameId);
+        ModIt.Installation.Fomod.FomodChoices? usedChoices = null;
         var definition = GameDefinition.FromJson(game.DefinitionJson);
         var fileName = Path.GetFileName(archivePath);
         var imported = Content.ImportArchive(archivePath, cancellationToken);
@@ -796,8 +799,9 @@ public sealed partial class ModItApp
                 chosen = proposal.Plan;
                 if (proposal.Fomod is { } fomod)
                 {
-                    var (fomodPlan, notes) = FomodPlan(game, root, files, fomod, cancellationToken);
+                    var (fomodPlan, notes, choices) = FomodPlan(game, root, files, fomod, fomodChoices, cancellationToken);
                     chosen = fomodPlan;
+                    usedChoices = choices;
                     proposal = proposal with { Notes = [.. proposal.Notes, .. notes] };
                 }
                 if (splitTo is not null && proposal.Split.Count > 1)
@@ -841,10 +845,12 @@ public sealed partial class ModItApp
         if (existing is not null)
         {
             Content.DiscardStaging(staged.StagingUid);
+            RecordChoices(existing.Id, usedChoices);
             return new InstallResult(mod, modVersion, existing, true, [], proposal?.Notes ?? []);
         }
 
         var staging = Library.InsertStaging(staged.StagingUid, modVersion.Id, archive.Id, _store.Id, planHash, usedPlan.ToCanonicalJson(), staged.Files);
+        RecordChoices(staging.Id, usedChoices);
         return new InstallResult(mod, modVersion, staging, false, staged.Unmapped, proposal?.Notes ?? []);
     }
 

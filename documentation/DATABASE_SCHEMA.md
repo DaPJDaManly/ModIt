@@ -201,6 +201,12 @@ CREATE TABLE staging_files (                -- the hot, large table
   PRIMARY KEY (staging_id, root_id, path_key)
 ) WITHOUT ROWID;
 CREATE INDEX ix_staging_files_path ON staging_files(root_id, path_key);
+
+CREATE TABLE staging_choices (              -- migration 0003: an installer's choices for this staged install
+  staging_id    INTEGER PRIMARY KEY REFERENCES stagings(id) ON DELETE CASCADE,
+  installer     TEXT NOT NULL,              -- "fomod"
+  choices_json  TEXT NOT NULL               -- steps → groups → option names, replayed by modlist imports
+);
 ```
 
 ### 2.6 Profiles

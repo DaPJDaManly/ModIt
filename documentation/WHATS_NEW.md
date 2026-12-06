@@ -3,6 +3,14 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-05 · Saved FOMOD choices
+Version: 0.8.0-alpha
+Summary: Choices made in a FOMOD installer are saved and shared in modlists, so imports install the same files without asking.
+
+### Improvements
+- Saved FOMOD Choices [Skyrim, Morrowind]: Saves each mod's installer choices and includes them in exported modlists.
+- Modlist Imports [Skyrim, Morrowind]: Replays the saved choices without asking; the wizard opens only if the installer has changed since.
+
 ## 2026-12-05 · FOMOD installers
 Version: 0.8.0-alpha
 Summary: Mods with a FOMOD installer can be installed, choosing their options in a step-by-step wizard.

@@ -653,6 +653,24 @@ public sealed class LibraryRepository(SqliteDatabase db)
             r => ((string, string, string)?)(r.GetString(0), r.GetString(1), r.GetString(2)), ("$a", archiveId)).SingleOrDefault();
     }
 
+    /// <summary>Records the choices made in a mod's installer for one staged install (replacing any earlier record).</summary>
+    public void SetStagingChoices(long stagingId, string installer, string choicesJson)
+    {
+        using var c = Database.Open();
+        c.Execute(
+            "INSERT INTO staging_choices(staging_id, installer, choices_json) VALUES ($s, $i, $j) " +
+            "ON CONFLICT(staging_id) DO UPDATE SET installer = excluded.installer, choices_json = excluded.choices_json;",
+            ("$s", stagingId), ("$i", installer), ("$j", choicesJson));
+    }
+
+    /// <summary>The installer choices recorded for a staged install, if any.</summary>
+    public (string Installer, string ChoicesJson)? GetStagingChoices(long stagingId)
+    {
+        using var c = Database.Open();
+        return c.Query("SELECT installer, choices_json FROM staging_choices WHERE staging_id = $s;",
+            r => ((string, string)?)(r.GetString(0), r.GetString(1)), ("$s", stagingId)).SingleOrDefault();
+    }
+
     /// <summary>Records another origin for an archive already stored (e.g. the mod site page a file was linked to).</summary>
     public void AddProvenance(long archiveId, string source, string sourceRef, string method)
     {

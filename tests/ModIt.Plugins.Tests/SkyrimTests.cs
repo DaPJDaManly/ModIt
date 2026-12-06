@@ -269,6 +269,32 @@ public sealed class SkyrimTests : IAsyncDisposable
         Assert.Equal("[A]", File.ReadAllText(Path.Combine(data, "BetterThings.ini")));
         Assert.False(Directory.Exists(Path.Combine(data, "fomod")));
         Assert.False(File.Exists(Path.Combine(data, "Patches", "fish.esp")));
+
+        // The choices are recorded and travel in an exported modlist (install.choices.fomod).
+        var listPath = Path.Combine(_root, "things.mwlist");
+        core.Modlists.Export("skyrimse", "Main", listPath, "Things");
+        var list = ModIt.Modlists.ModlistFile.Read(listPath);
+        var entry = list.Mods.Single(m => m.Name == "Better Things").Files[0];
+        Assert.Contains("Style A", entry.Install!.Choices!["fomod"]!.ToJsonString(), StringComparison.Ordinal);
+
+        // Importing it replays them without asking, installing the very same files.
+        core.FomodPrompt = new ScriptedChoices((_, _) => throw new InvalidOperationException("the installer asked again"));
+        var imported = core.Modlists.Import(core.Modlists.Preview(list), "Imported");
+        Assert.True(imported.Complete, string.Join("; ", imported.Items.Select(i => $"{i.Key}: {i.Outcome} {i.Detail}")));
+        int StagingOf(string profile) => (int)core.Library.ListProfileMods(core.ResolveProfile("skyrimse", profile).Id).Single(m => m.ModName == "Better Things").StagingId;
+        Assert.Equal(StagingOf("Main"), StagingOf("Imported"));
+
+        // Choices that no longer fit the installer (an option renamed) open the wizard again, with the rest filled in.
+        var stale = ModIt.Modlists.ModlistFile.Parse(Encoding.UTF8.GetBytes(File.ReadAllText(listPath).Replace("Style A", "Style Gone", StringComparison.Ordinal)));
+        var asked = 0;
+        core.FomodPrompt = new ScriptedChoices((session, _) =>
+        {
+            asked++;
+            Assert.Equal([0], session.Chosen(0, 1)); // the recorded patch choice is kept
+            return true;
+        });
+        Assert.True(core.Modlists.Import(core.Modlists.Preview(stale), "Stale").Complete);
+        Assert.Equal(1, asked);
     }
 
     [Fact]

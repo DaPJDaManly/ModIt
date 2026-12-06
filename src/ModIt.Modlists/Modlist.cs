@@ -122,7 +122,14 @@ public sealed record ModlistHashes
     public string? Md5 { get; init; }
 }
 
-public sealed record ModlistInstall(string Plan, string? PlanHash);
+public sealed record ModlistInstall(string Plan, string? PlanHash)
+{
+    /// <summary>
+    /// Choices made in the mod's own installer, by installer kind: "fomod" holds steps → groups → chosen option names
+    /// (MODLIST_FORMAT.md §4), replayed on import.
+    /// </summary>
+    public JsonObject? Choices { get; init; }
+}
 
 public sealed record ModlistDependency(string Key);
 

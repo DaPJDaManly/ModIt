@@ -3,7 +3,7 @@
 > Status: **Draft 0.1.** This format is open: anyone may implement readers and writers. The extension name is provisional (see PROJECT_OVERVIEW.md §5).
 >
 > **Implemented in M5** (`src/ModIt.Modlists`, `ModIt.Core/ModlistService.cs`):
-> - **Fields:** `format`, `formatVersion`, `id`, `revision`, `previousRevisionHash`, `name`, `summary`, `authors`, `createdAt`, `generator`, `license`, `game`, `mode`, `mods[]` (`key`, `name`, `version`, `versionPolicy`, `required`, `enabled`, `priority`, `files[]` with `fileName`, `size`, `hashes.sha256`, `sources[]`, `install.planHash` and `redistribution`; `dependencies`; `attribution`), `order.assetPriority`, `instructions` (read only) and `extensions` (preserved).
+> - **Fields:** `format`, `formatVersion`, `id`, `revision`, `previousRevisionHash`, `name`, `summary`, `authors`, `createdAt`, `generator`, `license`, `game`, `mode`, `mods[]` (`key`, `name`, `version`, `versionPolicy`, `required`, `enabled`, `priority`, `files[]` with `fileName`, `size`, `hashes.sha256`, `sources[]`, `install.planHash`, `install.choices.fomod` and `redistribution`; `dependencies`; `attribution`), `order.assetPriority`, `instructions` (read only) and `extensions` (preserved).
 > - **`game.id`:** the ModIt game key `"<gamePluginId>:<gameType>"`, for example `modit.game.repo:repo`.
 > - **Source references:** use the source plugin id as `source`, plus that source's fields (for Thunderstore: `package` and `version`).
 > - **Not yet produced or applied:** `configs`, `groups` (optional components), `compatibility` and bundled files (§7).
@@ -105,7 +105,7 @@ The MIME type proposal is `application/vnd.modit.modlist+json` (plain) and `appl
     ],
     "install": {                                       // replayable installer decisions
       "plan": "game-default",                          // or "explicit"
-      "choices": { "fomod": { "Main": ["Core files"] } },
+      "choices": { "fomod": { "steps": [ { "step": "Main", "groups": [ { "group": "Core", "options": ["Core files"] } ] } ] } },
       "planHash": "sha256:…"                           // hash of resulting mapping, to detect drift
     },
     "redistribution": "not-permitted"                  // not-permitted | permitted | unknown
@@ -216,7 +216,7 @@ These are never executed. They're text and links only.
         handoff/browser → add to the manual checklist
    c. No enabled source can resolve → "missing" with guidance (install the source plugin, provide the file manually).
 5. Present a resolution summary: N ready, M downloading, K need your action, J missing.
-6. Install with recorded choices; verify planHash; flag drift.
+6. Install with recorded choices (a FOMOD installer's `install.choices.fomod` is replayed without asking while every option still matches by name; otherwise its wizard opens with them filled in); verify planHash; flag drift.
 7. Apply order, configs, extensions. Create a new profile (never modify an existing one in place unless the user picks "update").
 8. Record the imported list id + revision on the profile for future updates.
 ```

@@ -104,7 +104,13 @@ public sealed class ModlistService(ModItApp app)
                         Size = archive.Size,
                         Hashes = new ModlistHashes { Sha256 = Hashing.Hex(archive.Sha256) },
                         Sources = sources,
-                        Install = new ModlistInstall("game-default", "sha256:" + Hashing.Hex(staging.PlanHash)),
+                        Install = new ModlistInstall("game-default", "sha256:" + Hashing.Hex(staging.PlanHash))
+                        {
+                            // Its installer's options (FOMOD), so importing installs the same files without asking again.
+                            Choices = app.StagingFomodChoices(staging.Id) is { } choices
+                                ? new JsonObject { ["fomod"] = JsonNode.Parse(ModItApp.ChoicesToJson(choices)) }
+                                : null,
+                        },
                         // ModIt has no license data for archives, so it never claims redistribution is allowed.
                         Redistribution = "unknown",
                     },
@@ -470,7 +476,8 @@ public sealed class ModlistService(ModItApp app)
                     break;
             }
 
-            var installed = app.InstallMod(gameId, archivePath, LocalName(mod), version, null, cancellationToken, packageHint, origin);
+            var fomodChoices = ModItApp.ChoicesFromJson(file.Install?.Choices?["fomod"]?.ToJsonString());
+            var installed = app.InstallMod(gameId, archivePath, LocalName(mod), version, null, cancellationToken, packageHint, origin, fomodChoices: fomodChoices);
             var planHash = "sha256:" + Hashing.Hex(installed.Staging.PlanHash);
             if (file.Install?.PlanHash is { } listed && listed != planHash)
             {

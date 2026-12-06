@@ -12,10 +12,11 @@ public sealed partial class ModItApp
 
     /// <summary>
     /// Runs a mod's FOMOD installer: reads fomod/ModuleConfig.xml (never a script), asks the user its options, and returns a
-    /// plan that installs exactly the chosen files into the installer's root.
+    /// plan that installs exactly the chosen files into the installer's root, with the choices made. Recorded choices (from a
+    /// modlist) are replayed without asking when they still fit the installer; otherwise the wizard opens with them filled in.
     /// </summary>
-    private (InstallPlan Plan, IReadOnlyList<string> Notes) FomodPlan(GameRow game, string root, IReadOnlyList<string> files, FomodInstall fomod,
-        CancellationToken cancellationToken)
+    private (InstallPlan Plan, IReadOnlyList<string> Notes, FomodChoices? Choices) FomodPlan(GameRow game, string root, IReadOnlyList<string> files,
+        FomodInstall fomod, FomodChoices? replay, CancellationToken cancellationToken)
     {
         var configPath = files.FirstOrDefault(f => f.Replace('\\', '/').Equals(fomod.Folder + "fomod/ModuleConfig.xml", StringComparison.OrdinalIgnoreCase))
                          ?? throw new ModItException("This mod's installer file (fomod/ModuleConfig.xml) is missing.");
@@ -38,7 +39,21 @@ public sealed partial class ModItApp
             return full.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase) && IsPicture(full) ? full : null;
         }
 
-        if (config.Steps.Count > 0)
+        var replayed = false;
+        var notes = new List<string>();
+        if (replay is not null && config.Steps.Count > 0)
+        {
+            var unmatched = session.Apply(replay);
+            replayed = unmatched.Count == 0 && session.VisibleSteps().All(s => session.Problem(s) is null);
+            if (!replayed)
+            {
+                notes.Add(unmatched.Count > 0
+                    ? $"The recorded choices didn't all fit this version of the installer ({string.Join("; ", unmatched.Take(3))}), so they were asked again."
+                    : "The recorded choices were incomplete for this version of the installer, so they were asked again.");
+            }
+        }
+
+        if (config.Steps.Count > 0 && !replayed)
         {
             var prompt = FomodPrompt
                          ?? throw new ModItException($"{config.ModuleName} has an installer with options to choose. Install it from ModIt's window to choose them.");
@@ -54,7 +69,9 @@ public sealed partial class ModItApp
             throw new ModItException($"The options chosen for {config.ModuleName} install no files.");
         }
 
-        var notes = new List<string> { $"Installed with its FOMOD installer ({result.Files.Count:N0} file(s) from the options chosen)." };
+        notes.Insert(0, replayed
+            ? $"Installed with its FOMOD installer, using the recorded choices ({result.Files.Count:N0} file(s))."
+            : $"Installed with its FOMOD installer ({result.Files.Count:N0} file(s) from the options chosen).");
         if (result.Missing.Count > 0)
         {
             notes.Add($"The installer names {result.Missing.Count} file(s) or folder(s) that aren't in the archive: {string.Join(", ", result.Missing.Take(5))}{(result.Missing.Count > 5 ? ", …" : "")}.");
@@ -65,8 +82,46 @@ public sealed partial class ModItApp
             Rules = result.Files.Select(p => new MappingRule(fomod.Folder + p.Source, fomod.Root, p.Target)).ToList(),
             StripSingleTopFolder = false,
         };
-        return (plan, notes);
+        return (plan, notes, config.Steps.Count > 0 ? session.Choices() : null);
     }
+
+    private static readonly JsonSerializerOptions ChoicesJson = new(JsonSerializerDefaults.Web);
+
+    /// <summary>The choices as stored and as a modlist carries them (camelCase JSON: steps → groups → options).</summary>
+    public static string ChoicesToJson(FomodChoices choices) => JsonSerializer.Serialize(choices, ChoicesJson);
+
+    /// <summary>Choices read back; null when they're missing or not in that shape.</summary>
+    public static FomodChoices? ChoicesFromJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json) || json.Length > 1_000_000)
+        {
+            return null;
+        }
+
+        try
+        {
+            var choices = JsonSerializer.Deserialize<FomodChoices>(json, ChoicesJson);
+            return choices?.Steps is null || choices.Steps.Any(s => s?.Step is null || s.Groups is null || s.Groups.Any(g => g?.Group is null || g.Options is null))
+                ? null
+                : choices;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private void RecordChoices(long stagingId, FomodChoices? choices)
+    {
+        if (choices is not null)
+        {
+            Library.SetStagingChoices(stagingId, "fomod", ChoicesToJson(choices));
+        }
+    }
+
+    /// <summary>The FOMOD choices recorded for a staged install, if it was installed with an installer's options.</summary>
+    public FomodChoices? StagingFomodChoices(long stagingId) =>
+        Library.GetStagingChoices(stagingId) is { Installer: "fomod" } recorded ? ChoicesFromJson(recorded.ChoicesJson) : null;
 
     /// <summary>Only a PNG, JPEG, GIF or BMP file of at most 12 MiB is shown (by its bytes, not its name).</summary>
     private static bool IsPicture(string path)

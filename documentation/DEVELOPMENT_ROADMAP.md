@@ -224,7 +224,7 @@ See the detailed proposal at the end of this document.
   - **Validated on a real install (2026-11-29, with the owner's approval):** a vanilla Steam Skyrim SE/AE (build 24914197; 10 official and Creation Club plugins), using the opt-in `RealSkyrimValidation` test (`MODIT_REAL_SKYRIM=1`) and a generated test mod with no downloads. The implicit order came out as the official masters followed by the `Skyrim.ccc` entries that are present, including `_ResourcePack.esl`, with no diagnostics. The test plugins were hardlinked into Data and listed in `Plugins.txt`, and redeploying was a no-op. After purge the game folder matched exactly (files ≤ 32 MiB compared by SHA-256, larger ones by size and timestamp), and `Plugins.txt` was byte-identical with its original timestamp.
 - **Not done yet:**
   - **Nexus Mods source:** this needs the owner to register an application with Nexus, or to use a personal API key in development mode. Either way ModIt never automates premium-only downloads; free users go through `nxm://` and the browser, and registering that handler needs the owner's go-ahead.
-  - **FOMOD choices:** recorded choices aren't replayed yet when a modlist is imported (the wizard asks again).
+  - **FOMOD choices:** recorded per install (`staging_choices`), exported as `install.choices.fomod` and replayed on import; the wizard opens only when they no longer fit the installer.
   - **Load order editing:** manual reordering in the app, and LOOT (a GPL review is pending).
   - **Other Skyrim tooling:** BSA/BA2 indexing, the conflict matrix and Data tree, INI overlays, GOG detection, and executable-version checks for SKSE and Address Library.
   - **Launch:** SKSE launch (the host only allows `steam://` today) and MO2/Vortex import.
