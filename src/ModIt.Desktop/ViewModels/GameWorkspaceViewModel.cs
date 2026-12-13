@@ -79,6 +79,16 @@ public sealed partial class BrowseItemViewModel(ModIt.Core.SourcePackage package
 
     public bool ShowInstall => !BrowseOnly && !Installed;
 
+    /// <summary>The version in the modlist, when it's installed.</summary>
+    public string? InstalledVersion { get; init; }
+
+    /// <summary>In the modlist, at an older version than the site lists now (e.g. a friend uploaded an update).</summary>
+    public bool HasUpdate => Installed && InstalledVersion is { } v && ModIt.Core.LooseVersion.Newer(v, Version) is not null;
+
+    public bool ShowInstalled => Installed && !HasUpdate;
+
+    public string UpdateTip => $"Version {InstalledVersion} is in this modlist; install {Version} in its place";
+
     private static string Count(long n) => n switch
     {
         >= 1_000_000 => $"{n / 1_000_000.0:0.#}M",
@@ -130,7 +140,7 @@ public sealed partial class BrowseItemViewModel(ModIt.Core.SourcePackage package
     public bool HasIcon => IconPath is not null;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowInstall))]
+    [NotifyPropertyChangedFor(nameof(ShowInstall), nameof(HasUpdate), nameof(ShowInstalled))]
     public partial bool Installed { get; set; } = installed;
 }
 
@@ -232,10 +242,22 @@ public sealed partial class ModRowViewModel : ObservableObject
 
     /// <summary>It came from a mod site that's available, so other versions can be picked from there.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Summary), nameof(VersionTip))]
+    [NotifyPropertyChangedFor(nameof(Summary), nameof(VersionTip), nameof(CanUpdate))]
     public partial bool FromSite { get; set; }
 
     public string VersionTip => FromSite ? "Pick another version from its mod site" : "Added from a file: install another version from a file to change it";
+
+    /// <summary>A newer version its mod site has (e.g. a friend uploaded an update), or null.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUpdate), nameof(UpdateText), nameof(CanUpdate))]
+    public partial string? UpdateVersion { get; set; }
+
+    public bool HasUpdate => UpdateVersion is not null;
+
+    /// <summary>ModIt can install the update itself (from a site it installs from, not one it only browses).</summary>
+    public bool CanUpdate => HasUpdate && FromSite;
+
+    public string UpdateText => UpdateVersion is { } v ? $"{v} is out" : "";
 
     /// <summary>The icon arrived after Info was set.</summary>
     public void IconLoaded()
@@ -1147,7 +1169,11 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             BrowseResults.Clear();
             foreach (var p in page.Packages.Where(p => !p.Nsfw))
             {
-                BrowseResults.Add(new BrowseItemViewModel(p, !source.BrowseOnly && installed.Contains(p.PackageId)) { BrowseOnly = source.BrowseOnly });
+                BrowseResults.Add(new BrowseItemViewModel(p, !source.BrowseOnly && installed.Contains(p.PackageId))
+                {
+                    BrowseOnly = source.BrowseOnly,
+                    InstalledVersion = Mods.FirstOrDefault(m => string.Equals(m.Name, p.PackageId, StringComparison.OrdinalIgnoreCase))?.Version,
+                });
             }
 
             ShowCategories(page.Categories);
@@ -1284,16 +1310,19 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     private readonly Dictionary<string, InstalledPackage> _modInfo = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Fills the Mods tab's cards from the mod sites (title, summary, icon, pictures), once per mod; then their icons.</summary>
-    private async Task LoadModInfoAsync(string profile, IReadOnlyList<ModRowViewModel> rows)
+    /// <summary>
+    /// Fills the Mods tab's cards from the mod sites (title, summary, icon, pictures, newest version), once per mod, then
+    /// their icons; with fresh, asks the sites again (Check for updates). Marks the mods a newer version is out for.
+    /// </summary>
+    private async Task LoadModInfoAsync(string profile, IReadOnlyList<ModRowViewModel> rows, bool fresh = false)
     {
         try
         {
-            var missing = rows.Any(r => !_modInfo.ContainsKey(r.Name));
+            var missing = fresh || rows.Any(r => !_modInfo.ContainsKey(r.Name));
             var (info, fromSite, unlinked) = await Task.Run(() =>
             {
                 var core = Services.Core;
-                var found = missing ? core.InstalledPackages(_gameId, profile) : new Dictionary<string, InstalledPackage>();
+                var found = missing ? core.InstalledPackages(_gameId, profile, CancellationToken.None, fresh) : new Dictionary<string, InstalledPackage>();
                 var canChange = rows.Where(r => core.CanChangeVersion(_gameId, profile, r.Name)).Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 return (found, canChange, core.UnlinkedMods(_gameId, profile).Count);
             });
@@ -1311,6 +1340,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 {
                     var item = new BrowseItemViewModel(p.Package, true) { SourcePluginId = p.Source, DetailsFetched = true };
                     row.Info = item;
+                    row.UpdateVersion = ModIt.Core.LooseVersion.Newer(row.Version, p.Package.LatestVersion);
                     if (item.IconUrl is not null)
                     {
                         icons.Add((row, item, p.Source));
@@ -1488,6 +1518,68 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
     }
 
+    /// <summary>Asks the mod sites again for every mod's newest version (friends' uploads included) and marks the ones out of date.</summary>
+    [RelayCommand]
+    private async Task CheckForUpdates()
+    {
+        if (SelectedProfile is not { } selected)
+        {
+            return;
+        }
+
+        await LoadModInfoAsync(selected.Name, Mods.ToList(), fresh: true);
+        var updates = Mods.Where(m => m.HasUpdate).ToList();
+        Services.Notifications.Show(updates.Count > 0 ? NotificationLevel.Info : NotificationLevel.Success,
+            updates.Count > 0 ? $"{updates.Count} update(s) available" : "Everything is up to date",
+            updates.Count > 0
+                ? string.Join(", ", updates.Take(5).Select(m => $"{m.Title} {m.UpdateVersion}")) + (updates.Count > 5 ? ", …" : "") + ". Use Update on each."
+                : "Every mod from a mod site is at its newest version.");
+    }
+
+    /// <summary>Installs the newer version of a mod its site has, in place of the one in the modlist.</summary>
+    [RelayCommand]
+    private async Task UpdateMod(ModRowViewModel mod)
+    {
+        if (SelectedProfile is not { } selected || mod.UpdateVersion is not { } target)
+        {
+            return;
+        }
+
+        if (!mod.FromSite)
+        {
+            Services.Notifications.Show(NotificationLevel.Info, $"{target} is out",
+                $"ModIt can't install {mod.Title} from its site. Download version {target} there and use Install from file.");
+            return;
+        }
+
+        var profile = selected.Name;
+        var outcome = await Services.Jobs.Run($"Update {mod.Title}", (core, progress, ct) =>
+        {
+            var choices = core.ModVersions(_gameId, profile, mod.Name, ct).Choices;
+            var version = choices.FirstOrDefault(c => ModIt.Core.LooseVersion.Same(c, target)) ?? choices.FirstOrDefault()
+                          ?? throw new ModItException($"The mod site lists no version of {mod.Title} for this game's settings.");
+            return core.ChangeModVersion(_gameId, profile, mod.Name, version, progress, ct);
+        });
+        if (outcome.Succeeded && outcome.Value is { } done)
+        {
+            Services.Notifications.Show(NotificationLevel.Success, $"{mod.Title} updated", done + " Deploy to apply.");
+            await RefreshProfileAsync();
+        }
+    }
+
+    /// <summary>Get Mods: updates a mod already in the modlist to the version listed.</summary>
+    [RelayCommand]
+    private Task UpdateBrowse(BrowseItemViewModel item)
+    {
+        if (Mods.FirstOrDefault(m => string.Equals(m.Name, item.PackageId, StringComparison.OrdinalIgnoreCase)) is not { } row)
+        {
+            return Task.CompletedTask;
+        }
+
+        row.UpdateVersion ??= item.Version;
+        return UpdateMod(row);
+    }
+
     /// <summary>Mods in the modlist that aren't tied to a mod site page (added from a file or imported), which Link Imports can look up.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanLinkImports), nameof(LinkImportsTip))]
@@ -1618,6 +1710,9 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     /// <summary>The game has mod sources, so mods installed from them can be checked for what they require.</summary>
     public bool CanCheckDependencies => _allSources.Any(s => !s.BrowseOnly);
+
+    /// <summary>The game has mod sites (even browse-only ones), so its mods can be checked for updates.</summary>
+    public bool HasModSites => _allSources.Count > 0;
 
     /// <summary>
     /// Asks each mod's source what it requires and has the game's plugin read the mods' own files; lists what the profile lacks,
@@ -1819,6 +1914,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             : [];
         RefreshBrowseSources();
         OnPropertyChanged(nameof(CanCheckDependencies));
+        OnPropertyChanged(nameof(HasModSites));
 
         // Editable files (e.g. the server list and options), shown on the Overview; loaded once per visit.
         if (Documents.Count == 0)

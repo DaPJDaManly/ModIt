@@ -48,19 +48,55 @@ public sealed partial class GitHubModsSource : SourcePlugin
             .Where(p => terms.All(t => p.Latest.Meta.Name.Contains(t, StringComparison.OrdinalIgnoreCase) || p.Latest.Meta.Id.Contains(t, StringComparison.OrdinalIgnoreCase)))
             .OrderByDescending(p => p.Latest.PublishedAt)
             .Take(Math.Clamp(request.Limit, 1, 200))
-            .Select(p => new SourcePackageDto
-            {
-                PackageId = p.Latest.Meta.Id,
-                Name = p.Latest.Meta.Name,
-                Owner = p.Latest.Author,
-                Summary = p.Latest.Notes is { Length: > 0 } n ? FirstLine(n) : null,
-                LatestVersion = p.Latest.Meta.Version,
-                Downloads = p.All.Sum(r => r.Asset.DownloadCount),
-                WebsiteUrl = p.Latest.HtmlUrl,
-                Categories = [p.Latest.Repo],
-            })
+            .Select(p => PackageOf(p.Latest, p.All))
             .ToList();
         return new SourceSearchResult(packages);
+    }
+
+    /// <summary>A mod as ModIt lists it: its newest version's name, notes and author, and the downloads of all its versions.</summary>
+    private static SourcePackageDto PackageOf(ModRelease latest, IReadOnlyList<ModRelease> all) => new()
+    {
+        PackageId = latest.Meta.Id,
+        Name = latest.Meta.Name,
+        Owner = latest.Author,
+        Summary = latest.Notes is { Length: > 0 } n ? FirstLine(n) : null,
+        LatestVersion = latest.Meta.Version,
+        Downloads = all.Sum(r => r.Asset.DownloadCount),
+        WebsiteUrl = latest.HtmlUrl,
+        Categories = [latest.Repo],
+    };
+
+    /// <summary>
+    /// Installed mods' details by id, with their newest version: how the Mods page shows them and sees that a friend
+    /// uploaded an update. Fresh reads the repositories again.
+    /// </summary>
+    public override async Task<SourcePackagesResult> PackagesAsync(SourcePackagesParams request, CancellationToken cancellationToken)
+    {
+        if (request.Fresh)
+        {
+            _cache.Clear();
+        }
+
+        var wanted = request.PackageIds.ToHashSet(StringComparer.Ordinal);
+        var packages = (await AllReleasesAsync(cancellationToken))
+            .Where(r => r.Meta.Game == request.GameKey && wanted.Contains(r.Meta.Id))
+            .GroupBy(r => r.Meta.Id)
+            .Select(g => PackageOf(g.OrderByDescending(r => r.Meta.Version, Comparer<string>.Create(CompareVersions)).First(), g.ToList()))
+            .ToList();
+        return new SourcePackagesResult(packages);
+    }
+
+    /// <summary>Every version of a mod in the repositories, newest first (for Version… and updating).</summary>
+    public override async Task<SourceVersionsResult> VersionsAsync(SourceVersionsParams request, CancellationToken cancellationToken)
+    {
+        var versions = (await AllReleasesAsync(cancellationToken))
+            .Where(r => r.Meta.Game == request.GameKey && r.Meta.Id == request.PackageId)
+            .Select(r => r.Meta.Version)
+            .Distinct(StringComparer.Ordinal)
+            .OrderByDescending(v => v, Comparer<string>.Create(CompareVersions))
+            .Take(100)
+            .ToList();
+        return new SourceVersionsResult(versions);
     }
 
     public override async Task<SourceReleaseDto> ResolveAsync(SourceResolveParams request, CancellationToken cancellationToken)

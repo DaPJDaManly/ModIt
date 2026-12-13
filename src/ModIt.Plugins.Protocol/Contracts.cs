@@ -806,7 +806,11 @@ public sealed record GamePickVersionResult(string? Recommended)
 }
 
 /// <summary>Details of packages by id (name, summary, icon...), e.g. for mods already installed. At most 100 ids.</summary>
-public sealed record SourcePackagesParams(string GameKey, IReadOnlyList<string> PackageIds);
+public sealed record SourcePackagesParams(string GameKey, IReadOnlyList<string> PackageIds)
+{
+    /// <summary>The user is checking for updates: answer from the site, not from anything kept from earlier requests.</summary>
+    public bool Fresh { get; init; }
+}
 
 public sealed record SourcePackagesResult(IReadOnlyList<SourcePackageDto> Packages);
 

@@ -176,6 +176,33 @@ public sealed class GitHubModsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AFriendsUpdate_IsSeenOnTheModsPage_AndInstallsInPlace()
+    {
+        var (core, manager, _, gameDir) = Start();
+        var key = core.GameKey("mygame")!;
+        await manager.SetSettingsAsync(Source, new Dictionary<string, string> { ["repository"] = "alex/our-mods" });
+        manager.SetSecret(Source, "token", Token);
+        core.Sources.Publish(Source, key, new ModToPublish(ModZip("Flayed.zip", "v1"), "The Flayed", "1.1.0", "First"), null, CancellationToken.None);
+        core.InstallFromSource("mygame", Source, "the-flayed", addToProfile: "Main");
+
+        var before = core.InstalledPackages("mygame", "Main")["the-flayed"];
+        Assert.Equal(("The Flayed", "1.1.0"), (before.Package.Name, before.Package.LatestVersion)); // details by id, for the Mods page
+        Assert.Null(LooseVersion.Newer("1.1.0", before.Package.LatestVersion));
+
+        // The friend uploads 1.2.0; checking for updates (fresh) sees it.
+        core.Sources.Publish(Source, key, new ModToPublish(ModZip("Flayed-2.zip", "v2"), "The Flayed", "1.2.0", "fixed multi spawn"), null, CancellationToken.None);
+        var after = core.InstalledPackages("mygame", "Main", CancellationToken.None, fresh: true)["the-flayed"];
+        Assert.Equal("1.2.0", LooseVersion.Newer("1.1.0", after.Package.LatestVersion));
+        Assert.True(core.CanChangeVersion("mygame", "Main", "the-flayed"));
+        Assert.Equal(["1.2.0", "1.1.0"], core.ModVersions("mygame", "Main", "the-flayed").Choices);
+
+        core.ChangeModVersion("mygame", "Main", "the-flayed", "1.2.0");
+        Assert.Equal("1.2.0", core.Library.ListProfileMods(core.ResolveProfile("mygame", "Main").Id).Single().Version);
+        core.Deploy("mygame", "Main");
+        Assert.Equal("v2", File.ReadAllText(Path.Combine(gameDir, "Flayed-2.dll")));
+    }
+
+    [Fact]
     public async Task TokenIsNotForwardedOnRedirects_AndFailedUploadsAreRolledBack()
     {
         var (core, manager, _, _) = Start();

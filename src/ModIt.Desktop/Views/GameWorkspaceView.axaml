@@ -232,6 +232,14 @@
             <TextBlock Classes="caption" Text="Sort by" VerticalAlignment="Center" Margin="8,0,0,0" />
             <ComboBox ItemsSource="{Binding ModSortOptions}" SelectedItem="{Binding ModSort}" MinWidth="200" VerticalAlignment="Center"
                       AutomationProperties.Name="Sort mods by" />
+            <Button Command="{Binding CheckForUpdatesCommand}" IsVisible="{Binding HasModSites}" VerticalAlignment="Center"
+                    ToolTip.Tip="Ask each mod's site again for its newest version, including updates friends uploaded since ModIt opened"
+                    AutomationProperties.Name="Check for updates">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Data="{StaticResource IconRefresh}" />
+                <TextBlock Text="Check for updates" />
+              </StackPanel>
+            </Button>
             <Button Command="{Binding LinkImportsCommand}" IsVisible="{Binding CanLinkImports}" VerticalAlignment="Center"
                     ToolTip.Tip="{Binding LinkImportsTip}" AutomationProperties.Name="Link imported mods to their mod site pages">
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -293,6 +301,11 @@
                         <Button Padding="10,3" Content="Version…" ToolTip.Tip="{Binding VersionTip}" IsVisible="{Binding FromSite}"
                                 Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ChangeModVersionCommand}" CommandParameter="{Binding}"
                                 AutomationProperties.Name="{Binding Title, StringFormat='Change version of {0}'}" />
+                        <Button Classes="primary" Padding="10,3" IsVisible="{Binding HasUpdate}" ToolTip.Tip="Install the newer version from its mod site in place of this one"
+                                Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).UpdateModCommand}" CommandParameter="{Binding}"
+                                AutomationProperties.Name="{Binding Title, StringFormat='Update {0}'}">
+                          <TextBlock Text="{Binding UpdateVersion, StringFormat='Update to {0}'}" />
+                        </Button>
                         <Button Padding="10,3" Content="Dependencies" ToolTip.Tip="What this mod needs, from its mod site page, and whether this modlist has it"
                                 Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ShowModDependenciesCommand}" CommandParameter="{Binding}"
                                 AutomationProperties.Name="{Binding Title, StringFormat='Dependencies of {0}'}" />
@@ -482,7 +495,15 @@
                           Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ShowBrowseDependenciesCommand}" CommandParameter="{Binding}"
                           AutomationProperties.Name="{Binding Name, StringFormat='Dependencies of {0}'}" />
                   <Panel VerticalAlignment="Center">
-                    <Border Classes="chip success" IsVisible="{Binding Installed}">
+                    <Button Classes="primary" IsVisible="{Binding HasUpdate}" ToolTip.Tip="{Binding UpdateTip}"
+                            Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).UpdateBrowseCommand}" CommandParameter="{Binding}"
+                            AutomationProperties.Name="{Binding Name, StringFormat='Update {0}'}">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <PathIcon Data="{StaticResource IconRefresh}" />
+                        <TextBlock Text="{Binding Version, StringFormat='Update to {0}'}" />
+                      </StackPanel>
+                    </Button>
+                    <Border Classes="chip success" IsVisible="{Binding ShowInstalled}">
                       <StackPanel Orientation="Horizontal" Spacing="6">
                         <PathIcon Data="{StaticResource IconCheck}" Foreground="{DynamicResource SuccessBrush}" />
                         <TextBlock Text="Installed" />

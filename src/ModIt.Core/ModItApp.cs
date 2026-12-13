@@ -1288,9 +1288,10 @@ public sealed partial class ModItApp
 
     /// <summary>
     /// What the mod sources say about the profile's mods (title, summary, icon, pictures), by ModIt mod name, for the
-    /// ones that came from a source. Asks each source once for all of its mods.
+    /// ones that came from a source. Asks each source once for all of its mods; with fresh, straight from the sites
+    /// (checking for updates).
     /// </summary>
-    public IReadOnlyDictionary<string, InstalledPackage> InstalledPackages(string gameId, string profileName, CancellationToken cancellationToken = default)
+    public IReadOnlyDictionary<string, InstalledPackage> InstalledPackages(string gameId, string profileName, CancellationToken cancellationToken = default, bool fresh = false)
     {
         var result = new Dictionary<string, InstalledPackage>(StringComparer.OrdinalIgnoreCase);
         if (GameKey(gameId) is not { } gameKey)
@@ -1307,7 +1308,7 @@ public sealed partial class ModItApp
         {
             foreach (var chunk in group.Chunk(100))
             {
-                var found = Sources.Packages(group.Key, gameKey, chunk.Select(x => x.Origin!.Value.Package).ToList(), cancellationToken);
+                var found = Sources.Packages(group.Key, gameKey, chunk.Select(x => x.Origin!.Value.Package).ToList(), cancellationToken, fresh);
                 foreach (var (modName, origin) in chunk)
                 {
                     if (found.FirstOrDefault(p => string.Equals(p.PackageId, origin!.Value.Package, StringComparison.OrdinalIgnoreCase)) is { } package)

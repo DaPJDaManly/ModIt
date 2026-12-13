@@ -3,6 +3,17 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-12 · Mod updates
+Version: 0.8.0-alpha
+Summary: ModIt shows when a newer version of an installed mod is out, including updates friends upload, and installs it in one click.
+
+### New Features
+- Mod Updates: Shows "Update to …" on mods in a modlist and on Get Mods when the mod's site has a newer version, and installs it in place.
+- Check for Updates: Asks each mod's site again for its newest version, from the Mods page.
+
+### Fixes
+- Group Mods: Shows the details and versions of mods from your group's repositories, so Version… lists them and their updates appear.
+
 ## 2026-12-06 · ModIt Setup
 Version: 0.8.0-alpha
 Summary: ModIt can be installed and updated with a small setup program that downloads the newest release.

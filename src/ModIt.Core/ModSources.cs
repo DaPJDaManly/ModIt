@@ -139,6 +139,10 @@ public interface IModSources
     /// <summary>Details of packages by id (name, summary, icon), e.g. for mods already installed; empty when the source can't look them up.</summary>
     IReadOnlyList<SourcePackage> Packages(string sourcePluginId, string gameKey, IReadOnlyList<string> packageIds, CancellationToken cancellationToken) => [];
 
+    /// <summary>As <see cref="Packages(string, string, IReadOnlyList{string}, CancellationToken)"/>; with fresh, straight from the site (checking for updates).</summary>
+    IReadOnlyList<SourcePackage> Packages(string sourcePluginId, string gameKey, IReadOnlyList<string> packageIds, CancellationToken cancellationToken, bool fresh) =>
+        Packages(sourcePluginId, gameKey, packageIds, cancellationToken);
+
     /// <summary>Resolves a package to a release (the given version, or the latest when null).</summary>
     PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null);
 
@@ -226,6 +230,30 @@ public sealed class NoModSources : IModSources
 /// <summary>Compares mod version strings: numeric dot-separated parts compared numerically, anything else ordinally.</summary>
 public static class LooseVersion
 {
+    /// <summary>
+    /// The site's newest version when it's newer than the one installed, else null. What ModIt adds after a '+' (such as
+    /// a file id, "8.1+f300") isn't part of the version.
+    /// </summary>
+    public static string? Newer(string installed, string? latest)
+    {
+        if (string.IsNullOrWhiteSpace(latest))
+        {
+            return null;
+        }
+
+        return Compare(Plain(latest), Plain(installed)) > 0 ? latest.Trim() : null;
+    }
+
+    /// <summary>Whether two versions are the same, ignoring a leading "v" and what ModIt adds after a '+'.</summary>
+    public static bool Same(string a, string b) => Compare(Plain(a), Plain(b)) == 0;
+
+    private static string Plain(string version)
+    {
+        var v = version.Trim();
+        var plus = v.IndexOf('+', StringComparison.Ordinal);
+        return (plus > 0 ? v[..plus] : v).TrimStart('v', 'V');
+    }
+
     public static int Compare(string a, string b)
     {
         var pa = a.Split('.', '-', '+');

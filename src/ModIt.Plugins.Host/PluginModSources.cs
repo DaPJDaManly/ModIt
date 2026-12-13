@@ -133,7 +133,10 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
             .DistinctBy(c => c.Id).Take(200).Select(c => new BrowseChoice(c.Id, c.Label)).ToList();
 
     /// <summary>Details of packages by id (e.g. installed mods), at most 100 per call; empty if the source can't list them.</summary>
-    public IReadOnlyList<SourcePackage> Packages(string sourcePluginId, string gameKey, IReadOnlyList<string> packageIds, CancellationToken cancellationToken)
+    public IReadOnlyList<SourcePackage> Packages(string sourcePluginId, string gameKey, IReadOnlyList<string> packageIds, CancellationToken cancellationToken) =>
+        Packages(sourcePluginId, gameKey, packageIds, cancellationToken, fresh: false);
+
+    public IReadOnlyList<SourcePackage> Packages(string sourcePluginId, string gameKey, IReadOnlyList<string> packageIds, CancellationToken cancellationToken, bool fresh)
     {
         if (packageIds.Count == 0)
         {
@@ -142,7 +145,8 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
 
         try
         {
-            return Call<SourcePackagesResult>(sourcePluginId, Methods.SourcePackages, new SourcePackagesParams(gameKey, packageIds.Take(100).ToList()), SearchTimeout, cancellationToken)
+            return Call<SourcePackagesResult>(sourcePluginId, Methods.SourcePackages,
+                    new SourcePackagesParams(gameKey, packageIds.Take(100).ToList()) { Fresh = fresh }, SearchTimeout, cancellationToken)
                 .Packages.Take(100).Select(ToPackage).ToList();
         }
         catch (ModItException)

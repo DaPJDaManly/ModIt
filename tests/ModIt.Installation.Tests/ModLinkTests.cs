@@ -67,6 +67,25 @@ public sealed class ModLinkTests : IDisposable
     public void LinkName_IgnoresCasePunctuationBracketsAndATrailingVersion(string name, string expected) =>
         Assert.Equal(expected, ModItApp.LinkName(name));
 
+    [Theory]
+    [InlineData("1.1.0", "1.2.0", "1.2.0")]
+    [InlineData("1.2.0", "1.2.0", null)]
+    [InlineData("1.10.0", "1.9.0", null)] // numerically, not as text
+    [InlineData("8.1+f300", "8.1", null)] // ModIt's file id after '+' isn't part of the version
+    [InlineData("8.1+f300", "8.2", "8.2")]
+    [InlineData("v1.0", "1.1", "1.1")]
+    [InlineData("1.0", "", null)]
+    public void Newer_IsTheSitesVersion_OnlyWhenItIsNewer(string installed, string latest, string? expected) =>
+        Assert.Equal(expected, LooseVersion.Newer(installed, latest));
+
+    [Fact]
+    public void Same_IgnoresALeadingVAndModItsFileId()
+    {
+        Assert.True(LooseVersion.Same("8.2+f400", "8.2"));
+        Assert.True(LooseVersion.Same("v1.2.0", "1.2.0"));
+        Assert.False(LooseVersion.Same("1.2.0", "1.2.1"));
+    }
+
     [Fact]
     public void LinkImports_LinksModsWithOneSameNamedModOnTheSite_AndExplainsTheRest()
     {
