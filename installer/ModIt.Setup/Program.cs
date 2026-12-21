@@ -23,6 +23,13 @@ public static class Program
         Console.WriteLine("ModIt Setup");
         Console.WriteLine();
 
+        // Started by ModIt to update it ("--wait-for <its process id>"): wait for it to close first.
+        var waitIndex = Array.IndexOf(args, "--wait-for");
+        if (waitIndex >= 0 && waitIndex + 1 < args.Length && int.TryParse(args[waitIndex + 1], out var pid))
+        {
+            WaitForExit(pid);
+        }
+
         try
         {
             // Setup can't replace or delete the folder it's running from: run a copy from the temp folder instead.
@@ -146,6 +153,21 @@ public static class Program
         Console.WriteLine("ModIt has been removed.");
         Pause(quiet);
         return 0;
+    }
+
+    /// <summary>Waits (up to a minute) for the ModIt that started this update to close.</summary>
+    private static void WaitForExit(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            Console.WriteLine("Waiting for ModIt to close…");
+            process.WaitForExit(60_000);
+        }
+        catch (ArgumentException)
+        {
+            // already closed
+        }
     }
 
     /// <summary>ModIt's files can't be replaced while it runs: asks the user to close it.</summary>

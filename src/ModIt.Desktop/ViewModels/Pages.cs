@@ -781,13 +781,29 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     partial void OnSelectedThemeChanged(ThemeChoice value) => Services.Theme.Apply(value);
 
+    /// <summary>Look for a newer ModIt when it starts (on by default).</summary>
+    public bool CheckForAppUpdates
+    {
+        get => AppUpdates.Preferences(Services.Core.Paths.Home).CheckAtStart;
+        set
+        {
+            var home = Services.Core.Paths.Home;
+            AppUpdates.Save(home, AppUpdates.Preferences(home) with { CheckAtStart = value });
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Looks for a newer ModIt now and asks about it (even a version skipped before).</summary>
+    [RelayCommand]
+    private Task CheckForAppUpdate() => AppUpdates.OfferAsync(Services, askedByUser: true);
+
     public IReadOnlyList<SettingsCategory> Categories { get; } =
     [
         new("appearance", "Appearance", "IconSparkle", "theme dark light system colors look"),
         new("storage", "Storage", "IconFolder", "data folder location library store backups journal disk"),
         new("security", "Plugins & security", "IconShield", "plugins sandbox permissions tokens credential manager secrets privacy network"),
         new("troubleshooting", "Troubleshooting", "IconWarning", "crash logs diagnostics bundle bug report support"),
-        new("about", "About", "IconInfo", "version license mpl offline account"),
+        new("about", "About", "IconInfo", "version license mpl offline account update updates check newer"),
     ];
 
     public ObservableCollection<SettingsCategory> VisibleCategories { get; } = [];

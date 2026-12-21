@@ -3,6 +3,14 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-21 · ModIt updates
+Version: 0.8.0-alpha
+Summary: ModIt asks when a newer version of itself is out, then updates and reopens with what's new.
+
+### New Features
+- ModIt Updates: Asks at start when a newer ModIt is out; Update now installs it with ModIt Setup and reopens ModIt.
+- Update Settings: Adds Check for updates to Settings, About, with a switch for the check at start.
+
 ## 2026-12-21 · Update prompts
 Version: 0.8.0-alpha
 Summary: ModIt asks whether to update when a followed modlist or a mod in your modlist has a newer version.

@@ -83,6 +83,9 @@ public partial class App : Application
 
                 await WhatsNew.ShowIfNewAsync(services.Dialogs, core.Paths.Home, WhatsNew.BuiltIn(), ModItApp.AppVersion); // once after each update
 
+                // A newer ModIt: offered once it has started (Settings → About can turn this off).
+                _ = AppUpdates.OfferAsync(services, askedByUser: false);
+
                 // Shared modlists the user follows: offer each newer version now, then every 30 minutes while ModIt runs.
                 _ = UpdatePrompts.OfferModlistUpdatesAsync(services);
                 var updateTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };

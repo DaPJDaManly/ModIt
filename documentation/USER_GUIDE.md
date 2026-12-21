@@ -14,7 +14,11 @@ download against the release's checksum, installs it for your Windows account (n
 Start menu and desktop shortcuts, and starts it. Windows may first say "Windows protected your PC" because ModIt isn't
 signed yet: choose **More info**, then **Run anyway**.
 
-- **Updating:** run ModIt Setup again (Settings, Apps, Installed apps, ModIt, Modify starts it too). Close ModIt first.
+- **Updating:** when a newer ModIt is out, ModIt asks when it starts: **Update now** closes it, ModIt Setup downloads
+  and checks the new version, and ModIt opens again with **What's New**. **Skip this version** stops asking about that
+  one. **Settings → About** has **Check for updates** and turns the check at start off. Running ModIt Setup again
+  (or Settings, Apps, Installed apps, ModIt, Modify) updates too. A portable copy (from the zip) can't update itself:
+  ModIt offers the download page instead.
 - **Removing:** Settings, Apps, Installed apps, ModIt, Uninstall. Your modlists, library and settings stay in
   `%LOCALAPPDATA%\ModIt`; delete that folder too to remove everything. Use **Restore game folder** first if you want
   deployed mods taken out of your games.

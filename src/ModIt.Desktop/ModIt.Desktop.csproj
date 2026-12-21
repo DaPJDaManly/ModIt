@@ -9,6 +9,10 @@
     <ApplicationIcon>Assets\ModIt.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Which ModIt release is newest, and its files: the same code ModIt Setup uses (installer/ModIt.Setup). -->
+    <Compile Include="..\..\installer\ModIt.Setup\Releases.cs" Link="Services\Releases.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- The same icon on the window's title bar and taskbar button. -->
     <AvaloniaResource Include="Assets\ModIt.ico" />
   </ItemGroup>

@@ -140,6 +140,21 @@
                 </StackPanel>
               </Grid>
             </Border>
+            <Border Classes="card" Padding="22,18">
+              <StackPanel Spacing="12">
+                <TextBlock Classes="subheading" Text="Updates" />
+                <TextBlock Classes="muted small" TextWrapping="Wrap"
+                           Text="ModIt can look for a newer version on its download page and update itself: ModIt Setup downloads and checks it, then ModIt opens again with what's new. Your modlists, library and settings stay." />
+                <CheckBox IsChecked="{Binding CheckForAppUpdates}" Content="Check for a newer ModIt when it starts"
+                          AutomationProperties.Name="Check for a newer ModIt when it starts" />
+                <Button Command="{Binding CheckForAppUpdateCommand}" HorizontalAlignment="Left" AutomationProperties.Name="Check for ModIt updates now">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <PathIcon Data="{StaticResource IconRefresh}" />
+                    <TextBlock Text="Check for updates" />
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+            </Border>
           </StackPanel>
         </StackPanel>
       </ScrollViewer>

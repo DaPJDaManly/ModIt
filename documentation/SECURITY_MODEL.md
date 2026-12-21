@@ -139,6 +139,7 @@ Message size (16 MiB), request rates (default 200 req/s to the host), concurrent
 
 - Authenticode-signed binaries (certificate or Azure Trusted Signing) from Milestone 7 (public alpha) onward.
 - Updates: a signed update manifest (Ed25519 key held offline, plus a rotation key) listing package hashes. The updater verifies the manifest signature and package hash before applying. Velopack (MIT) is the candidate update framework and will be evaluated for its signing model.
+- **As built today (alpha):** ModIt looks for a newer release of its GitHub repository when it starts (one HTTPS request with a ModIt User-Agent and no user data; can be turned off in Settings → About) and, if the user agrees, runs ModIt Setup. Setup downloads only files attached to that repository's releases and checks the app zip against the release's SHA-256 file. That catches damaged downloads, not a compromised repository: both files come from the same place. Signed manifests and Authenticode signing are still to come.
 
 ### 6.2 Plugins
 
