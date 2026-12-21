@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-21 · Opening sounds
+Version: 0.8.0-alpha
+Summary: Opening a game or a modlist now has the same soft click as the sidebar tabs.
+
+### Improvements
+- Opening Sounds: Plays the sidebar's tab click when you open a game from My Games or Home, or a modlist from a game's page.
+
 ## 2026-12-21 · Interface sounds
 Version: 0.8.0-alpha
 Summary: Quiet synth cues in the same style as the startup sound, with a switch to turn every sound off.

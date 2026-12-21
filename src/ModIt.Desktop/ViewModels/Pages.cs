@@ -205,7 +205,11 @@ public sealed partial class HomeViewModel(AppServices services) : PageViewModel(
     }
 
     [RelayCommand]
-    private void OpenGame(GameSummary game) => Services.Navigator.OpenGame(game.GameId);
+    private void OpenGame(GameSummary game)
+    {
+        Services.Sounds.Play(UiSound.TabClick);
+        Services.Navigator.OpenGame(game.GameId);
+    }
 
     [RelayCommand]
     private void GoToGames() => Services.Navigator.GoToGames();
@@ -501,6 +505,7 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
     [RelayCommand]
     private void OpenGame(GameSummary game)
     {
+        Services.Sounds.Play(UiSound.TabClick);
         if (game is { IsGroup: true, GroupKey: { } key })
         {
             Services.Navigator.OpenGameGroup(key);

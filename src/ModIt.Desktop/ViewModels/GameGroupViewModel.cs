@@ -126,6 +126,7 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
             return;
         }
 
+        Services.Sounds.Play(UiSound.TabClick);
         Services.Navigator.OpenGame(game.GameId, game.ProfileName);
     }
 

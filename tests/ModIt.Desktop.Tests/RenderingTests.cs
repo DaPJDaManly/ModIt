@@ -352,6 +352,28 @@ public sealed class RenderingTests : IDisposable
         window.Close();
     });
 
+    /// <summary>Opening a game on My Games, then one of its modlists, sounds like a side tab: the same click.</summary>
+    [Fact]
+    public Task OpeningAGameOrModlist_PlaysTheTabClick() => Ui.Run(() =>
+    {
+        var gameId = Seed();
+        var shell = new MainWindowViewModel(_env.Services, new DialogHost());
+        shell.SelectedNav = shell.NavItems.Single(n => n.Key == "games");
+        var games = Assert.IsType<GamesViewModel>(shell.CurrentPage);
+        Ui.Wait(games.LoadAsync());
+        _env.SoundsPlayed.Played.Clear();
+
+        games.OpenGameCommand.Execute(Assert.Single(games.Games));
+        Assert.Equal([UiSound.TabClick], _env.SoundsPlayed.Played);
+
+        var page = Assert.IsType<GameGroupViewModel>(shell.CurrentPage);
+        Ui.Wait(page.LoadAsync());
+        Ui.Wait(page.OpenInstanceCommand.ExecuteAsync(page.Instances.First(i => i.Name == "Main")));
+        Assert.Equal([UiSound.TabClick, UiSound.TabClick], _env.SoundsPlayed.Played);
+        Assert.IsType<GameWorkspaceViewModel>(shell.CurrentPage);
+        Assert.Equal(gameId, ((GameWorkspaceViewModel)shell.CurrentPage!).GameId);
+    });
+
     /// <summary>
     /// A game whose modlists each have a folder (instances) is added like any other game: no modlist is made or asked
     /// for. My Games shows its tile ("No modlists yet"), its page offers New and Import, and removing it takes it off.
