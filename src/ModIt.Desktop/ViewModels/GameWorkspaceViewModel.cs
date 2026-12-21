@@ -1404,6 +1404,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         {
             var deps = result.Steps.Count(s => s.Dependency);
             var downloaded = result.Steps.Count(s => !s.AlreadyInstalled);
+            Services.Sounds.Play(UiSound.ModDownloaded); // one mod the user chose (a modlist import plays its own, once)
             Services.Notifications.Show(NotificationLevel.Success, $"Installed {item.Name}",
                 $"{downloaded} download(s){(deps > 0 ? $", including {deps} required mod(s)" : "")}. Added to \"{profile}\" — deploy to apply.");
             item.Installed = true;

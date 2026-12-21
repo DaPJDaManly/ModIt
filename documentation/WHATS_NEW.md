@@ -3,6 +3,14 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-21 · Interface sounds
+Version: 0.8.0-alpha
+Summary: Quiet synth cues in the same style as the startup sound, with a switch to turn every sound off.
+
+### New Features
+- Interface Sounds: Plays short cues for sidebar tabs, finished downloads and imports, sharing a modlist, and What's New.
+- Sound Effects Switch: Turns every sound off at once in Settings, Appearance; the startup and interface sounds have their own switches.
+
 ## 2026-12-21 · Startup sound
 Version: 0.8.0-alpha
 Summary: ModIt greets you with a short synth chime when it opens.

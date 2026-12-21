@@ -787,13 +787,38 @@ public sealed partial class SettingsViewModel : PageViewModel
         get => StartupSound.Preferences(Services.Core.Paths.Home).PlayAtStart;
         set
         {
-            StartupSound.Save(Services.Core.Paths.Home, new SoundPreferences(value));
+            var home = Services.Core.Paths.Home;
+            StartupSound.Save(home, StartupSound.Preferences(home) with { PlayAtStart = value });
             OnPropertyChanged();
         }
     }
 
     [RelayCommand]
     private void PreviewStartupSound() => StartupSound.Preview(Services.Core.Paths.Home);
+
+    /// <summary>Every sound ModIt makes (the startup sound and the interface sounds); off silences them all.</summary>
+    public bool SoundEffects
+    {
+        get => StartupSound.Preferences(Services.Core.Paths.Home).Enabled;
+        set
+        {
+            var home = Services.Core.Paths.Home;
+            StartupSound.Save(home, StartupSound.Preferences(home) with { Enabled = value });
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>The short interface sounds (tab clicks, downloads and imports finishing, sharing, What's New).</summary>
+    public bool InterfaceSounds
+    {
+        get => StartupSound.Preferences(Services.Core.Paths.Home).InterfaceSounds;
+        set
+        {
+            var home = Services.Core.Paths.Home;
+            StartupSound.Save(home, StartupSound.Preferences(home) with { InterfaceSounds = value });
+            OnPropertyChanged();
+        }
+    }
 
     /// <summary>Look for a newer ModIt when it starts (on by default).</summary>
     public bool CheckForAppUpdates

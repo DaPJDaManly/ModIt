@@ -241,8 +241,14 @@ public sealed class DesktopTestEnv : IDisposable
 
         Core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), integrations: (ModIt.Core.IGameIntegrations?)integrations ?? gameTypes,
             services: sources is null ? null : new ModItServices { Sources = sources });
-        Services = new AppServices(Core, Dialogs, new FakeTheme(), new NotificationsViewModel(TimeSpan.FromMilliseconds(50)), Plugins, integrations, Sources);
+        Services = new AppServices(Core, Dialogs, new FakeTheme(), new NotificationsViewModel(TimeSpan.FromMilliseconds(50)), Plugins, integrations, Sources)
+        {
+            Sounds = SoundsPlayed,
+        };
     }
+
+    /// <summary>The interface sounds that would have played, in order (nothing is heard in tests).</summary>
+    public RecordingSounds SoundsPlayed { get; } = new();
 
     public ModIt.Plugins.Host.PluginManager? Plugins { get; }
 
@@ -288,4 +294,12 @@ public sealed class DesktopTestEnv : IDisposable
         {
         }
     }
+}
+
+/// <summary>Records which interface sounds would play, instead of playing them.</summary>
+public sealed class RecordingSounds : IUiSounds
+{
+    public List<UiSound> Played { get; } = [];
+
+    public void Play(UiSound sound) => Played.Add(sound);
 }

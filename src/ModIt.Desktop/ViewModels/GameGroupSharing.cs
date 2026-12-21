@@ -78,6 +78,8 @@ public sealed partial class GameGroupViewModel
             return; // still being imported
         }
 
+        // Share Modlist / Update Modlist on the modlist itself (not the button at the top that turns share mode on).
+        Services.Sounds.Play(UiSound.ModlistAction);
         try
         {
             await ShareAsync(modlist);
@@ -430,6 +432,7 @@ public sealed partial class GameGroupViewModel
         var checks = result.Problems.Count == 0 && result.Conflicts == 0
             ? "The checks found no problems."
             : $"The checks found {(result.Problems.Count == 1 ? "1 problem" : $"{result.Problems.Count} problems")} and {result.Conflicts} file conflict(s): see the Overview and Conflicts tabs.";
+        Services.Sounds.Play(UiSound.ModlistImported);
         Services.Notifications.Show(result.Problems.Any(p => p.Severity == "error") ? NotificationLevel.Warning : NotificationLevel.Success,
             $"Imported \"{name}\"", $"{installed} of {items.Count} mods imported. {checks}");
         if (items.Where(i => i.Outcome != ImportOutcome.Installed).ToList() is { Count: > 0 } left)
@@ -672,6 +675,7 @@ public sealed partial class GameGroupViewModel
 
     private void Report(ModlistImportResult result, IReadOnlyList<string> fitted, Modlist list)
     {
+        Services.Sounds.Play(UiSound.ModlistImported); // the whole modlist is in: once, not per mod
         var failed = result.Items.Where(i => i.Outcome != ImportOutcome.Installed).ToList();
         var parts = new List<string> { $"{result.Items.Count - failed.Count} of {result.Items.Count} mod(s) installed." };
         if (fitted.Count > 0)

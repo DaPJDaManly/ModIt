@@ -94,6 +94,7 @@ public sealed class DownloadLinkOpener(AppServices services)
             source: link.SourceName);
         if (outcome.Succeeded)
         {
+            services.Sounds.Play(UiSound.ModDownloaded);
             services.Notifications.Show(NotificationLevel.Success, $"Installed {link.Name}", $"Added to \"{target.Modlist}\" — deploy to apply.");
             services.Navigator.OpenGame(target.GameId, target.Modlist);
         }

@@ -49,6 +49,34 @@ public sealed class StartupSoundTests : IDisposable
         Assert.Equal(StartupSound.Bytes(), File.ReadAllBytes(path));
     }
 
+    [Theory]
+    [InlineData(UiSound.TabClick, 50, 120)]
+    [InlineData(UiSound.ModDownloaded, 200, 450)]
+    [InlineData(UiSound.ModlistImported, 300, 600)]
+    [InlineData(UiSound.ModlistAction, 100, 250)]
+    [InlineData(UiSound.WhatsNew, 200, 400)]
+    public void EachInterfaceSound_IsBuiltIn_AsAShortStereoWav(UiSound sound, int minMs, int maxMs)
+    {
+        var wav = StartupSound.Bytes("sounds." + UiSoundPlayer.Files[sound]);
+        Assert.Equal("RIFF", System.Text.Encoding.ASCII.GetString(wav, 0, 4));
+        Assert.Equal(2, BitConverter.ToInt16(wav, 22));
+        Assert.Equal(48000, BitConverter.ToInt32(wav, 24));
+        Assert.Equal(16, BitConverter.ToInt16(wav, 34));
+        Assert.InRange(BitConverter.ToInt32(wav, 40) * 1000.0 / (48000 * 4), minMs, maxMs);
+    }
+
+    [Fact]
+    public void SoundEffects_TurnsEverySoundOff_AndOlderSettingsStillRead()
+    {
+        Assert.True(new SoundPreferences() is { StartupSoundOn: true, InterfaceSoundsOn: true });
+        Assert.True(new SoundPreferences(Enabled: false) is { StartupSoundOn: false, InterfaceSoundsOn: false });
+        Assert.True(new SoundPreferences(InterfaceSounds: false) is { StartupSoundOn: true, InterfaceSoundsOn: false });
+
+        Directory.CreateDirectory(_home);
+        File.WriteAllText(Path.Combine(_home, "sounds.json"), """{"PlayAtStart":false}"""); // saved before the other switches existed
+        Assert.Equal(new SoundPreferences(PlayAtStart: false, InterfaceSounds: true, Enabled: true), StartupSound.Preferences(_home));
+    }
+
     [Fact]
     public void ItPlaysByDefault_AndCanBeTurnedOff()
     {

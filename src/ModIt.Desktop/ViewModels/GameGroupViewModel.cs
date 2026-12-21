@@ -555,6 +555,11 @@ internal static class GameAdding
         if (outcome.Succeeded)
         {
             var (setup, imported) = outcome.Value;
+            if (imported is not null)
+            {
+                services.Sounds.Play(UiSound.ModlistImported); // a modpack imported as a whole
+            }
+
             var mods = imported is null ? "" : $" {imported.Items.Count(i => i.Outcome == ImportOutcome.Installed)} of {imported.Items.Count} mods installed.";
             var files = imported?.PackFiles is { } pf && pf.Written + pf.Mods.Count > 0
                 ? $" The pack's own files were added ({pf.Written} config file(s){(pf.Mods.Count > 0 ? $", {pf.Mods.Count} extra mod(s) or pack(s)" : "")})."

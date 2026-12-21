@@ -176,7 +176,7 @@ public static class WhatsNew
     }
 
     /// <summary>Shows What's New once: if there are updates not shown yet, opens the window with them, then remembers the newest.</summary>
-    public static async Task ShowIfNewAsync(IDialogService dialogs, string dataFolder, IReadOnlyList<ReleaseNotes> notes, string installedVersion)
+    public static async Task ShowIfNewAsync(IDialogService dialogs, string dataFolder, IReadOnlyList<ReleaseNotes> notes, string installedVersion, Action? opened = null)
     {
         var file = Path.Combine(dataFolder, SeenFileName);
         string? lastSeen = null;
@@ -204,6 +204,7 @@ public static class WhatsNew
             return; // can't remember it: better not to show it on every start
         }
 
+        opened?.Invoke(); // its sound (Neon Discovery)
         await dialogs.ShowWhatsNewAsync(new ViewModels.WhatsNewViewModel(unseen, installedVersion));
     }
 }

@@ -170,6 +170,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, INavigator
     /// </summary>
     public void SidebarClicked(NavItem item)
     {
+        Services.Sounds.Play(UiSound.TabClick);
         if (SelectedNav == item && (!_pages.TryGetValue(item.Key, out var root) || !ReferenceEquals(CurrentPage, root)))
         {
             Navigate(item.Key);

@@ -52,6 +52,7 @@ public partial class App : Application
             var services = new AppServices(core, new AvaloniaDialogService(window, dialogHost), new AvaloniaThemeService(this),
                 plugins: plugins, gameIntegrations: integrations, modSources: sources)
             {
+                Sounds = new UiSoundPlayer(core.Paths.Home), // the Neon Awakening interface sounds (Settings → Appearance)
                 LinkHandlers = OperatingSystem.IsWindows() && Environment.ProcessPath is { } exe && Path.GetFileNameWithoutExtension(exe).Equals("ModIt", StringComparison.OrdinalIgnoreCase)
                     ? new WindowsLinkHandlers(exe, Program.HomeOverride)
                     : null, // only the real ModIt.exe can be registered (not dotnet.exe during development)
@@ -83,7 +84,8 @@ public partial class App : Application
                     await vm.CurrentPage.LoadAsync();
                 }
 
-                await WhatsNew.ShowIfNewAsync(services.Dialogs, core.Paths.Home, WhatsNew.BuiltIn(), ModItApp.AppVersion); // once after each update
+                await WhatsNew.ShowIfNewAsync(services.Dialogs, core.Paths.Home, WhatsNew.BuiltIn(), ModItApp.AppVersion,
+                    opened: () => services.Sounds.Play(UiSound.WhatsNew)); // once after each update
 
                 // A newer ModIt: offered once it has started (Settings → About can turn this off).
                 _ = AppUpdates.OfferAsync(services, askedByUser: false);

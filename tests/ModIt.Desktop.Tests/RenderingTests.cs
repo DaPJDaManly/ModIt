@@ -448,6 +448,7 @@ public sealed class RenderingTests : IDisposable
 
         // Clicking My Games in the sidebar goes back; so does leaving for another page and coming back.
         shell.SidebarClicked(gamesItem);
+        Assert.Equal([UiSound.TabClick], env.SoundsPlayed.Played); // a side tab: its click sound
         Assert.Same(games, shell.CurrentPage);
         games.OpenSupportedGamesCommand.Execute(null);
         Assert.IsType<SupportedGamesViewModel>(shell.CurrentPage);

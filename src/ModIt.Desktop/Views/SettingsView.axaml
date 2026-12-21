@@ -45,21 +45,41 @@
               </Grid>
             </Border>
             <Border Classes="card" Padding="22,18">
-              <Grid ColumnDefinitions="*,Auto,Auto">
-                <StackPanel Spacing="3" VerticalAlignment="Center">
-                  <TextBlock Text="Startup sound" FontWeight="SemiBold" />
-                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="A short synth chime when ModIt opens." />
-                </StackPanel>
-                <Button Grid.Column="1" Margin="16,0,10,0" Command="{Binding PreviewStartupSoundCommand}" VerticalAlignment="Center"
-                        ToolTip.Tip="Hear it now" AutomationProperties.Name="Play the startup sound">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <PathIcon Data="{StaticResource IconPlay}" />
-                    <TextBlock Text="Play" />
+              <StackPanel Spacing="16">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Sound effects" FontWeight="SemiBold" />
+                    <TextBlock Classes="caption" TextWrapping="Wrap" Text="Every sound ModIt makes. Turn this off for silence." />
                   </StackPanel>
-                </Button>
-                <ToggleSwitch Grid.Column="2" IsChecked="{Binding PlayStartupSound}" OnContent="On" OffContent="Off" VerticalAlignment="Center"
-                              AutomationProperties.Name="Play a sound when ModIt opens" />
-              </Grid>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding SoundEffects}" OnContent="On" OffContent="Off" VerticalAlignment="Center"
+                                AutomationProperties.Name="Sound effects" />
+                </Grid>
+                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" />
+                <Grid ColumnDefinitions="*,Auto,Auto" IsEnabled="{Binding SoundEffects}">
+                  <StackPanel Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Startup sound" FontWeight="SemiBold" />
+                    <TextBlock Classes="caption" TextWrapping="Wrap" Text="A short synth chime when ModIt opens." />
+                  </StackPanel>
+                  <Button Grid.Column="1" Margin="16,0,10,0" Command="{Binding PreviewStartupSoundCommand}" VerticalAlignment="Center"
+                          ToolTip.Tip="Hear it now" AutomationProperties.Name="Play the startup sound">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <PathIcon Data="{StaticResource IconPlay}" />
+                      <TextBlock Text="Play" />
+                    </StackPanel>
+                  </Button>
+                  <ToggleSwitch Grid.Column="2" IsChecked="{Binding PlayStartupSound}" OnContent="On" OffContent="Off" VerticalAlignment="Center"
+                                AutomationProperties.Name="Play a sound when ModIt opens" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto" IsEnabled="{Binding SoundEffects}">
+                  <StackPanel Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Interface sounds" FontWeight="SemiBold" />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="Quiet cues: switching pages in the sidebar, a mod or modlist finishing, sharing a modlist, and What's New." />
+                  </StackPanel>
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding InterfaceSounds}" OnContent="On" OffContent="Off" VerticalAlignment="Center"
+                                Margin="16,0,0,0" AutomationProperties.Name="Interface sounds" />
+                </Grid>
+              </StackPanel>
             </Border>
             <TextBlock Classes="caption" TextWrapping="Wrap" Text="The sidebar can be collapsed with the button at its bottom; it collapses on its own when the window is narrow." />
           </StackPanel>

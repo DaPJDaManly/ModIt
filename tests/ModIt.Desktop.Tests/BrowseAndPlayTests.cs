@@ -16,6 +16,7 @@ public sealed class BrowseAndPlayTests : IDisposable
     private readonly FakeSources _sources = new();
     private readonly FakeLauncher _launcher = new();
     private readonly FakeDialogs _dialogs = new();
+    private readonly RecordingSounds _sounds = new();
     private readonly ModItApp _core;
     private readonly Services.AppServices _services;
     private readonly string _gameDir;
@@ -33,7 +34,7 @@ public sealed class BrowseAndPlayTests : IDisposable
         File.WriteAllText(Path.Combine(_gameDir, "Game.exe"), "exe");
         _core = ModItApp.Open(Path.Combine(_root, "home"), PlatformFactory.CreateForCurrentOs(),
             services: new ModItServices { Sources = _sources, Launcher = _launcher });
-        _services = new Services.AppServices(_core, _dialogs, new FakeTheme(), new Services.NotificationsViewModel(TimeSpan.FromMilliseconds(50)));
+        _services = new Services.AppServices(_core, _dialogs, new FakeTheme(), new Services.NotificationsViewModel(TimeSpan.FromMilliseconds(50))) { Sounds = _sounds };
         _core.AddGame(Type, "Test Game", _gameDir, "tg");
     }
 
@@ -133,6 +134,7 @@ public sealed class BrowseAndPlayTests : IDisposable
         ws.SelectedSection = Assert.Single(ws.Sections, s => s.Id == "browse");
         await WaitUntil(() => ws.BrowseResults.Count == 2);
         await ws.InstallPackageCommand.ExecuteAsync(ws.BrowseResults[0]); // Test-Main, which needs Test-Lib
+        Assert.Equal([Services.UiSound.ModDownloaded], _sounds.Played); // one mod chosen: one sound, its dependency included
 
         // Everything there.
         await ws.CheckDependenciesCommand.ExecuteAsync(null);
@@ -314,6 +316,7 @@ public sealed class BrowseAndPlayTests : IDisposable
         await WaitUntil(() => page.Instances.Any(i => i.IsImporting) || importing.IsCompleted);
         await importing;
         Assert.DoesNotContain(page.Instances, i => i.IsImporting); // done: the real modlist replaces the tile
+        Assert.Equal([Services.UiSound.ModlistImported], _sounds.Played); // once for the whole list, never per mod
         Assert.Equal(["Test-Lib", "Test-Main"], _core.Library.ListProfileMods(_core.ResolveProfile("tg", "Shared setup").Id).Select(m => m.ModName));
 
         // The same list again gets a name of its own.

@@ -49,5 +49,7 @@
     <EmbeddedResource Include="..\..\documentation\WHATS_NEW.md" LogicalName="ModIt.Desktop.WhatsNew.md" Link="WHATS_NEW.md" />
     <!-- The startup sound, "Neon Awakening": original, synthesized for ModIt (16-bit, 48 kHz stereo WAV). -->
     <EmbeddedResource Include="Assets\startup.wav" LogicalName="ModIt.Desktop.startup.wav" />
+    <!-- The interface sounds of the same family (tab click, download and import complete, share/update, What's New). -->
+    <EmbeddedResource Include="Assets\sounds\*.wav" LogicalName="ModIt.Desktop.sounds.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

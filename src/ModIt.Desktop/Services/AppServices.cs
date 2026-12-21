@@ -73,6 +73,9 @@ public sealed class AppServices(ModItApp core, IDialogService dialogs, IThemeSer
     /// <summary>Which download-link schemes Windows opens with ModIt (null where that isn't available).</summary>
     public ILinkHandlers? LinkHandlers { get; init; }
 
+    /// <summary>The interface sounds (silent unless the app sets the real player, so tests never make a sound).</summary>
+    public IUiSounds Sounds { get; init; } = SilentUiSounds.Instance;
+
     private DownloadLinkOpener? _links;
 
     /// <summary>Opens download links sites send to ModIt (after the user confirms).</summary>

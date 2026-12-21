@@ -3,16 +3,27 @@ using System.Text.Json;
 
 namespace ModIt.Desktop.Services;
 
-/// <summary>Whether ModIt plays its startup sound (on by default; Settings → Appearance).</summary>
-public sealed record SoundPreferences(bool PlayAtStart = true);
+/// <summary>
+/// ModIt's sound settings (Settings → Appearance), all on by default: Sound effects turns every sound off at once; the
+/// startup sound and the interface sounds can also be turned off on their own.
+/// </summary>
+public sealed record SoundPreferences(bool PlayAtStart = true, bool InterfaceSounds = true, bool Enabled = true)
+{
+    public bool StartupSoundOn => Enabled && PlayAtStart;
+
+    public bool InterfaceSoundsOn => Enabled && InterfaceSounds;
+}
 
 /// <summary>
 /// ModIt's startup sound ("Neon Awakening", an original synthesized sound in Assets/startup.wav), played once when the
-/// window opens. It's copied from the app into the data folder the first time, so Windows can play it from a file.
+/// window opens, and the shared plumbing of ModIt's sounds: each built-in sound is copied into the data folder
+/// (sounds\), so Windows can play it from a file.
 /// </summary>
 public static class StartupSound
 {
-    private const string Resource = "ModIt.Desktop.startup.wav";
+    private const string StartupResource = "startup.wav";
+    private static readonly TimeSpan Length = TimeSpan.FromSeconds(4.0);
+    private static DateTime? _startedAt;
 
     private static string PreferencesFile(string home) => Path.Combine(home, "sounds.json");
 
@@ -35,21 +46,21 @@ public static class StartupSound
         File.Move(temp, PreferencesFile(home), overwrite: true);
     }
 
-    /// <summary>The sound's bytes as built into ModIt.</summary>
-    public static byte[] Bytes()
+    /// <summary>A built-in sound's bytes ("startup.wav", or "sounds.&lt;file&gt;" for the interface sounds).</summary>
+    public static byte[] Bytes(string resource = StartupResource)
     {
-        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(Resource)
-                           ?? throw new InvalidOperationException("The startup sound isn't built into ModIt.");
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ModIt.Desktop." + resource)
+                           ?? throw new InvalidOperationException($"The sound '{resource}' isn't built into ModIt.");
         using var copy = new MemoryStream();
         stream.CopyTo(copy);
         return copy.ToArray();
     }
 
-    /// <summary>The sound as a file in the data folder (written when missing or different, e.g. after an update).</summary>
-    public static string SoundFile(string home)
+    /// <summary>A built-in sound as a file in the data folder (written when missing or different, e.g. after an update).</summary>
+    public static string SoundFile(string home, string resource = StartupResource, string fileName = "startup.wav")
     {
-        var path = Path.Combine(home, "sounds", "startup.wav");
-        var bytes = Bytes();
+        var path = Path.Combine(home, "sounds", fileName);
+        var bytes = Bytes(resource);
         if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -61,14 +72,18 @@ public static class StartupSound
         return path;
     }
 
+    /// <summary>How much longer the startup sound plays (zero when it isn't playing).</summary>
+    public static TimeSpan PlayingFor() =>
+        _startedAt is { } at && DateTime.UtcNow - at < Length ? Length - (DateTime.UtcNow - at) : TimeSpan.Zero;
+
     /// <summary>Plays it, unless turned off. Never fails ModIt's start: no sound device or a locked file just means silence.</summary>
     public static void PlayIfOn(string home)
     {
         try
         {
-            if (Preferences(home).PlayAtStart)
+            if (Preferences(home).StartupSoundOn && Platform.Windows.WindowsSound.Play(SoundFile(home)))
             {
-                Platform.Windows.WindowsSound.Play(SoundFile(home));
+                _startedAt = DateTime.UtcNow;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)

@@ -19,8 +19,10 @@ signed yet: choose **More info**, then **Run anyway**.
   one. **Settings → About** has **Check for updates** and turns the check at start off. Running ModIt Setup again
   (or Settings, Apps, Installed apps, ModIt, Modify) updates too. A portable copy (from the zip) can't update itself:
   ModIt offers the download page instead.
-- **Startup sound:** ModIt plays a short synth chime when it opens. **Settings → Appearance → Startup sound** plays
-  it (**Play**) or turns it off.
+- **Sounds:** ModIt plays a short synth chime when it opens, and quiet cues of the same family when you switch pages
+  in the sidebar, when a mod you chose finishes downloading, when a whole modlist finishes importing (once, not for
+  each mod in it), when you share or update a modlist, and when What's New opens. **Settings → Appearance**:
+  **Sound effects** turns them all off; **Startup sound** (with **Play**) and **Interface sounds** turn each kind off.
 - **Removing:** Settings, Apps, Installed apps, ModIt, Uninstall. Your modlists, library and settings stay in
   `%LOCALAPPDATA%\ModIt`; delete that folder too to remove everything. Use **Restore game folder** first if you want
   deployed mods taken out of your games.
