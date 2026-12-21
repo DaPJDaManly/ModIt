@@ -34,7 +34,7 @@ removing the game removes all its instances; you choose whether their folders ar
 | R.E.P.O. | Steam (detected automatically) | Mods from Thunderstore; BepInEx is installed like any other mod |
 | Skyrim Special Edition / Anniversary Edition | Steam (detected automatically) | The plugin load order and `Plugins.txt` are generated at deploy |
 | Morrowind | Steam (detected automatically) | Played through OpenMW, which ModIt downloads on the **Tools** page; the load order is written into OpenMW's `openmw.cfg` at deploy |
-| Minecraft: Java Edition | **Create new instance** (ModIt sets it up), **Import a modpack**, or **Use existing folder** | You pick the mod loader (Fabric, Quilt, NeoForge, Forge) and Minecraft version. Shown on the modlist's **Settings** tab, where you can also change the mod loader version |
+| Minecraft: Java Edition | **Add game** adds it straight away, like the others. Then, on its page: **New modlist** (ModIt sets up an instance), **Get modpacks**, or **Import…** (a modlist, a modpack, or an existing instance folder) | You pick the mod loader (Fabric, Quilt, NeoForge, Forge) and Minecraft version. Shown on the modlist's **Settings** tab, where you can also change the mod loader version |
 
 ### Minecraft instances ModIt creates
 
@@ -43,7 +43,7 @@ Like the CurseForge app, ModIt keeps a **Minecraft** folder in its data folder (
 - `Minecraft\Install`: the official Minecraft launcher (`minecraft.exe`), Java (`java\`), and the launcher's own `assets`, `libraries` and `versions`. It's shared by all your instances.
 - `Minecraft\Instances\<name>`: one folder per instance, with its own mods, configs, resource packs, shader packs and worlds.
 
-**Create new instance** asks for the loader, the Minecraft version and a name. ModIt then downloads, from the official sites only:
+**New modlist** (on the Minecraft page) asks for the loader, the Minecraft version and a name. ModIt then downloads, from the official sites only:
 - the Minecraft launcher, checked by Mojang's signature;
 - the Java version Minecraft needs, every file checked against Mojang's checksums;
 - the game itself (its libraries, sounds and textures), 8 files at a time and each checked against Mojang's checksums. The official launcher would fetch them one by one, which can take minutes or stall; it now finds them in place;
@@ -261,8 +261,15 @@ or remove them. A modlist you shared before shows **Update Modlist**: updating r
 repository, after a warning that this can't be undone and that what you upload is final for that version.
 
 **Community Modlists** lists what was shared for this game in your repositories; **Import** gets one. **Import…** asks
-what you're importing: a modlist file (`.mwlist`) someone sent you, or another manager's pack (a CurseForge modpack for
-Minecraft, an r2modman profile for R.E.P.O.).
+what you're importing: a modlist file (`.mwlist`) someone sent you, another manager's pack (a CurseForge modpack for
+Minecraft, an r2modman profile for R.E.P.O.), or for Minecraft an instance folder you already have.
+
+**Updates.** A modlist imported from Community Modlists keeps following the shared one. When it's shared again with a
+newer version, ModIt asks whether to update your copy: when ModIt starts, every 30 minutes while it's open, and when
+you open the game's page. **Update now** installs, updates or takes out mods to match, in its order; deploy afterwards.
+When you open a modlist and newer versions of its mods are out (including updates friends uploaded), ModIt asks too:
+**Update all** installs them in place. Each new version is asked about once per session; **Check for updates** on the
+Mods page asks the sites again and shows the question whenever there's something to update.
 
 Importing starts at once: the new modlist appears as a tile with a progress bar. Point at it and click **Cancel import**
 to stop; everything it made is removed, including the files it downloaded (files you already had stay). For Minecraft

@@ -54,7 +54,7 @@
               <TextBlock Text="Tools" />
             </StackPanel>
           </Button>
-          <Button Command="{Binding ImportCommand}" Margin="0,0,8,8" ToolTip.Tip="A modlist file, another mod manager's pack, or its mods folder">
+          <Button Command="{Binding ImportCommand}" Margin="0,0,8,8" ToolTip.Tip="A modlist file, another mod manager's pack or mods folder, or an existing setup's folder">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <PathIcon Data="{StaticResource IconDownloads}" />
               <TextBlock Text="Import…" />

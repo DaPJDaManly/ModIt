@@ -296,7 +296,8 @@ public sealed partial class GameGroupViewModel
             });
             if (read.Succeeded)
             {
-                await ImportListAsync(read.Value.List, read.Value.File);
+                // Followed: when it's shared again with a newer version, ModIt offers to update this copy.
+                await ImportListAsync(read.Value.List, read.Value.File, new FollowedModlist(row.SourcePluginId, row.PackageId, row.Name, row.Version));
             }
         }
         finally
@@ -329,6 +330,13 @@ public sealed partial class GameGroupViewModel
             choices.Add(manager);
         }
 
+        // A game whose modlists each have a folder (e.g. instances): one already set up elsewhere, used as it is.
+        var folder = !IsSingleGame && Type?.ManagedFolder is not null ? $"An existing {Type.InstanceTerm.ToLowerInvariant()} folder" : null;
+        if (folder is not null)
+        {
+            choices.Add(folder);
+        }
+
         var choice = choices.Count == 1 ? 0 : await Services.Dialogs.ChooseAsync("Import", "What are you importing?", choices);
         if (choice is not { } i)
         {
@@ -338,6 +346,13 @@ public sealed partial class GameGroupViewModel
         if (choices[i] == manager)
         {
             await ImportFromManagerAsync();
+        }
+        else if (choices[i] == folder)
+        {
+            if (await GameAdding.AddFolderAsync(Services, Type, null, null))
+            {
+                await LoadAsync();
+            }
         }
         else if (i == 0)
         {
@@ -450,7 +465,7 @@ public sealed partial class GameGroupViewModel
     /// loader or game version are swapped for fitting ones when their site has them, and files shared with the list
     /// (e.g. options.txt, configs) are put in place.
     /// </summary>
-    private async Task ImportListAsync(Modlist list, string? path)
+    private async Task ImportListAsync(Modlist list, string? path, FollowedModlist? follow = null)
     {
         if (GameKey is not { } gameKey || list.Game.Id != gameKey)
         {
@@ -477,11 +492,11 @@ public sealed partial class GameGroupViewModel
         {
             if (SingleGameId is { } gameId)
             {
-                await ImportIntoSingleGameAsync(list, p, gameId, kept);
+                await ImportIntoSingleGameAsync(list, p, gameId, kept, follow);
             }
             else if (Type is { } type)
             {
-                await ImportAsNewSetupAsync(list, p, type, kept);
+                await ImportAsNewSetupAsync(list, p, type, kept, follow);
             }
         }
         finally
@@ -499,7 +514,7 @@ public sealed partial class GameGroupViewModel
         }
     }
 
-    private async Task ImportIntoSingleGameAsync(Modlist list, ImportPreview preview, string gameId, string? file)
+    private async Task ImportIntoSingleGameAsync(Modlist list, ImportPreview preview, string gameId, string? file, FollowedModlist? follow)
     {
         var existing = Services.Core.Library.ListProfiles(Services.Core.ResolveInstallation(gameId).Id).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var name = list.Name;
@@ -531,11 +546,16 @@ public sealed partial class GameGroupViewModel
         await LoadAsync();
         if (outcome.Succeeded)
         {
+            if (follow is not null)
+            {
+                Services.Core.Follow(gameId, name, follow);
+            }
+
             Report(outcome.Value.Result, outcome.Value.Fitted, list);
         }
     }
 
-    private async Task ImportAsNewSetupAsync(Modlist list, ImportPreview preview, GameTypeDescriptor type, string? file)
+    private async Task ImportAsNewSetupAsync(Modlist list, ImportPreview preview, GameTypeDescriptor type, string? file, FollowedModlist? follow)
     {
         // The settings it was made with, as they are; asked only for what the list doesn't say.
         var made = ModlistService.SettingsIn(list);
@@ -600,6 +620,11 @@ public sealed partial class GameGroupViewModel
         await LoadAsync();
         if (outcome.Succeeded)
         {
+            if (follow is not null)
+            {
+                Services.Core.Follow(newId, "Main", follow);
+            }
+
             Report(outcome.Value.Result, outcome.Value.Fitted, list);
         }
     }

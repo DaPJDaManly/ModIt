@@ -1528,12 +1528,77 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
 
         await LoadModInfoAsync(selected.Name, Mods.ToList(), fresh: true);
+        if (Mods.Any(m => m.HasUpdate))
+        {
+            await OfferModUpdatesAsync(askedByUser: true);
+        }
+        else
+        {
+            Services.Notifications.Show(NotificationLevel.Success, "Everything is up to date", "Every mod from a mod site is at its newest version.");
+        }
+    }
+
+    /// <summary>
+    /// Asks whether to update the modlist's mods a newer version is out for: when the modlist opens (once per version
+    /// per session) and on Check for updates. Mods ModIt can only browse for are named with where to get them.
+    /// </summary>
+    private async Task OfferModUpdatesAsync(bool askedByUser)
+    {
+        if (SelectedProfile is not { } selected)
+        {
+            return;
+        }
+
+        var profile = selected.Name;
         var updates = Mods.Where(m => m.HasUpdate).ToList();
-        Services.Notifications.Show(updates.Count > 0 ? NotificationLevel.Info : NotificationLevel.Success,
-            updates.Count > 0 ? $"{updates.Count} update(s) available" : "Everything is up to date",
-            updates.Count > 0
-                ? string.Join(", ", updates.Take(5).Select(m => $"{m.Title} {m.UpdateVersion}")) + (updates.Count > 5 ? ", …" : "") + ". Use Update on each."
-                : "Every mod from a mod site is at its newest version.");
+        var fresh = updates.Where(m => UpdatePrompts.FirstTime($"mod|{_gameId}|{profile}|{m.Name}|{m.UpdateVersion}")).ToList();
+        if (updates.Count == 0 || (!askedByUser && fresh.Count == 0))
+        {
+            return;
+        }
+
+        var installable = updates.Where(m => m.CanUpdate).ToList();
+        var lines = updates.Take(10).Select(m => $"• {m.Title}: {m.Version} → {m.UpdateVersion}{(m.CanUpdate ? "" : " (get it from its site)")}");
+        var message = $"Newer versions are out for {updates.Count} mod(s) in \"{profile}\":\n\n{string.Join("\n", lines)}"
+                      + (updates.Count > 10 ? $"\n…and {updates.Count - 10} more" : "")
+                      + (installable.Count > 0 ? "\n\nUpdate them now? Deploy afterwards to apply them to the game." : "");
+        if (installable.Count == 0)
+        {
+            await Services.Dialogs.ShowInfoAsync("Updates available", message, "Close");
+            return;
+        }
+
+        var choice = await Services.Dialogs.ChooseAsync("Updates available", message,
+            [installable.Count == 1 ? $"Update {installable[0].Title}" : $"Update all {installable.Count}", "Not now"]);
+        if (choice != 0)
+        {
+            return;
+        }
+
+        var done = 0;
+        foreach (var mod in installable)
+        {
+            if (await UpdateOneAsync(profile, mod))
+            {
+                done++;
+            }
+        }
+
+        if (done > 0)
+        {
+            Services.Notifications.Show(NotificationLevel.Success, done == 1 ? "1 mod updated" : $"{done} mods updated", "Deploy to apply.");
+            await RefreshProfileAsync();
+        }
+    }
+
+    /// <summary>The cards' site details, then (when a newer version of a mod is out that wasn't offered yet) the update question.</summary>
+    private async Task LoadInfoThenOfferUpdatesAsync(string profile)
+    {
+        await LoadModInfoAsync(profile, Mods.ToList());
+        if (SelectedProfile?.Name == profile && Mods.Any(m => m.HasUpdate))
+        {
+            await OfferModUpdatesAsync(askedByUser: false);
+        }
     }
 
     /// <summary>Installs the newer version of a mod its site has, in place of the one in the modlist.</summary>
@@ -1552,7 +1617,17 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             return;
         }
 
-        var profile = selected.Name;
+        if (await UpdateOneAsync(selected.Name, mod))
+        {
+            Services.Notifications.Show(NotificationLevel.Success, $"{mod.Title} updated", $"Now at version {target}. Deploy to apply.");
+            await RefreshProfileAsync();
+        }
+    }
+
+    /// <summary>One mod to its site's newer version (the version the site lists for this game that matches it, else its newest).</summary>
+    private async Task<bool> UpdateOneAsync(string profile, ModRowViewModel mod)
+    {
+        var target = mod.UpdateVersion!;
         var outcome = await Services.Jobs.Run($"Update {mod.Title}", (core, progress, ct) =>
         {
             var choices = core.ModVersions(_gameId, profile, mod.Name, ct).Choices;
@@ -1560,11 +1635,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                           ?? throw new ModItException($"The mod site lists no version of {mod.Title} for this game's settings.");
             return core.ChangeModVersion(_gameId, profile, mod.Name, version, progress, ct);
         });
-        if (outcome.Succeeded && outcome.Value is { } done)
-        {
-            Services.Notifications.Show(NotificationLevel.Success, $"{mod.Title} updated", done + " Deploy to apply.");
-            await RefreshProfileAsync();
-        }
+        return outcome.Succeeded;
     }
 
     /// <summary>Get Mods: updates a mod already in the modlist to the version listed.</summary>
@@ -2003,7 +2074,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         ApplyModFilter();
         if (profile is not null)
         {
-            _ = LoadModInfoAsync(profile.Name, Mods.ToList());
+            _ = LoadInfoThenOfferUpdatesAsync(profile.Name);
         }
 
         // Get mods' "Installed" follows the profile: a removed mod can be installed again.

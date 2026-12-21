@@ -3,6 +3,18 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-21 · Update prompts
+Version: 0.8.0-alpha
+Summary: ModIt asks whether to update when a followed modlist or a mod in your modlist has a newer version.
+
+### New Features
+- Modlist Updates: Asks to update a modlist imported from Community Modlists when it's shared again, then updates your copy in place.
+- Mod Update Prompt: Asks to update a modlist's mods when newer versions are out as you open it, with Update all.
+
+### Improvements
+- Adding Minecraft [Minecraft]: Adds the game straight away like the others; create or import modlists on its page.
+- Existing Instances [Minecraft]: Imports an instance folder you already have from Import… on the game's page.
+
 ## 2026-12-12 · Mod updates
 Version: 0.8.0-alpha
 Summary: ModIt shows when a newer version of an installed mod is out, including updates friends upload, and installs it in one click.

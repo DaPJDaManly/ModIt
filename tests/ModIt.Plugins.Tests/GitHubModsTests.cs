@@ -203,6 +203,58 @@ public sealed class GitHubModsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AFollowedSharedModlist_IsOfferedWhenUpdated_AndUpdatesItsCopyInPlace()
+    {
+        var (core, manager, _, _) = Start();
+        var key = core.GameKey("mygame")!;
+        await manager.SetSettingsAsync(Source, new Dictionary<string, string> { ["repository"] = "alex/our-mods" });
+        manager.SetSecret(Source, "token", Token);
+        void Post(string name, string version, string content) =>
+            core.Sources.Publish(Source, key, new ModToPublish(ModZip($"{name}-{version}.zip", content), name, version, null), null, CancellationToken.None);
+        Post("Cool Mod", "1.0.0", "cool v1");
+        Post("Old Mod", "1.0.0", "old");
+
+        // The friend's modlist, version 1: Cool Mod 1.0.0 and Old Mod.
+        core.CreateProfile("mygame", "Friend");
+        core.InstallFromSource("mygame", Source, "cool-mod", addToProfile: "Friend");
+        core.InstallFromSource("mygame", Source, "old-mod", addToProfile: "Friend");
+        string Share(string version, bool replaces)
+        {
+            var path = Path.Combine(_root, $"party-{version}.mwlist");
+            core.Modlists.Export("mygame", "Friend", path, "Party");
+            core.Sources.Publish(Source, key, new ModToPublish(path, "Party", version, null) { FileType = "modlist", Replaces = replaces ? "party" : null }, null, CancellationToken.None);
+            return path;
+        }
+
+        var v1 = Share("2026.12.20-1000", replaces: false);
+
+        // Imported (as Community Modlists does) and followed.
+        core.Modlists.Import(core.Modlists.Preview(ModIt.Modlists.ModlistFile.Read(v1)), "Mine");
+        core.Follow("mygame", "Mine", new FollowedModlist(Source, "party", "Party", "2026.12.20-1000"));
+        Assert.Empty(core.ModlistUpdates());
+
+        // The friend updates Cool Mod, adds New Mod first, drops Old Mod, and shares version 2.
+        Post("Cool Mod", "1.1.0", "cool v2");
+        Post("New Mod", "1.0.0", "new");
+        core.ChangeModVersion("mygame", "Friend", "cool-mod", "1.1.0");
+        core.RemoveModFromProfile("mygame", "Friend", "old-mod");
+        core.InstallFromSource("mygame", Source, "new-mod", addToProfile: "Friend");
+        core.MoveMod("mygame", "Friend", "new-mod", 0);
+        Share("2026.12.21-0900", replaces: true);
+
+        var update = Assert.Single(core.ModlistUpdates(fresh: true));
+        Assert.Equal(("mygame", "Mine", "2026.12.21-0900"), (update.GameId, update.ProfileName, update.NewVersion));
+
+        var result = core.UpdateFollowedModlist(update);
+        Assert.True(result.Complete, string.Join("; ", result.Items.Select(i => $"{i.Key}: {i.Outcome} {i.Detail}")));
+        var mine = core.Library.ListProfileMods(core.ResolveProfile("mygame", "Mine").Id).Select(m => $"{m.ModName} {m.Version}");
+        var friend = core.Library.ListProfileMods(core.ResolveProfile("mygame", "Friend").Id).Select(m => $"{m.ModName} {m.Version}");
+        Assert.Equal(friend, mine); // same mods, versions and order; Old Mod is out
+        Assert.Equal("2026.12.21-0900", core.FollowedBy("mygame", "Mine")!.Version);
+        Assert.Empty(core.ModlistUpdates(fresh: true));
+    }
+
+    [Fact]
     public async Task TokenIsNotForwardedOnRedirects_AndFailedUploadsAreRolledBack()
     {
         var (core, manager, _, _) = Start();

@@ -73,7 +73,7 @@ public sealed partial class SupportedGamesViewModel(AppServices services) : Page
 
     private static List<SupportedGame> Find(ModItApp core)
     {
-        var addedTypes = new HashSet<string>(StringComparer.Ordinal);
+        var addedTypes = new HashSet<string>(core.AddedGameTypes(), StringComparer.Ordinal);
         var addedFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var g in core.Library.ListGames())
         {
@@ -147,34 +147,11 @@ public sealed partial class SupportedGamesViewModel(AppServices services) : Page
         var type = game.Type;
         if (type.ManagedFolder is not null)
         {
-            var term = type.InstanceTerm.ToLowerInvariant();
-            var importLabel = Services.Core.Modlists.ForeignImportersFor(type).FirstOrDefault()?.ProfileImportLabel;
-            List<string> options = [$"Create a new {term} (ModIt sets it up)"];
-            if (importLabel is not null)
-            {
-                options.Add($"Import a {importLabel}");
-            }
-
-            options.Add("Use a folder I already have");
-            var choice = await Services.Dialogs.ChooseAsync($"Add {type.DisplayName}", "How do you want to add it?", options);
-            if (choice is null)
-            {
-                return;
-            }
-
-            if (choice == 0)
-            {
-                await GameAdding.CreateManagedAsync(Services, type); // opens the new one when it's ready
-            }
-            else if (importLabel is not null && choice == 1)
-            {
-                await GameAdding.ImportPackAsync(Services, type);
-            }
-            else if (await GameAdding.AddFolderAsync(Services, type, null, null))
-            {
-                Services.Navigator.GoToGames();
-            }
-
+            // Added like any other game; its modlists (each set up in a folder of its own) are made or imported on its page.
+            Services.Core.AddGameType(type.Key);
+            Services.Notifications.Show(NotificationLevel.Success, $"{type.DisplayName} added",
+                "Open it on My Games to create or import a modlist.");
+            Services.Navigator.GoToGames();
             return;
         }
 

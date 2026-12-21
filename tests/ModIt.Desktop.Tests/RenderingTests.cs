@@ -353,6 +353,52 @@ public sealed class RenderingTests : IDisposable
     });
 
     /// <summary>
+    /// A game whose modlists each have a folder (instances) is added like any other game: no modlist is made or asked
+    /// for. My Games shows its tile ("No modlists yet"), its page offers New and Import, and removing it takes it off.
+    /// </summary>
+    [Fact]
+    public Task AGameOfInstances_IsAddedLikeAnyOther_WithoutAModlist() => Ui.Run(() =>
+    {
+        var blocks = new GroupedGameTypes();
+        using var env = new DesktopTestEnv(gameTypes: blocks);
+        var key = blocks.GameTypes[0].Key;
+        var shell = new MainWindowViewModel(env.Services, new DialogHost());
+        var window = new MainWindow { DataContext = shell, Width = 1360, Height = 860 };
+        window.Show();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Key == "games");
+        var games = Assert.IsType<GamesViewModel>(shell.CurrentPage);
+        Ui.Wait(games.LoadAsync());
+        games.OpenSupportedGamesCommand.Execute(null);
+        var supported = Assert.IsType<SupportedGamesViewModel>(shell.CurrentPage);
+        Ui.Wait(supported.LoadAsync());
+
+        Ui.Wait(supported.AddCommand.ExecuteAsync(supported.Games.Single(g => g.Name == "Block Game: Java Edition")));
+        Assert.Empty(env.Dialogs.ChooseCalls); // nothing asked: no modlist to create or import
+        Assert.Empty(env.Core.Library.ListGames());
+        Assert.Contains(key, env.Core.AddedGameTypes());
+
+        games = Assert.IsType<GamesViewModel>(shell.CurrentPage);
+        Ui.Wait(games.LoadAsync());
+        var tile = Assert.Single(games.Games);
+        Assert.Equal(("Block Game: Java Edition", "No modlists yet", key), (tile.Name, tile.TypeName, tile.GroupKey));
+        Capture(window, "games-added-without-modlists");
+
+        supported = new SupportedGamesViewModel(env.Services);
+        Ui.Wait(supported.LoadAsync());
+        Assert.True(supported.Games.Single(g => g.Name == "Block Game: Java Edition").IsAdded);
+
+        var page = new GameGroupViewModel(env.Services, key);
+        Ui.Wait(page.LoadAsync());
+        Assert.False(page.HasInstances);
+
+        env.Dialogs.Confirms.Enqueue(true);
+        Ui.Wait(games.RemoveGameCommand.ExecuteAsync(tile));
+        Assert.DoesNotContain(key, env.Core.AddedGameTypes());
+        Assert.Empty(games.Games);
+        window.Close();
+    });
+
+    /// <summary>
     /// Add a game opens Supported Games, a page inside My Games with a tile per game (added ones greyed out); leaving it
     /// by the sidebar returns to My Games. Each game in My Games has Browse local files and Remove game on right-click.
     /// </summary>

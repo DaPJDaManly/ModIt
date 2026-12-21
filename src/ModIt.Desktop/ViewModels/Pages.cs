@@ -311,7 +311,14 @@ internal static class GameQueries
             TypeName = s.ProfileCount == 1 ? "1 modlist" : $"{s.ProfileCount} modlists",
             StatusOverride = s.IsDeployed ? $"Deployed: {s.ActiveProfile}" : "Nothing deployed",
         }).ToList();
-        foreach (var group in summaries.Where(s => s.GroupKey is not null).GroupBy(s => s.GroupKey!))
+        // Game types added before any setup of them exists (e.g. no instance yet) still have their tile.
+        var groups = summaries.Where(s => s.GroupKey is not null).GroupBy(s => s.GroupKey!).Select(g => (g.Key, Items: g.ToList())).ToList();
+        foreach (var added in core.AddedGameTypes().Where(k => groups.All(g => g.Key != k) && core.Integrations.GameTypes.Any(t => t.Key == k && t.ManagedFolder is not null)))
+        {
+            groups.Add((added, []));
+        }
+
+        foreach (var group in groups)
         {
             var type = core.Integrations.GameTypes.FirstOrDefault(t => t.Key == group.Key);
             GameArtworkFiles? official = null;
@@ -325,17 +332,17 @@ internal static class GameQueries
             }
 
             var term = (type?.InstanceTerm ?? "Installation").ToLowerInvariant();
-            var count = group.Count();
-            var deployed = group.Count(g => g.IsDeployed);
-            tiles.Add(new GameSummary("group:" + group.Key, type?.DisplayName ?? group.First().TypeName, "", "", group.Sum(g => g.ModCount), 0)
+            var count = group.Items.Count;
+            var deployed = group.Items.Count(g => g.IsDeployed);
+            tiles.Add(new GameSummary("group:" + group.Key, type?.DisplayName ?? group.Items.FirstOrDefault()?.TypeName ?? group.Key, "", "", group.Items.Sum(g => g.ModCount), 0)
             {
                 IsGroup = true,
                 GroupKey = group.Key,
-                TypeName = count == 1 ? $"1 {term}" : $"{count} {term}s",
+                TypeName = count == 0 ? "No modlists yet" : count == 1 ? $"1 {term}" : $"{count} {term}s",
                 IsDeployed = deployed > 0,
                 StatusOverride = deployed == 0 ? "Nothing deployed" : $"{deployed} of {count} deployed",
-                LastActive = group.Max(g => g.LastActive),
-                ArtworkHeader = official?.Header ?? type?.ArtworkHeader ?? group.Select(g => g.ArtworkHeader).FirstOrDefault(a => a is not null),
+                LastActive = group.Items.Max(g => g.LastActive),
+                ArtworkHeader = official?.Header ?? type?.ArtworkHeader ?? group.Items.Select(g => g.ArtworkHeader).FirstOrDefault(a => a is not null),
                 ArtworkLogo = official?.Logo,
                 ArtworkSubtitle = official?.Subtitle,
             });

@@ -109,6 +109,12 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
         OnPropertyChanged(nameof(CanGetModpacks));
         OnPropertyChanged(nameof(CanOpenTools));
         OnPropertyChanged(nameof(ImportText));
+
+        // A followed shared modlist of this game with a newer version: offered once per version per session.
+        if (Instances.Count > 0)
+        {
+            _ = UpdatePrompts.OfferModlistUpdatesAsync(Services, SingleGameId);
+        }
     }
 
     [RelayCommand]
@@ -350,7 +356,15 @@ internal static class GameAdding
         var games = core.Library.ListGames().Where(g => GameDefinition.FromJson(g.DefinitionJson).GameType is { } t && $"{g.PluginId}:{t}" == typeKey).ToList();
         if (games.Count == 0)
         {
-            return false;
+            // Added, with no modlists yet: just take it off My Games.
+            if (!core.AddedGameTypes().Contains(typeKey)
+                || !await services.Dialogs.ConfirmAsync($"Remove {type?.DisplayName ?? typeKey}?", "It has no modlists yet. You can add it again from Supported Games.", "Remove"))
+            {
+                return false;
+            }
+
+            core.RemoveGameType(typeKey);
+            return true;
         }
 
         var name = type?.DisplayName ?? games[0].DisplayName;
@@ -375,6 +389,7 @@ internal static class GameAdding
         }, started: started);
         if (outcome.Succeeded)
         {
+            core.RemoveGameType(typeKey);
             services.Notifications.Show(NotificationLevel.Success, $"{name} removed",
                 deleteFolders ? "Its setups and their folders were deleted." : "It was removed from ModIt; the folders are still there.");
         }

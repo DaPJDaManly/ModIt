@@ -387,6 +387,55 @@ public sealed class ModlistService(ModItApp app)
         return new ModlistImportResult(profileName, results);
     }
 
+    /// <summary>
+    /// Brings an existing profile in line with a newer version of its modlist, in place: each mod of the list is
+    /// installed (at the listed version, checked as on import) or kept, mods the list no longer has are taken out of the
+    /// profile (they stay installed), and the order becomes the list's. Nothing is deployed.
+    /// </summary>
+    public ModlistImportResult Update(ImportPreview preview, string profileName, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var gameId = preview.TargetGameId ?? throw new ModItException(preview.GameProblem ?? "No target game.");
+        var list = preview.List;
+        var profile = app.ResolveProfile(gameId, profileName);
+        var results = new List<ImportItemResult>();
+        var downloadDir = Path.Combine(app.Paths.TempDir, "downloads", Storage.Ids.New());
+        Directory.CreateDirectory(downloadDir);
+        try
+        {
+            var n = 0;
+            foreach (var item in preview.Items)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new JobProgress("update", ++n, preview.Items.Count, item.Mod.Key));
+                results.Add(ImportOne(item, gameId, list.Game.Id, list.Mode, profileName, null, downloadDir, cancellationToken));
+            }
+        }
+        finally
+        {
+            ContentStore.DeleteDirectoryPublic(downloadDir);
+        }
+
+        // Only when every mod is in: a partly failed update keeps the mods the old version had.
+        if (results.All(r => r.Outcome == ImportOutcome.Installed))
+        {
+            var wanted = list.Mods.OrderBy(m => m.Priority).Select(LocalName).ToList();
+            foreach (var row in app.Library.ListProfileMods(profile.Id).Where(r => !wanted.Contains(r.ModName, StringComparer.OrdinalIgnoreCase)).ToList())
+            {
+                app.RemoveModFromProfile(gameId, profileName, row.ModName);
+            }
+
+            for (var i = 0; i < wanted.Count; i++)
+            {
+                app.MoveMod(gameId, profileName, wanted[i], i);
+            }
+
+            Remember(list, "imported");
+            app.Library.LinkProfileToModlist(profile.Id, list.Id, list.Revision);
+        }
+
+        return new ModlistImportResult(profileName, results);
+    }
+
     private ImportItemResult ImportOne(ImportItem item, string gameId, string gameKey, string listMode, string profile,
         IReadOnlyDictionary<string, string>? providedFiles, string downloadDir, CancellationToken cancellationToken)
     {

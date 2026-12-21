@@ -83,6 +83,12 @@ public partial class App : Application
 
                 await WhatsNew.ShowIfNewAsync(services.Dialogs, core.Paths.Home, WhatsNew.BuiltIn(), ModItApp.AppVersion); // once after each update
 
+                // Shared modlists the user follows: offer each newer version now, then every 30 minutes while ModIt runs.
+                _ = UpdatePrompts.OfferModlistUpdatesAsync(services);
+                var updateTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
+                updateTimer.Tick += async (_, _) => await UpdatePrompts.OfferModlistUpdatesAsync(services, fresh: true);
+                updateTimer.Start();
+
                 linkPipe.Start(OpenLink);
                 if (Program.PendingLink is { } pending)
                 {
