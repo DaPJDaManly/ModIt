@@ -47,5 +47,7 @@
   <ItemGroup>
     <!-- Release notes shown once after an update (documentation/WHATS_NEW.md; see Services/WhatsNew.cs). -->
     <EmbeddedResource Include="..\..\documentation\WHATS_NEW.md" LogicalName="ModIt.Desktop.WhatsNew.md" Link="WHATS_NEW.md" />
+    <!-- The startup sound, "Neon Awakening": original, synthesized for ModIt (16-bit, 48 kHz stereo WAV). -->
+    <EmbeddedResource Include="Assets\startup.wav" LogicalName="ModIt.Desktop.startup.wav" />
   </ItemGroup>
 </Project>

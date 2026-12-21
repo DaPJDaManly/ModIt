@@ -74,6 +74,8 @@ public partial class App : Application
             desktop.MainWindow = window;
             window.Opened += async (_, _) =>
             {
+                StartupSound.PlayIfOn(core.Paths.Home); // Neon Awakening (Settings → Appearance turns it off)
+
                 await vm.CheckRecoveryAsync();
                 await Task.Run(services.RefreshGameTypesAsync);
                 if (vm.CurrentPage is not null)

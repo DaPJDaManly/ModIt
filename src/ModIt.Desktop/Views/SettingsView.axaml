@@ -44,6 +44,23 @@
                 <ComboBox Grid.Column="1" ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}" MinWidth="180" Margin="16,0,0,0" AutomationProperties.Name="Theme" />
               </Grid>
             </Border>
+            <Border Classes="card" Padding="22,18">
+              <Grid ColumnDefinitions="*,Auto,Auto">
+                <StackPanel Spacing="3" VerticalAlignment="Center">
+                  <TextBlock Text="Startup sound" FontWeight="SemiBold" />
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="A short synth chime when ModIt opens." />
+                </StackPanel>
+                <Button Grid.Column="1" Margin="16,0,10,0" Command="{Binding PreviewStartupSoundCommand}" VerticalAlignment="Center"
+                        ToolTip.Tip="Hear it now" AutomationProperties.Name="Play the startup sound">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <PathIcon Data="{StaticResource IconPlay}" />
+                    <TextBlock Text="Play" />
+                  </StackPanel>
+                </Button>
+                <ToggleSwitch Grid.Column="2" IsChecked="{Binding PlayStartupSound}" OnContent="On" OffContent="Off" VerticalAlignment="Center"
+                              AutomationProperties.Name="Play a sound when ModIt opens" />
+              </Grid>
+            </Border>
             <TextBlock Classes="caption" TextWrapping="Wrap" Text="The sidebar can be collapsed with the button at its bottom; it collapses on its own when the window is narrow." />
           </StackPanel>
 

@@ -781,6 +781,20 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     partial void OnSelectedThemeChanged(ThemeChoice value) => Services.Theme.Apply(value);
 
+    /// <summary>Play ModIt's startup sound when it opens (on by default).</summary>
+    public bool PlayStartupSound
+    {
+        get => StartupSound.Preferences(Services.Core.Paths.Home).PlayAtStart;
+        set
+        {
+            StartupSound.Save(Services.Core.Paths.Home, new SoundPreferences(value));
+            OnPropertyChanged();
+        }
+    }
+
+    [RelayCommand]
+    private void PreviewStartupSound() => StartupSound.Preview(Services.Core.Paths.Home);
+
     /// <summary>Look for a newer ModIt when it starts (on by default).</summary>
     public bool CheckForAppUpdates
     {
@@ -799,7 +813,7 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public IReadOnlyList<SettingsCategory> Categories { get; } =
     [
-        new("appearance", "Appearance", "IconSparkle", "theme dark light system colors look"),
+        new("appearance", "Appearance", "IconSparkle", "theme dark light system colors look sound startup chime audio"),
         new("storage", "Storage", "IconFolder", "data folder location library store backups journal disk"),
         new("security", "Plugins & security", "IconShield", "plugins sandbox permissions tokens credential manager secrets privacy network"),
         new("troubleshooting", "Troubleshooting", "IconWarning", "crash logs diagnostics bundle bug report support"),

@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-21 · Startup sound
+Version: 0.8.0-alpha
+Summary: ModIt greets you with a short synth chime when it opens.
+
+### New Features
+- Startup Sound: Plays "Neon Awakening", an original synth chime, when ModIt opens; turn it off in Settings, Appearance.
+
 ## 2026-12-21 · ModIt updates
 Version: 0.8.0-alpha
 Summary: ModIt asks when a newer version of itself is out, then updates and reopens with what's new.
