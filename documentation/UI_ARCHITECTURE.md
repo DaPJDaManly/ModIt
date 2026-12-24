@@ -48,6 +48,14 @@ Defined once in `ModIt.UI/Themes/Tokens.axaml`. Plugins can only reference token
 
 Themes: **Dark (default)**, Light, and High Contrast (which follows the Windows contrast themes). Theme switching is live.
 
+**Skins** (`ModIt.UI/Skins`, see its README) sit on top: each is a custom theme variant (`skin:<id>`) built on Dark or
+Light, whose dictionary overrides only the tokens it changes (surfaces, text, accents, button fills and hover/pressed
+states, shadows and glow as BoxShadows, gradients, corner radii, background art, a finishing overlay, Fluent's popup,
+menu, tooltip and scrollbar keys). Everything else comes from the base. Skins change paint only, never layout: no
+margins, sizes or fonts with other metrics. `SkinThemeService` applies a skin to the whole application at runtime and
+saves it in `appearance.json`. Tests check that every key a skin sets exists, that text meets contrast minimums on every
+surface, and that every page lays out identically under every skin.
+
 ### 3.2 Component catalog (v1)
 
 These are available both to built-in pages and, by name, to plugin UI documents:

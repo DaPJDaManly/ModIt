@@ -20,14 +20,8 @@
       <Border Background="{Binding DisplayName, Converter={x:Static v:NameToBrushConverter.Instance}}" />
       <Image Stretch="UniformToFill" IsVisible="{Binding HasHero}"
              Source="{Binding HeroArtwork, Converter={x:Static v:PathToBitmapConverter.Instance}, ConverterParameter=1600}" />
-      <Border>
-        <Border.Background>
-          <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-            <GradientStop Color="#33101216" Offset="0" />
-            <GradientStop Color="#E616181D" Offset="1" />
-          </LinearGradientBrush>
-        </Border.Background>
-      </Border>
+      <!-- The fade under the title (white text): dark, in the skin's own tone. -->
+      <Border Background="{DynamicResource HeroFadeBrush}" />
       <Grid Margin="32,18,32,22" RowDefinitions="Auto,*,Auto">
         <Button Classes="subtle" Command="{Binding BackCommand}" HorizontalAlignment="Left" Padding="10,6"
                 AutomationProperties.Name="{Binding BackText, StringFormat='Back to {0}'}" ToolTip.Tip="{Binding BackText, StringFormat='Back to {0}'}">

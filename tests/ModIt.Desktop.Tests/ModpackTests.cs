@@ -88,13 +88,14 @@ public sealed class ModpackTests : IDisposable
         page.Tags[0].IsSelected = true; // several tags: packs with all of them
         page.Tags[1].IsSelected = true;
         await page.SearchCommand.ExecuteAsync(null);
-        Assert.Equal(new Dictionary<string, string>
+        Assert.Contains(new Dictionary<string, string>
         {
             ["contentType"] = "modpack", ["loader"] = "fabric", ["gameVersion"] = "1.21.1", ["sort"] = "downloads", ["tags"] = "adventure,magic",
-        }, _sources.LastSearch);
+        }, _sources.Searches);
         Assert.True(page.HasSelectedTags);
+        _sources.Searches.Clear();
         await page.ClearTagsCommand.ExecuteAsync(null);
-        Assert.False(_sources.LastSearch!.ContainsKey("tags"));
+        Assert.Contains(_sources.Searches, s => s.GetValueOrDefault("sort") == "downloads" && !s.ContainsKey("tags"));
 
         // Pictures: the pack's gallery opens over the page.
         var pack = page.Results[0];
@@ -192,6 +193,9 @@ public sealed class ModpackTests : IDisposable
     {
         public Dictionary<string, string>? LastSearch { get; private set; }
 
+        /// <summary>Every search, as it ran: each change starts one in the background, so the last to run needn't be the last asked.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<Dictionary<string, string>> Searches { get; } = new();
+
         public Dictionary<string, string>? LastVersionsContext { get; private set; }
 
         public List<string> Downloaded { get; } = [];
@@ -207,6 +211,11 @@ public sealed class ModpackTests : IDisposable
         public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
         {
             LastSearch = context?.ToDictionary();
+            if (LastSearch is { } ran)
+            {
+                Searches.Enqueue(ran);
+            }
+
             return context?.GetValueOrDefault("contentType") == "modpack" ? [new("cozy-pack", "Cozy Pack", "pat", "A cozy pack", "2.0", 1200, [], false, false, null) { Images = ["https://example.test/1.png", "https://example.test/2.png"] }] : [];
         }
 

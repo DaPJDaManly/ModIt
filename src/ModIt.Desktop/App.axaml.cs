@@ -46,10 +46,12 @@ public partial class App : Application
                 ? new ModItServices { Sources = sources, Stores = new WindowsGameStores(), Launcher = new WindowsUriLauncher() }
                 : new ModItServices { Sources = sources };
             var core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), new EnvironmentCrashInjector(), integrations, platformServices);
+            var theme = new SkinThemeService(this, core.Paths.Home);
+            theme.Restore(); // the skin and Theme chosen last time, before anything is shown
             var window = new MainWindow();
             var dialogHost = new DialogHost();
             core.FomodPrompt = new FomodPrompt(dialogHost); // mods with an installer ask their options in a wizard
-            var services = new AppServices(core, new AvaloniaDialogService(window, dialogHost), new AvaloniaThemeService(this),
+            var services = new AppServices(core, new AvaloniaDialogService(window, dialogHost), theme,
                 plugins: plugins, gameIntegrations: integrations, modSources: sources)
             {
                 Sounds = new UiSoundPlayer(core.Paths.Home), // the Neon Awakening interface sounds (Settings → Appearance)
@@ -111,22 +113,6 @@ public partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
-    }
-}
-
-internal sealed class AvaloniaThemeService(Application app) : IThemeService
-{
-    public ThemeChoice Current { get; private set; } = ThemeChoice.Dark;
-
-    public void Apply(ThemeChoice theme)
-    {
-        Current = theme;
-        app.RequestedThemeVariant = theme switch
-        {
-            ThemeChoice.Light => Avalonia.Styling.ThemeVariant.Light,
-            ThemeChoice.System => Avalonia.Styling.ThemeVariant.Default,
-            _ => Avalonia.Styling.ThemeVariant.Dark,
-        };
     }
 }
 

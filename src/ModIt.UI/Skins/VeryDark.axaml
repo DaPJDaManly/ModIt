@@ -1,0 +1,59 @@
+<!--
+  Very Dark. Built on Dark. Near-black and charcoal, OLED-friendly; hierarchy by grey tone; a muted slate accent; no
+  gradients, glow or art. The quietest skin.
+-->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#050506" />
+  <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#050506" />
+  <SolidColorBrush x:Key="SurfaceSunkenBrush" Color="#000000" />
+  <SolidColorBrush x:Key="SurfaceRailBrush" Color="#09090B" />
+  <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#0E0E11" />
+  <SolidColorBrush x:Key="SurfaceOverlayBrush" Color="#151518" />
+  <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#1B1B1F" />
+  <SolidColorBrush x:Key="SurfaceSelectedBrush" Color="#1E2028" />
+  <SolidColorBrush x:Key="BorderSubtleBrush" Color="#1E1E23" />
+  <SolidColorBrush x:Key="BorderStrongBrush" Color="#2E2E35" />
+
+  <SolidColorBrush x:Key="TextPrimaryBrush" Color="#E2E2E6" />
+  <SolidColorBrush x:Key="TextSecondaryBrush" Color="#A0A0AA" />
+  <SolidColorBrush x:Key="TextTertiaryBrush" Color="#83838E" />
+  <SolidColorBrush x:Key="TextDisabledBrush" Color="#4A4A52" />
+
+  <SolidColorBrush x:Key="AccentBrush" Color="#99A3C4" />
+  <SolidColorBrush x:Key="AccentStrongBrush" Color="#47516F" />
+  <SolidColorBrush x:Key="AccentHoverBrush" Color="#535E80" />
+  <SolidColorBrush x:Key="AccentSubtleBrush" Color="#15171F" />
+  <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="SuccessBrush" Color="#6FBF8E" />
+  <SolidColorBrush x:Key="WarningBrush" Color="#D9A85A" />
+  <SolidColorBrush x:Key="DangerBrush" Color="#DB7F79" />
+  <Color x:Key="SystemAccentColor">#47516F</Color>
+  <Color x:Key="SystemAccentColorLight1">#535E80</Color>
+  <Color x:Key="SystemAccentColorLight2">#6B7699</Color>
+  <Color x:Key="SystemAccentColorDark1">#3B4460</Color>
+
+  <SolidColorBrush x:Key="ButtonBrush" Color="#151518" />
+  <SolidColorBrush x:Key="ButtonHoverBrush" Color="#1B1B1F" />
+  <SolidColorBrush x:Key="ButtonPressedBrush" Color="#1E2028" />
+  <SolidColorBrush x:Key="PrimaryButtonBrush" Color="#47516F" />
+  <SolidColorBrush x:Key="PrimaryButtonHoverBrush" Color="#535E80" />
+  <BoxShadows x:Key="DialogShadow">0 0 0 1 #26262C</BoxShadows>
+  <BoxShadows x:Key="ToastShadow">0 0 0 1 #26262C</BoxShadows>
+
+  <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#0E0E11" />
+  <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#2E2E35" />
+  <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="#0E0E11" />
+  <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="#2E2E35" />
+  <SolidColorBrush x:Key="ToolTipBackground" Color="#151518" />
+  <SolidColorBrush x:Key="ToolTipForeground" Color="#E2E2E6" />
+  <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#2E2E35" />
+  <Color x:Key="ScrollBarThumbBackgroundColor">#2E2E35</Color>
+  <SolidColorBrush x:Key="ScrollBarPanningThumbBackground" Color="#2E2E35" />
+  <SolidColorBrush x:Key="ScrollBarThumbFillPointerOver" Color="#45454E" />
+  <SolidColorBrush x:Key="ScrollBarThumbFillPressed" Color="#5A5A64" />
+  <LinearGradientBrush x:Key="HeroFadeBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Color="#33000000" Offset="0" />
+    <GradientStop Color="#F0050506" Offset="1" />
+  </LinearGradientBrush>
+</ResourceDictionary>

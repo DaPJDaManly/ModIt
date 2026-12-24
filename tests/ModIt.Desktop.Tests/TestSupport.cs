@@ -201,7 +201,11 @@ public sealed class FakeTheme : IThemeService
 {
     public ThemeChoice Current { get; private set; } = ThemeChoice.Dark;
 
+    public string Skin { get; private set; } = ModIt.UI.Skins.SkinCatalog.DefaultId;
+
     public void Apply(ThemeChoice theme) => Current = theme;
+
+    public void ApplySkin(string skinId) => Skin = ModIt.UI.Skins.SkinCatalog.Find(skinId).Id;
 }
 
 /// <summary>Temp data directory, fake game folder, and archives for UI tests.</summary>

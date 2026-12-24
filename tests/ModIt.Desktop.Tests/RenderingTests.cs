@@ -352,6 +352,73 @@ public sealed class RenderingTests : IDisposable
         window.Close();
     });
 
+    /// <summary>
+    /// Every skin over the real window: pages and a dialog render with labelled controls, and nothing moves: the sidebar
+    /// items, cards and tiles are exactly where ModIt's own skin puts them (with MODIT_SCREENSHOTS, a picture of each).
+    /// </summary>
+    [Fact]
+    public Task EverySkin_Renders_WithoutMovingAnything() => Ui.Run(() =>
+    {
+        var app = Avalonia.Application.Current!;
+        var gameId = Seed();
+        var shell = new MainWindowViewModel(_env.Services, new DialogHost());
+        var window = new MainWindow { DataContext = shell, Width = 1320, Height = 840 };
+        window.Show();
+        try
+        {
+            List<Avalonia.Rect> Layout() => window.GetVisualDescendants().OfType<Control>()
+                .Where(c => c is ListBoxItem || (c is Border b && (b.Classes.Contains("card") || b.Classes.Contains("surface"))) || (c is Button t && t.Classes.Contains("tile")))
+                .Select(c => Avalonia.VisualExtensions.TranslatePoint(c, default, window) is { } p ? new Avalonia.Rect(p, c.Bounds.Size) : default).ToList();
+
+            Dictionary<string, List<Avalonia.Rect>>? reference = null;
+            foreach (var skin in ModIt.UI.Skins.SkinCatalog.All)
+            {
+                ModIt.UI.Skins.SkinCatalog.Apply(app, skin, Avalonia.Styling.ThemeVariant.Dark);
+                var layouts = new Dictionary<string, List<Avalonia.Rect>>();
+
+                shell.SelectedNav = shell.NavItems.Single(n => n.Key == "home");
+                Ui.Wait(shell.CurrentPage!.LoadAsync());
+                Capture(window, $"skin-{skin.Id}-home");
+                layouts["home"] = Layout();
+
+                shell.OpenGame(gameId);
+                var ws = Assert.IsType<GameWorkspaceViewModel>(shell.CurrentPage);
+                Ui.Wait(ws.LoadAsync());
+                ws.SelectedSection = ws.Sections.First(s => s.Id == "mods");
+                Capture(window, $"skin-{skin.Id}-mods");
+                AssertInteractiveControlsLabelled(window, $"{skin.Id} mods");
+                layouts["mods"] = Layout();
+
+                shell.SelectedNav = shell.NavItems.Single(n => n.Key == "settings");
+                Ui.Wait(shell.CurrentPage!.LoadAsync());
+                Capture(window, $"skin-{skin.Id}-settings");
+                layouts["settings"] = Layout();
+
+                var pending = shell.DialogHost.ShowAsync(new DialogViewModel { Title = "Remove all deployed mods?", Message = "Originals are restored.", ConfirmText = "Remove" });
+                Capture(window, $"skin-{skin.Id}-dialog");
+                shell.DialogHost.Current!.CancelCommand.Execute(null);
+                Ui.Wait(pending);
+
+                if (reference is null)
+                {
+                    reference = layouts;
+                }
+                else
+                {
+                    foreach (var (page, rects) in layouts)
+                    {
+                        Assert.True(reference[page].SequenceEqual(rects), $"{skin.Id}: something moved or resized on {page}");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            app.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
+            window.Close();
+        }
+    });
+
     /// <summary>Opening a game on My Games, then one of its modlists, sounds like a side tab: the same click.</summary>
     [Fact]
     public Task OpeningAGameOrModlist_PlaysTheTabClick() => Ui.Run(() =>

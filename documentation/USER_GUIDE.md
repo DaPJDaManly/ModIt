@@ -19,6 +19,10 @@ signed yet: choose **More info**, then **Run anyway**.
   one. **Settings → About** has **Check for updates** and turns the check at start off. Running ModIt Setup again
   (or Settings, Apps, Installed apps, ModIt, Modify) updates too. A portable copy (from the zip) can't update itself:
   ModIt offers the download page instead.
+- **Skins:** **Settings → Appearance → Skin** changes how all of ModIt looks: ModIt (the standard look), Frutiger Aero,
+  Synthwave, Cyberhacker, Very Dark, Light and Kawaii. Each tile is a small preview drawn in that skin; click one and
+  it applies at once, everywhere, and stays chosen the next time ModIt opens. A skin never moves or resizes anything.
+  **Theme** (Dark, Light, System) is for the ModIt skin; the others bring their own light or dark look.
 - **Sounds:** ModIt plays a short synth chime when it opens, and quiet cues of the same family when you switch pages
   in the sidebar, open a game or modlist, or click or choose anything (buttons, tabs, lists, menus), when a mod you
   chose finishes downloading, when a whole modlist finishes importing (once, not for

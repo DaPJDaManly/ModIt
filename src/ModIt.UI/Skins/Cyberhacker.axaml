@@ -1,0 +1,68 @@
+<!--
+  90s cyberhacker. Built on Dark. Near-black with dark-green panels and thin phosphor outlines; pale phosphor text,
+  bright green accents with a faint glow; sharp corners; and faint CRT
+  scanlines over everything. The layout stays a normal ModIt, not a terminal.
+-->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ImageBrush x:Key="WindowBackgroundBrush" Source="avares://ModIt.UI/Skins/Backgrounds/hacker.jpg" Stretch="UniformToFill" />
+  <ImageBrush x:Key="SkinOverlayBrush" Source="avares://ModIt.UI/Skins/Backgrounds/scanlines.png" TileMode="Tile"
+              DestinationRect="0,0,4,4" Stretch="None" />
+  <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#020703" />
+  <SolidColorBrush x:Key="SurfaceSunkenBrush" Color="#F7010603" />
+  <SolidColorBrush x:Key="SurfaceRailBrush" Color="#EB020A05" />
+  <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#E0031208" />
+  <SolidColorBrush x:Key="SurfaceOverlayBrush" Color="#F5051A0C" />
+  <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#FF0A2A14" />
+  <SolidColorBrush x:Key="SurfaceSelectedBrush" Color="#FF0D3A1C" />
+  <SolidColorBrush x:Key="BorderSubtleBrush" Color="#4000FF66" />
+  <SolidColorBrush x:Key="BorderStrongBrush" Color="#8000FF66" />
+
+  <SolidColorBrush x:Key="TextPrimaryBrush" Color="#C2FFD3" />
+  <SolidColorBrush x:Key="TextSecondaryBrush" Color="#72DD96" />
+  <SolidColorBrush x:Key="TextTertiaryBrush" Color="#4EB874" />
+  <SolidColorBrush x:Key="TextDisabledBrush" Color="#2A6A40" />
+
+  <SolidColorBrush x:Key="AccentBrush" Color="#39FF7A" />
+  <SolidColorBrush x:Key="AccentStrongBrush" Color="#19D35E" />
+  <SolidColorBrush x:Key="AccentHoverBrush" Color="#32E874" />
+  <SolidColorBrush x:Key="AccentSubtleBrush" Color="#06301A" />
+  <SolidColorBrush x:Key="OnAccentBrush" Color="#001A08" />
+  <SolidColorBrush x:Key="SuccessBrush" Color="#39FF7A" />
+  <SolidColorBrush x:Key="WarningBrush" Color="#FFB000" />
+  <SolidColorBrush x:Key="WarningSubtleBrush" Color="#2E2200" />
+  <SolidColorBrush x:Key="DangerBrush" Color="#FF5C5C" />
+  <Color x:Key="SystemAccentColor">#19D35E</Color>
+  <Color x:Key="SystemAccentColorLight1">#32E874</Color>
+  <Color x:Key="SystemAccentColorLight2">#5CFF95</Color>
+  <Color x:Key="SystemAccentColorDark1">#11A84A</Color>
+
+  <SolidColorBrush x:Key="ButtonBrush" Color="#F2061C0D" />
+  <SolidColorBrush x:Key="ButtonHoverBrush" Color="#FF0B3018" />
+  <SolidColorBrush x:Key="ButtonPressedBrush" Color="#FF104020" />
+  <SolidColorBrush x:Key="PrimaryButtonBrush" Color="#19D35E" />
+  <SolidColorBrush x:Key="PrimaryButtonHoverBrush" Color="#32E874" />
+  <BoxShadows x:Key="ButtonShadow">inset 0 0 0 1 #5900FF66</BoxShadows>
+  <BoxShadows x:Key="PrimaryButtonShadow">0 0 12 0 #6600FF66</BoxShadows>
+  <BoxShadows x:Key="CardShadow">inset 0 0 0 1 #3300FF66, 0 0 18 0 #1400FF66</BoxShadows>
+  <BoxShadows x:Key="DialogShadow">inset 0 0 0 1 #7300FF66, 0 0 36 0 #3300FF66</BoxShadows>
+  <BoxShadows x:Key="ToastShadow">inset 0 0 0 1 #7300FF66, 0 0 24 0 #2600FF66</BoxShadows>
+  <CornerRadius x:Key="ButtonCornerRadius">2</CornerRadius>
+  <CornerRadius x:Key="CardCornerRadius">3</CornerRadius>
+
+  <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#031208" />
+  <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#8000FF66" />
+  <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="#031208" />
+  <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="#8000FF66" />
+  <SolidColorBrush x:Key="ToolTipBackground" Color="#021006" />
+  <SolidColorBrush x:Key="ToolTipForeground" Color="#C2FFD3" />
+  <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#39FF7A" />
+  <Color x:Key="ScrollBarThumbBackgroundColor">#1E7A40</Color>
+  <SolidColorBrush x:Key="ScrollBarPanningThumbBackground" Color="#1E7A40" />
+  <SolidColorBrush x:Key="ScrollBarThumbFillPointerOver" Color="#2BA858" />
+  <SolidColorBrush x:Key="ScrollBarThumbFillPressed" Color="#39FF7A" />
+  <LinearGradientBrush x:Key="HeroFadeBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Color="#33010402" Offset="0" />
+    <GradientStop Color="#EB020A05" Offset="1" />
+  </LinearGradientBrush>
+</ResourceDictionary>

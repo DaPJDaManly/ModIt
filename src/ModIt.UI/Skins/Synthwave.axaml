@@ -1,0 +1,74 @@
+<!--
+  Synthwave / vaporwave. Built on Dark. Midnight purple glass over a neon sunset grid; neon pink primary with a soft
+  glow, electric cyan accents and thin magenta outlines. Neon is kept to edges and accents so text stays easy to read.
+-->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ImageBrush x:Key="WindowBackgroundBrush" Source="avares://ModIt.UI/Skins/Backgrounds/synthwave.jpg" Stretch="UniformToFill" Opacity="0.65" />
+  <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#140826" />
+  <SolidColorBrush x:Key="SurfaceSunkenBrush" Color="#F00C0520" />
+  <LinearGradientBrush x:Key="SurfaceRailBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#E00F0626" />
+    <GradientStop Offset="1" Color="#E01C0838" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#D6180A30" />
+  <SolidColorBrush x:Key="SurfaceOverlayBrush" Color="#F0221040" />
+  <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#FF2D1554" />
+  <LinearGradientBrush x:Key="SurfaceSelectedBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+    <GradientStop Offset="0" Color="#FF3E1670" />
+    <GradientStop Offset="1" Color="#FF2A1458" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="BorderSubtleBrush" Color="#4DFF4FD8" />
+  <SolidColorBrush x:Key="BorderStrongBrush" Color="#99FF4FD8" />
+
+  <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F7F0FF" />
+  <SolidColorBrush x:Key="TextSecondaryBrush" Color="#D2C0EE" />
+  <SolidColorBrush x:Key="TextTertiaryBrush" Color="#AE96D2" />
+  <SolidColorBrush x:Key="TextDisabledBrush" Color="#6A5590" />
+
+  <SolidColorBrush x:Key="AccentBrush" Color="#3FE3FF" />
+  <SolidColorBrush x:Key="AccentStrongBrush" Color="#E0248F" />
+  <SolidColorBrush x:Key="AccentHoverBrush" Color="#F03AA0" />
+  <SolidColorBrush x:Key="AccentSubtleBrush" Color="#3A1250" />
+  <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="SuccessBrush" Color="#4FF0B0" />
+  <SolidColorBrush x:Key="WarningBrush" Color="#FFC857" />
+  <SolidColorBrush x:Key="DangerBrush" Color="#FF6B8E" />
+  <Color x:Key="SystemAccentColor">#E0248F</Color>
+  <Color x:Key="SystemAccentColorLight1">#F03AA0</Color>
+  <Color x:Key="SystemAccentColorLight2">#FF6FC0</Color>
+  <Color x:Key="SystemAccentColorDark1">#B81D76</Color>
+
+  <SolidColorBrush x:Key="ButtonBrush" Color="#E62A1450" />
+  <SolidColorBrush x:Key="ButtonHoverBrush" Color="#FF391C68" />
+  <SolidColorBrush x:Key="ButtonPressedBrush" Color="#FF48227E" />
+  <LinearGradientBrush x:Key="PrimaryButtonBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+    <GradientStop Offset="0" Color="#FFD81E86" />
+    <GradientStop Offset="1" Color="#FF8526D6" />
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="PrimaryButtonHoverBrush" StartPoint="0%,0%" EndPoint="100%,0%">
+    <GradientStop Offset="0" Color="#FFE83596" />
+    <GradientStop Offset="1" Color="#FF9638E6" />
+  </LinearGradientBrush>
+  <BoxShadows x:Key="ButtonShadow">inset 0 0 0 1 #40FF4FD8</BoxShadows>
+  <BoxShadows x:Key="PrimaryButtonShadow">0 0 14 0 #88FF2FA8</BoxShadows>
+  <BoxShadows x:Key="CardShadow">inset 0 0 0 1 #33FF4FD8, 0 0 24 0 #1A3FE3FF</BoxShadows>
+  <BoxShadows x:Key="DialogShadow">inset 0 0 0 1 #66FF4FD8, 0 0 44 0 #55E0248F</BoxShadows>
+  <BoxShadows x:Key="ToastShadow">inset 0 0 0 1 #66FF4FD8, 0 0 28 0 #44E0248F</BoxShadows>
+
+  <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#1B0A34" />
+  <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#99FF4FD8" />
+  <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="#1B0A34" />
+  <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="#99FF4FD8" />
+  <SolidColorBrush x:Key="ToolTipBackground" Color="#220E40" />
+  <SolidColorBrush x:Key="ToolTipForeground" Color="#F7F0FF" />
+  <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#FF4FD8" />
+  <Color x:Key="ScrollBarThumbBackgroundColor">#7C4CC0</Color>
+  <SolidColorBrush x:Key="ScrollBarPanningThumbBackground" Color="#7C4CC0" />
+  <SolidColorBrush x:Key="ScrollBarThumbFillPointerOver" Color="#A35BE0" />
+  <SolidColorBrush x:Key="ScrollBarThumbFillPressed" Color="#E0248F" />
+  <LinearGradientBrush x:Key="HeroFadeBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Color="#33100426" Offset="0" />
+    <GradientStop Color="#E6220A44" Offset="1" />
+  </LinearGradientBrush>
+</ResourceDictionary>

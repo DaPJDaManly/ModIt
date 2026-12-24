@@ -770,7 +770,30 @@ public sealed partial class SettingsViewModel : PageViewModel
     public SettingsViewModel(AppServices services) : base(services)
     {
         SelectedTheme = services.Theme.Current;
+        var themeVariant = SkinThemeService.VariantOf(services.Theme.Current);
+        Skins = ModIt.UI.Skins.SkinCatalog.All.Select(s => new SkinOptionViewModel(s, s.Id == services.Theme.Skin, themeVariant)).ToList();
         ApplySearch();
+    }
+
+    /// <summary>Every skin, with a preview drawn from its own tokens; choosing one applies it at once.</summary>
+    public IReadOnlyList<SkinOptionViewModel> Skins { get; }
+
+    /// <summary>ModIt's own skin is in use: the Theme (Dark, Light, System) applies to it. Other skins set their own.</summary>
+    public bool IsDefaultSkin => Services.Theme.Skin == ModIt.UI.Skins.SkinCatalog.DefaultId;
+
+    public string SkinName => ModIt.UI.Skins.SkinCatalog.Find(Services.Theme.Skin).Name;
+
+    [RelayCommand]
+    private void SelectSkin(SkinOptionViewModel skin)
+    {
+        Services.Theme.ApplySkin(skin.Id);
+        foreach (var option in Skins)
+        {
+            option.IsSelected = option.Id == Services.Theme.Skin;
+        }
+
+        OnPropertyChanged(nameof(IsDefaultSkin));
+        OnPropertyChanged(nameof(SkinName));
     }
 
     public override string Title => "Settings";
@@ -784,7 +807,16 @@ public sealed partial class SettingsViewModel : PageViewModel
     [ObservableProperty]
     public partial ThemeChoice SelectedTheme { get; set; }
 
-    partial void OnSelectedThemeChanged(ThemeChoice value) => Services.Theme.Apply(value);
+    partial void OnSelectedThemeChanged(ThemeChoice value)
+    {
+        if (value == Services.Theme.Current)
+        {
+            return;
+        }
+
+        Services.Theme.Apply(value);
+        Skins?.FirstOrDefault(s => s.Id == ModIt.UI.Skins.SkinCatalog.DefaultId)?.Refresh(SkinThemeService.VariantOf(value)); // its preview follows the Theme
+    }
 
     /// <summary>Play ModIt's startup sound when it opens (on by default).</summary>
     public bool PlayStartupSound

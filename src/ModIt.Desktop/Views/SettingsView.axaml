@@ -36,10 +36,61 @@
           <StackPanel Spacing="14" IsVisible="{Binding IsAppearance}">
             <TextBlock Classes="heading" Text="Appearance" />
             <Border Classes="card" Padding="22,18">
+              <StackPanel Spacing="12">
+                <StackPanel Spacing="3">
+                  <TextBlock Text="Skin" FontWeight="SemiBold" />
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="Changes how ModIt looks, never where anything is. Applies at once." />
+                </StackPanel>
+                <ItemsControl ItemsSource="{Binding Skins}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SkinOptionViewModel">
+                      <Button Classes="tile" Width="214" Margin="0,0,12,12" Padding="10"
+                              Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).SelectSkinCommand}" CommandParameter="{Binding}"
+                              ToolTip.Tip="{Binding Description}" AutomationProperties.Name="{Binding Name, StringFormat='Use the {0} skin'}">
+                        <StackPanel Spacing="8">
+                          <!-- A miniature of ModIt in this skin, drawn with its own tokens. -->
+                          <Border Height="112" CornerRadius="8" ClipToBounds="True" Background="{Binding Background}">
+                            <Panel>
+                              <Grid ColumnDefinitions="42,*">
+                                <Border Background="{Binding Rail}">
+                                  <StackPanel Margin="7,12" Spacing="7">
+                                    <Border Height="7" CornerRadius="3" Background="{Binding Selected}" />
+                                    <Border Height="7" Width="24" HorizontalAlignment="Left" CornerRadius="3" Background="{Binding Muted}" Opacity="0.5" />
+                                    <Border Height="7" Width="20" HorizontalAlignment="Left" CornerRadius="3" Background="{Binding Muted}" Opacity="0.5" />
+                                  </StackPanel>
+                                </Border>
+                                <Border Grid.Column="1" Margin="10,12,10,12" Background="{Binding Card}" CornerRadius="{Binding CardRadius}" BoxShadow="{Binding CardShadow}">
+                                  <StackPanel Margin="10" Spacing="6">
+                                    <Border Height="8" Width="70" HorizontalAlignment="Left" CornerRadius="3" Background="{Binding Text}" />
+                                    <Border Height="6" Width="96" HorizontalAlignment="Left" CornerRadius="3" Background="{Binding Muted}" />
+                                    <Border Height="6" Width="56" HorizontalAlignment="Left" CornerRadius="3" Background="{Binding Accent}" />
+                                    <Border Height="16" Width="58" HorizontalAlignment="Left" CornerRadius="{Binding ButtonRadius}" Background="{Binding Primary}" />
+                                  </StackPanel>
+                                </Border>
+                              </Grid>
+                              <Border Background="{Binding Overlay}" IsHitTestVisible="False" />
+                            </Panel>
+                          </Border>
+                          <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Border Grid.Column="1" Classes="chip accent" IsVisible="{Binding IsSelected}"><TextBlock Text="Selected" /></Border>
+                          </Grid>
+                          <TextBlock Classes="caption" Text="{Binding Description}" TextWrapping="Wrap" MaxLines="3" />
+                        </StackPanel>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+            <Border Classes="card" Padding="22,18" IsEnabled="{Binding IsDefaultSkin}">
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Spacing="3" VerticalAlignment="Center">
                   <TextBlock Text="Theme" FontWeight="SemiBold" />
-                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="System follows the Windows light/dark setting." />
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="For the ModIt skin. System follows the Windows light/dark setting; other skins set their own colours." />
                 </StackPanel>
                 <ComboBox Grid.Column="1" ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}" MinWidth="180" Margin="16,0,0,0" AutomationProperties.Name="Theme" />
               </Grid>

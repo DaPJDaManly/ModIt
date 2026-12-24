@@ -1,0 +1,93 @@
+<!--
+  Frutiger Aero / Luna. Built on Light. Glass: white, slightly blue, see-through surfaces over a sunny sky with hills
+  and bubbles; glossy buttons (a bright top edge, an inner rim); selections in Luna blue; a glossy green primary.
+  Text is a deep navy, readable on the glass.
+-->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Background and surfaces -->
+  <ImageBrush x:Key="WindowBackgroundBrush" Source="avares://ModIt.UI/Skins/Backgrounds/aero.jpg" Stretch="UniformToFill" />
+  <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#E8F4FB" />
+  <SolidColorBrush x:Key="SurfaceSunkenBrush" Color="#F0F7FCFF" />
+  <LinearGradientBrush x:Key="SurfaceRailBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+    <GradientStop Offset="0" Color="#D9FFFFFF" />
+    <GradientStop Offset="1" Color="#CCE3F2FB" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#DCFFFFFF" />
+  <SolidColorBrush x:Key="SurfaceOverlayBrush" Color="#F2FAFDFF" />
+  <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#FFDCEFFB" />
+  <LinearGradientBrush x:Key="SurfaceSelectedBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#FFDDF1FD" />
+    <GradientStop Offset="1" Color="#FFB4DCF5" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="BorderSubtleBrush" Color="#9FC4DEF0" />
+  <SolidColorBrush x:Key="BorderStrongBrush" Color="#7FA7C7" />
+
+  <!-- Text: deep navy on glass -->
+  <SolidColorBrush x:Key="TextPrimaryBrush" Color="#0A2747" />
+  <SolidColorBrush x:Key="TextSecondaryBrush" Color="#274B70" />
+  <SolidColorBrush x:Key="TextTertiaryBrush" Color="#3F6487" />
+  <SolidColorBrush x:Key="TextDisabledBrush" Color="#8DA6BD" />
+
+  <!-- Accent: Aero blue for links and selection marks -->
+  <SolidColorBrush x:Key="AccentBrush" Color="#0B63BF" />
+  <SolidColorBrush x:Key="AccentStrongBrush" Color="#1C6FCA" />
+  <SolidColorBrush x:Key="AccentHoverBrush" Color="#1663B8" />
+  <SolidColorBrush x:Key="AccentSubtleBrush" Color="#D2EAFA" />
+  <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
+  <Color x:Key="SystemAccentColor">#1C6FCA</Color>
+  <Color x:Key="SystemAccentColorLight1">#3C8CE0</Color>
+  <Color x:Key="SystemAccentColorLight2">#63A9EC</Color>
+  <Color x:Key="SystemAccentColorDark1">#1663B8</Color>
+
+  <!-- Buttons: glossy white-blue, and a glossy green primary (like a classic Start button) -->
+  <LinearGradientBrush x:Key="ButtonBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#FFFFFFFF" />
+    <GradientStop Offset="0.49" Color="#FFEAF5FC" />
+    <GradientStop Offset="0.5" Color="#FFD9ECF8" />
+    <GradientStop Offset="1" Color="#FFE7F4FC" />
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="ButtonHoverBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#FFF4FBFF" />
+    <GradientStop Offset="0.49" Color="#FFD7EEFC" />
+    <GradientStop Offset="0.5" Color="#FFC2E4FA" />
+    <GradientStop Offset="1" Color="#FFD9EFFC" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="ButtonPressedBrush" Color="#FFB5DBF4" />
+  <LinearGradientBrush x:Key="PrimaryButtonBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#FF338C22" />
+    <GradientStop Offset="0.49" Color="#FF2A7F1B" />
+    <GradientStop Offset="0.5" Color="#FF227113" />
+    <GradientStop Offset="1" Color="#FF297E19" />
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="PrimaryButtonHoverBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#FF389628" />
+    <GradientStop Offset="0.49" Color="#FF2F8A20" />
+    <GradientStop Offset="0.5" Color="#FF277B17" />
+    <GradientStop Offset="1" Color="#FF2E881D" />
+  </LinearGradientBrush>
+  <BoxShadows x:Key="ButtonShadow">inset 0 1 0 0 #FFFFFFFF, inset 0 0 0 1 #8DB6D6, 0 1 2 0 #26003A6B</BoxShadows>
+  <BoxShadows x:Key="PrimaryButtonShadow">inset 0 1 0 0 #8CFFFFFF, inset 0 0 0 1 #1E6614, 0 2 6 0 #40206C10</BoxShadows>
+  <BoxShadows x:Key="CardShadow">inset 0 1 0 0 #CCFFFFFF, inset 0 0 0 1 #66FFFFFF, 0 6 18 0 #2610446E</BoxShadows>
+  <BoxShadows x:Key="DialogShadow">inset 0 0 0 1 #CCFFFFFF, 0 18 48 0 #4410446E</BoxShadows>
+  <BoxShadows x:Key="ToastShadow">inset 0 0 0 1 #CCFFFFFF, 0 10 28 0 #3310446E</BoxShadows>
+  <CornerRadius x:Key="ButtonCornerRadius">6</CornerRadius>
+  <CornerRadius x:Key="CardCornerRadius">10</CornerRadius>
+
+  <!-- Menus, drop-downs, tooltips (XP's pale yellow) and scroll bars -->
+  <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#F7FBFE" />
+  <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#8DB6D6" />
+  <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="#F7FBFE" />
+  <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="#8DB6D6" />
+  <SolidColorBrush x:Key="ToolTipBackground" Color="#FFFFE1" />
+  <SolidColorBrush x:Key="ToolTipForeground" Color="#1A1A1A" />
+  <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#767676" />
+  <Color x:Key="ScrollBarThumbBackgroundColor">#8DB6D6</Color>
+  <SolidColorBrush x:Key="ScrollBarPanningThumbBackground" Color="#8DB6D6" />
+  <SolidColorBrush x:Key="ScrollBarThumbFillPointerOver" Color="#5E97C4" />
+  <SolidColorBrush x:Key="ScrollBarThumbFillPressed" Color="#3C7DB3" />
+  <LinearGradientBrush x:Key="HeroFadeBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Color="#330A2747" Offset="0" />
+    <GradientStop Color="#E61A4E86" Offset="1" />
+  </LinearGradientBrush>
+</ResourceDictionary>

@@ -39,6 +39,14 @@ public interface IThemeService
     ThemeChoice Current { get; }
 
     void Apply(ThemeChoice theme);
+
+    /// <summary>The skin in use (ModIt.UI.Skins.SkinCatalog id); "default" is ModIt's own look, which follows the Theme.</summary>
+    string Skin => ModIt.UI.Skins.SkinCatalog.DefaultId;
+
+    /// <summary>Switches the whole application to a skin at once (no restart), and remembers it.</summary>
+    void ApplySkin(string skinId)
+    {
+    }
 }
 
 /// <summary>Shared services handed to every page view model.</summary>

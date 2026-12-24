@@ -3,6 +3,14 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-24 · Skins
+Version: 0.8.0-alpha
+Summary: Seven complete looks for ModIt, from glossy Aero glass to neon Synthwave, picked in Settings and applied at once.
+
+### New Features
+- Skins: Choose ModIt, Frutiger Aero, Synthwave, Cyberhacker, Very Dark, Light or Kawaii in Settings, Appearance, Skin.
+- Skin Previews: Each skin's tile is a small preview drawn in that skin; your choice applies everywhere and is remembered.
+
 ## 2026-12-24 · Thunderstore updates and clicks
 Version: 0.8.0-alpha
 Summary: Thunderstore mods can be updated and switched between versions again, and every choice you make clicks softly.
