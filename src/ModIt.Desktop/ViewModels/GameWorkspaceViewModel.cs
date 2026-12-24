@@ -402,13 +402,31 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
     }
 
-    /// <summary>Every mod installed for this game, one folder each under its own name (links to ModIt's copies).</summary>
+    /// <summary>The selected modlist's mods: one folder per mod in it, its files (no links pretending to be files).</summary>
     [RelayCommand]
-    private async Task OpenModsFolder()
+    private Task OpenModsFolder() => OpenInModlist(mods: true);
+
+    /// <summary>The selected modlist's own folder (Games\&lt;Game&gt;\&lt;Modlist&gt;).</summary>
+    [RelayCommand]
+    private Task OpenModlistFolder() => OpenInModlist(mods: false);
+
+    private async Task OpenInModlist(bool mods)
     {
+        if (SelectedProfile is not { } profile)
+        {
+            return;
+        }
+
         try
         {
-            var folder = await Task.Run(() => Services.Core.MakeModsFolder(_gameId));
+            var folder = await Task.Run(() =>
+            {
+                var core = Services.Core;
+                core.SyncModlistDirectory(_gameId, profile.Name); // up to date (and made, for a modlist from before)
+                var modlist = core.ModlistDirectoryOf(_gameId, profile.Name);
+                var game = core.ResolveGame(_gameId);
+                return mods && core.LayoutOf(game).ModsFolder is { } name ? Path.Combine(modlist, name) : modlist;
+            });
             if (OperatingSystem.IsWindows())
             {
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = false });
@@ -416,12 +434,47 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ModIt.Core.ModItException)
         {
-            Services.Notifications.Show(NotificationLevel.Error, "Couldn't open the mods folder", ex.Message);
+            Services.Notifications.Show(NotificationLevel.Error, "Couldn't open the folder", ex.Message);
+        }
+    }
+
+    /// <summary>Renames the selected modlist (and its folder).</summary>
+    [RelayCommand]
+    private async Task RenameModlist()
+    {
+        if (SelectedProfile is not { } profile || await Services.Dialogs.PromptAsync("Rename modlist", "New name", profile.Name) is not { Length: > 0 } name ||
+            name.Trim() == profile.Name)
+        {
+            return;
+        }
+
+        var outcome = await Services.Jobs.Run($"Rename {profile.Name}", (core, _, _) => core.RenameProfile(_gameId, profile.Name, name));
+        if (outcome.Succeeded)
+        {
+            await LoadAsync();
+            SelectedProfile = Profiles.FirstOrDefault(p => p.Id == profile.Id) ?? SelectedProfile;
+        }
+    }
+
+    /// <summary>A copy of the selected modlist, with its own folder (its immutable files shared, mutable ones its own).</summary>
+    [RelayCommand]
+    private async Task DuplicateModlist()
+    {
+        if (SelectedProfile is not { } profile || await Services.Dialogs.PromptAsync("Duplicate modlist", "Name of the copy", profile.Name + " (copy)") is not { Length: > 0 } name)
+        {
+            return;
+        }
+
+        var outcome = await Services.Jobs.Run($"Duplicate {profile.Name}", (core, progress, ct) => core.DuplicateProfile(_gameId, profile.Name, name.Trim(), progress, ct));
+        if (outcome.Succeeded)
+        {
+            await LoadAsync();
+            SelectedProfile = Profiles.FirstOrDefault(p => p.Name == name.Trim()) ?? SelectedProfile;
         }
     }
 
     [RelayCommand]
-    private void OpenModlistFolder()
+    private void OpenRootDirectory()
     {
         if (OperatingSystem.IsWindows() && Directory.Exists(ModlistFolderPath))
         {
@@ -1500,7 +1553,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
         if (SelectedProfile is null)
         {
-            var created = await Services.Jobs.Run("Create profile", (core, _, _) => core.CreateProfile(_gameId, "Default"));
+            var created = await Services.Jobs.Run("Create profile", (core, progress, ct) => core.CreateProfile(_gameId, "Default", progress: progress, cancellationToken: ct));
             if (!created.Succeeded)
             {
                 return;
@@ -1994,7 +2047,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public ObservableCollection<ProfileRow> Profiles { get; } = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasProfile), nameof(SelectedProfileIsDeployed), nameof(HeroTitle), nameof(CanDeleteModlist))]
+    [NotifyPropertyChangedFor(nameof(HasProfile), nameof(SelectedProfileIsDeployed), nameof(HeroTitle), nameof(CanDeleteModlist), nameof(CanDuplicateModlist), nameof(HasModsFolder))]
     [NotifyCanExecuteChangedFor(nameof(DeployCommand), nameof(InstallFromFileCommand))]
     public partial ProfileRow? SelectedProfile { get; set; }
 
@@ -2264,7 +2317,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             return;
         }
 
-        var outcome = await Services.Jobs.Run("Create profile", (core, _, _) => core.CreateProfile(_gameId, name));
+        var outcome = await Services.Jobs.Run("Create profile", (core, progress, ct) => core.CreateProfile(_gameId, name, progress: progress, cancellationToken: ct));
         if (outcome.Succeeded)
         {
             _suppressProfileReload = true;
@@ -2485,6 +2538,12 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     /// <summary>A game with one folder: its modlists are profiles, so one can be deleted here.</summary>
     public bool CanDeleteModlist => GroupKey is null && SelectedProfile is not null;
+
+    /// <summary>Duplicating makes a new modlist of this game (not for a game whose modlists are separate installations).</summary>
+    public bool CanDuplicateModlist => CanDeleteModlist && !IsManaged;
+
+    /// <summary>The game keeps a mods folder in each modlist folder (not one whose modlist folder is the game instance itself).</summary>
+    public bool HasModsFolder => SelectedProfile is not null && Services.Core.LayoutOf(Services.Core.ResolveGame(_gameId)).ModsFolder is not null;
 
     [RelayCommand]
     private async Task DeleteModlist()

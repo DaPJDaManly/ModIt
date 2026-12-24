@@ -121,7 +121,8 @@ public sealed class EngineTests : IDisposable
         var target = Path.Combine(_env.GameDir, "Data", "a.txt");
 
         App.Deploy(TestEnv.GameId, "links");
-        Assert.Equal(2, platform.GetHardLinkCount(target));
+        // The stored copy, the deployed file, and each modlist's mods folder (Games\<Game>\<Modlist>\mods\A): one file on disk.
+        Assert.Equal(4, platform.GetHardLinkCount(target));
 
         var report = App.Deploy(TestEnv.GameId, "copies");
         Assert.Equal(1, platform.GetHardLinkCount(target));
@@ -185,7 +186,7 @@ public sealed class EngineTests : IDisposable
 
         Assert.Single(report.Quarantined);
         Assert.False(File.Exists(Path.Combine(_env.GameDir, "Data", "config.ini")));
-        var kept = Directory.GetFiles(App.Paths.OverwriteDir, "config.ini", SearchOption.AllDirectories);
+        var kept = Directory.GetFiles(Path.Combine(App.ModlistDirectoryOf(TestEnv.GameId, "p"), "overwrite"), "config.ini", SearchOption.AllDirectories); // that modlist's overwrite folder
         Assert.Equal("user edited", File.ReadAllText(Assert.Single(kept)));
     }
 
@@ -242,8 +243,14 @@ public sealed class EngineTests : IDisposable
         App.AddModToProfile(TestEnv.GameId, "p", "A");
         App.Deploy(TestEnv.GameId, "p");
 
-        // Editing a hard-linked file in place also changes the staged copy (same file on disk).
-        File.WriteAllText(Path.Combine(_env.GameDir, "Data", "a.txt"), "edited in place");
+        // A deployed hard link shares the stored copy's read-only flag: editing it in place is refused...
+        var deployed = Path.Combine(_env.GameDir, "Data", "a.txt");
+        Assert.Throws<UnauthorizedAccessException>(() => File.WriteAllText(deployed, "edited in place"));
+        Assert.True(App.Verify(TestEnv.GameId, repair: false).Healthy);
+
+        // ...but a program that forces it (clearing the flag) changes the stored copy too (same file on disk): Verify finds it.
+        File.SetAttributes(deployed, FileAttributes.Normal);
+        File.WriteAllText(deployed, "edited in place");
 
         var report = App.Verify(TestEnv.GameId, repair: false);
         Assert.False(report.Healthy);
@@ -254,8 +261,9 @@ public sealed class EngineTests : IDisposable
         var repaired = App.Verify(TestEnv.GameId, repair: true);
         Assert.NotEmpty(repaired.RepairActions);
         Assert.Equal("pristine", _env.ReadGameFile("Data/a.txt"));
+        Assert.True(File.GetAttributes(deployed).HasFlag(FileAttributes.ReadOnly)); // the repaired copy is immutable again
         Assert.True(App.Verify(TestEnv.GameId, repair: false).Healthy);
-        Assert.Single(Directory.GetFiles(App.Paths.OverwriteDir, "a.txt", SearchOption.AllDirectories)); // edit preserved
+        Assert.Single(Directory.GetFiles(Path.Combine(App.ModlistDirectoryOf(TestEnv.GameId, "p"), "overwrite"), "a.txt", SearchOption.AllDirectories)); // edit preserved
     }
 
     [Fact]

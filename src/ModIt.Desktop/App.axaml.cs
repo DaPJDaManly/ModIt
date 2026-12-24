@@ -84,6 +84,21 @@ public partial class App : Application
                 {
                     await vm.CheckRecoveryAsync();
                     await Task.Run(services.RefreshGameTypesAsync);
+
+                    // Once per data folder: the Games layout (documentation/DIRECTORY_ARCHITECTURE.md). It needs the game
+                    // types loaded, and comes before the pages read any folder. What it can't finish now, it finishes next time.
+                    if (core.NeedsDirectoryUpgrade)
+                    {
+                        window.Splash.Hold("Moving your games and modlists into ModIt's Games folder…");
+                    }
+
+                    var layout = await Task.Run(() => core.UpgradeDirectories());
+                    window.Splash.Hold(null);
+                    if (!layout.Complete)
+                    {
+                        services.Notifications.Show(NotificationLevel.Warning, "Some folders couldn't move to ModIt's Games folder yet",
+                            string.Join(" ", layout.Problems.Take(3)) + " ModIt keeps using them where they are and tries again next time.");
+                    }
                     if (vm.CurrentPage is not null)
                     {
                         await vm.CurrentPage.LoadAsync();

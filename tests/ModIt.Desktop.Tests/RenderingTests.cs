@@ -233,7 +233,7 @@ public sealed class RenderingTests : IDisposable
     {
         var blocks = new GroupedGameTypes();
         using var env = new DesktopTestEnv(gameTypes: blocks);
-        Directory.CreateDirectory(Path.Combine(env.Root, "home", "games", "BlockGame", "Install"));
+        Directory.CreateDirectory(Path.Combine(env.Root, "home", "runtimes", "BlockGame", "Install"));
         blocks.Official = new ModIt.Core.GameArtworkFiles(Path.Combine(AppContext.BaseDirectory, "art", "game.png"), RenderLogo(Path.Combine(env.Root, "logo.png")), null);
         var type = blocks.GameTypes[0];
         foreach (var (id, name, loader) in new[] { ("fab", "Speedy Fabric", "fabric"), ("neo", "Create Pack", "neoforge"), ("van", "Plain", "fabric") })
@@ -510,7 +510,7 @@ public sealed class RenderingTests : IDisposable
         ModIt.Core.GameTypeDescriptor anyFolder = new("test.folders", "folder", "Any Folder", "Any folder.", new Dictionary<string, string> { ["game"] = "" }, "folder");
         blocks = new GroupedGameTypes { GameTypes = [blocks.GameTypes[0], storeGame, anyFolder] };
         using var env = new DesktopTestEnv(gameTypes: blocks);
-        Directory.CreateDirectory(Path.Combine(env.Root, "home", "games", "BlockGame", "Install"));
+        Directory.CreateDirectory(Path.Combine(env.Root, "home", "runtimes", "BlockGame", "Install"));
         blocks.Official = new ModIt.Core.GameArtworkFiles(Path.Combine(AppContext.BaseDirectory, "art", "game.png"), RenderLogo(Path.Combine(env.Root, "logo.png")), null);
         var blockType = blocks.GameTypes[0];
         var instance = Path.Combine(env.Root, "instances", "fab");
@@ -578,7 +578,7 @@ public sealed class RenderingTests : IDisposable
         var blockTile = games.Games.Single(g => g.Name == "Block Game: Java Edition");
         games.BrowseLocalFilesCommand.Execute(folderTile);
         games.BrowseLocalFilesCommand.Execute(blockTile);
-        Assert.Equal([folder, env.Core.ManagedRoot(blockType)], env.Dialogs.OpenedFolders.Select(Path.GetFullPath));
+        Assert.Equal([folder, env.Core.ManagedInstances(blockType)], env.Dialogs.OpenedFolders.Select(Path.GetFullPath)); // Games\<type>: its modlists
 
         // Remove game: a game of setups removes all of them (here keeping their folders); a game with one folder asks first.
         env.Dialogs.Choices.Enqueue(1);

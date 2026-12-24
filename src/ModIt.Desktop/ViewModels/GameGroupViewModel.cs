@@ -229,7 +229,7 @@ internal static class GameAdding
             return false;
         }
 
-        var outcome = await services.Jobs.Run($"Create {name}", (core, _, _) => core.CreateProfile(gameId, name));
+        var outcome = await services.Jobs.Run($"Create {name}", (core, progress, ct) => core.CreateProfile(gameId, name, progress: progress, cancellationToken: ct));
         if (outcome.Succeeded)
         {
             services.Navigator.OpenGame(gameId, name);

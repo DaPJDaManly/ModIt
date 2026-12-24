@@ -64,12 +64,21 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         LaunchPrograms = g.LaunchPrograms.Where(p => g.Roots.ContainsKey(p.Root) && (p.Tool is null || g.Tools.Any(t => t.Id == p.Tool)) && System.Text.RegularExpressions.Regex.IsMatch(p.Exe, @"^[A-Za-z0-9 _.()+-]{1,80}\.exe$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) && p.Name.Length is > 0 and <= 40)
                             .Take(4).Select(p => new LaunchProgram(p.Root, p.Exe, p.Name) { Tool = p.Tool }).ToList(),
                         // Only a plain program name and simple relative patterns: nothing outside the game folder.
+                        ModlistLayout = g.ModlistLayout is { } ml
+                            ? new ModlistLayoutSpec(
+                                ml.Folders.Select(Clean).Where(f => f.Length is > 0 and <= 80 && SafeRelative(f)).Distinct(StringComparer.OrdinalIgnoreCase).Take(16).ToList(),
+                                ml.ModsFolder is { } mods && Clean(mods) is { Length: > 0 and <= 40 } m && !m.Contains('/') && SafeRelative(m) ? m : null,
+                                ml.ProfileFiles.Where(p => g.Roots.ContainsKey(p.Root) && SafeRelative(Clean(p.Path)) && SafeRelative(Clean(p.To))).Take(8)
+                                    .Select(p => new ProfileFileSpec(p.Root, Clean(p.Path), Clean(p.To))).ToList(),
+                                ml.CopyPatterns.Select(Clean).Where(p => p.Length is > 0 and <= 120 && SafeRelative(p.Replace("*", "x", StringComparison.Ordinal))).Distinct().Take(32).ToList())
+                            : null,
                         ModlistFolder = g.ModlistFolder is { } mf && g.Roots.Values.Contains("") && // the game folder itself is one of its roots
                                         System.Text.RegularExpressions.Regex.IsMatch(mf.Executable, @"^[A-Za-z0-9 _.()+-]{1,80}\.exe$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
                             ? new ModlistFolderSpec(mf.Executable, mf.Link.Select(l => l.Replace('\\', '/').Trim('/'))
                                 .Where(l => l.Length is > 0 and <= 120 && SafeRelative(l.Replace("*", "x", StringComparison.Ordinal))).Distinct().Take(16).ToList())
                             : null,
                     });
+
                     readFolders[$"{plugin.Id}:{g.GameType}"] = (g.Artwork?.ReadFolders ?? []).Select(f => f.Replace('\\', '/').Trim('/'))
                         .Where(f => f.Length is > 0 and <= 100 && !f.Split('/').Any(s => s is "" or "." or "..") && !f.Contains(':')).Take(5).ToList();
                 }
@@ -142,6 +151,9 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
             }
         }
     }
+
+    /// <summary>A plugin's relative path with "/" between folders and none at either end.</summary>
+    private static string Clean(string path) => path.Replace('\\', '/').Trim('/');
 
     private static bool SafeRelative(string path) =>
         path.Length is > 0 and <= 200 && !Path.IsPathRooted(path) && !path.Contains(':', StringComparison.Ordinal) &&

@@ -105,6 +105,16 @@ public sealed class SkyrimSEGame : GamePlugin
                 // Each modlist plays from its own copy of the game folder (SKSE, ENB and DLLs go there, never into Steam's
                 // folder). The archives and videos never change, so they're hard links to Steam's; the rest is copied.
                 ModlistFolder = new ModlistFolderDto("SkyrimSE.exe") { Link = ["Data/*.bsa", "Data/Video/*"] },
+                // Games\Skyrim Special Edition\<Modlist>\: root\ (its game copy), mods\<Mod>\, profiles\ (its plugins.txt),
+                // overwrite\ (files ModIt took out after something changed them). Plugins and configs are private copies:
+                // tools (xEdit cleaning, configurators) change them in place.
+                ModlistLayout = new ModlistLayoutDto
+                {
+                    Folders = ["profiles", "overwrite"],
+                    ModsFolder = "mods",
+                    ProfileFiles = [new ProfileFileDto("local", "Plugins.txt", "profiles/plugins.txt")],
+                    CopyPatterns = ["*.esp", "*.esm", "*.esl", "*.ini", "*.json", "*.toml", "*.yaml", "*.yml", "*.cfg", "*.txt"],
+                },
                 ManagerImport = new ManagerImportDto("Mod Organizer 2 or Vortex", "Choose the Mod Organizer 2 instance folder (the one with ModOrganizer.ini), or Vortex's Mod Staging Folder"),
             },
         ]));

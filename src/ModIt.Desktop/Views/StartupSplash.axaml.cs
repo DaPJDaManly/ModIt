@@ -78,7 +78,13 @@ public partial class StartupSplash : UserControl
             IsVisible = true;
             Focus();
             _guard = new DispatcherTimer { Interval = TimeSpan.FromSeconds(StartupChoreography.MaxWait + 3) };
-            _guard.Tick += (_, _) => Finish(); // in case frames never come
+            _guard.Tick += (_, _) =>
+            {
+                if (!_held)
+                {
+                    Finish(); // in case frames never come (not while ModIt holds it on purpose)
+                }
+            };
             _guard.Start();
             if (TopLevel.GetTopLevel(this) is { } top)
             {
@@ -106,10 +112,23 @@ public partial class StartupSplash : UserControl
     /// <summary>ModIt has loaded: hand over once the identity has been shown (at once if it already has).</summary>
     public void MarkReady() => _ready = true;
 
-    /// <summary>A click or a key: hand over now.</summary>
+    /// <summary>
+    /// While ModIt does something the app mustn't be used during (e.g. moving folders to a new layout, once): the identity
+    /// stays, with <paramref name="message"/> beneath it, and neither the time limit nor a key hands over. Null: done.
+    /// </summary>
+    public void Hold(string? message)
+    {
+        _held = message is not null;
+        Status.Text = message ?? "";
+        Status.IsVisible = message is not null;
+    }
+
+    private bool _held;
+
+    /// <summary>A click or a key: hand over now (not while held).</summary>
     public void Skip()
     {
-        if (IsRunning && _fadeFrom is null)
+        if (IsRunning && _fadeFrom is null && !_held)
         {
             _fadeFrom = Math.Max(Elapsed, 0);
         }
@@ -132,7 +151,7 @@ public partial class StartupSplash : UserControl
             }
 
             var t = Elapsed;
-            if (_fadeFrom is null && ((_ready && t >= StartupChoreography.HoldEnd) || t >= StartupChoreography.MaxWait))
+            if (_fadeFrom is null && !_held && ((_ready && t >= StartupChoreography.HoldEnd) || t >= StartupChoreography.MaxWait))
             {
                 _fadeFrom = t;
             }

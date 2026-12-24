@@ -30,12 +30,17 @@ public interface IPlatform
     int GetHardLinkCount(string path);
 
     /// <summary>
-    /// Makes <paramref name="linkPath"/> a folder that shows <paramref name="targetDirectory"/>'s contents (a directory
-    /// junction on Windows): nothing is copied. False, with a reason, when it can't (the default here).
+    /// Deletes a file even if it's read-only, without changing the read-only flag of other hard links to it (they share
+    /// it: clearing it to delete one link would make ModIt's stored copy writable). The default clears the flag first.
     /// </summary>
-    bool TryCreateJunction(string linkPath, string targetDirectory, out string? failureReason)
+    void DeleteFileKeepingLinks(string path)
     {
-        failureReason = "folder links aren't available on this platform";
-        return false;
+        var attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.ReadOnly) != 0)
+        {
+            File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+        }
+
+        File.Delete(path);
     }
 }

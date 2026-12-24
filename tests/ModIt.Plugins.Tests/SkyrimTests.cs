@@ -158,6 +158,10 @@ public sealed class SkyrimTests : IAsyncDisposable
         var steamFolder = game;
         game = core.ModlistFolderOf("skyrimse", "Main").Path;
         Assert.True(File.Exists(Path.Combine(game, "SkyrimSE.exe")));
+        var modlistFolder = core.ModlistDirectoryOf("skyrimse", "Main"); // Games\Skyrim Special Edition\Main
+        Assert.Equal(Path.Combine(modlistFolder, "root"), game); // its root directory inside it
+        Assert.True(Directory.Exists(Path.Combine(modlistFolder, "mods", "SKSE")) && Directory.Exists(Path.Combine(modlistFolder, "overwrite")));
+        Assert.Equal(File.ReadAllText(Path.Combine(local, "Plugins.txt")), File.ReadAllText(Path.Combine(modlistFolder, "profiles", "plugins.txt"))); // its own load order
 
         Assert.True(File.Exists(Path.Combine(game, "Data", "MasterMod.esm")), "wrapper folder + Data folder mapped into Data");
         Assert.True(File.Exists(Path.Combine(game, "Data", "textures", "m.dds")));

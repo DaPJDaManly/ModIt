@@ -230,12 +230,9 @@ its own. There's no separate profile picker.
   program (SKSE, ENB, DLLs). Steam's game folder stays exactly as Steam installed it. **Play**, SKSE and the tools
   (LOOT, xEdit and so on) all use the deployed modlist's folder. The large archives (`.bsa`) and videos are shared
   with Steam's copies on the same drive, so a copy takes little space; the program, the master files and the rest
-  are real copies, so a tool that edits them in a modlist's folder never changes Steam's. The folders are next to
-  ModIt's data, or in `ModIt Modlist Folders` at the top of the game's drive when ModIt's data is on another drive.
-  Deleting a modlist deletes its folder. **Open root directory** (in the game page's **⋯** menu, under **Open game
-  folder**) opens the selected modlist's folder. **Open mods folder**, just below, opens a folder with every mod installed for the
-  game, one folder each under its own name (links to ModIt's copies, so they take no space; inside each mod, `data` is
-  for the game's data folder and `game` for files next to its program). Look, don't change: manage mods in ModIt. The game's **Settings** shows where the selected modlist plays from (with
+  are real copies, so a tool that edits them in a modlist's folder never changes Steam's. That copy is the modlist's
+  `root` folder (see **Games folder** below). Deleting a modlist deletes its folder. **Open root directory** (in the game
+  page's **⋯** menu) opens the selected modlist's game copy, and **Open mods folder** its `mods` folder. The game's **Settings** shows where the selected modlist plays from (with
   **Open folder**) and has the switch to turn this off, which puts modlists back into the game folder at their next
   deploy. Mods you had already deployed into Steam's folder move out at the next deploy. Steam needs to be running
   when you play, as usual.
@@ -276,6 +273,28 @@ The same problems show on the **Overview** before you deploy. Each says what's w
 After a fix, the Overview checks again. Deploy (or press Play) to apply the changes to the game folder. Mods added from a file can't be checked with the site, but their jars are still read. With hundreds of mods it takes a minute or two, because Modrinth limits how fast it can be asked.
 
 If files ModIt deployed have been removed from the game folder since (by hand or by another program), **Play** says so and offers to put them back from the library before starting. Otherwise mods would be missing the libraries they need.
+
+### Games folder
+
+Everything ModIt makes for your games is in one place: `Games` inside the data folder. It's empty until you add a game;
+each game gets its own folder (`Games\Skyrim Special Edition`), and each modlist you create or import gets its own
+folder inside it with only that modlist's files, laid out for that game:
+
+- **Skyrim and Morrowind:** `root` (the modlist's copy of the game), `mods` (one folder per mod in the modlist),
+  `profiles` (its load order: `plugins.txt`, or `openmw.cfg` for Morrowind) and `overwrite` (files tools made).
+- **Minecraft:** the modlist is the instance itself: `mods`, `config`, `resourcepacks`, `shaderpacks` and what the game
+  adds. The files all instances share (versions, libraries) are in `runtimes\Minecraft`.
+- **R.E.P.O.:** `root`, `mods` and `overwrite`. **Other games:** `mods` and `overwrite`.
+
+Mod files are hard links to ModIt's stored copy (no extra space, and read-only so the stored copy can't be changed by
+accident); settings files (`.ini`, `.json`, plugin files and the like) are each modlist's own copy. On another drive,
+where links can't reach, they're copies. In a modlist's **⋯** menu, **Open modlist folder**, **Rename this modlist…**
+and **Duplicate this modlist…** keep these folders in step, and adding or removing a mod updates `mods` at once.
+Removing a game deletes its folder in `Games`, never the game itself. Look, don't change: manage mods in ModIt.
+
+Updating from an earlier ModIt moves your existing folders here once, at startup (the logo stays while it does).
+Nothing is deleted that isn't moved first; if something can't move yet (a file in use), ModIt says so and finishes the
+next time.
 
 ## 4. Sharing setups (modlists)
 
@@ -364,7 +383,7 @@ own work, or mods you have permission to share.
 
 ## 7. Where things are
 
-- **Data folder:** `%LOCALAPPDATA%\ModIt` holds the library, mod store, backups, operation journal and plugins. Start ModIt with `--home <folder>` to use another location. Don't put it in a cloud-synced folder.
+- **Data folder:** `%LOCALAPPDATA%\ModIt` holds the library, mod store, backups, operation journal and plugins, and `Games` (each game's and modlist's folders). Start ModIt with `--home <folder>` to use another location. Don't put it in a cloud-synced folder.
 - **Your game folders:** they only contain what you deployed, and **Restore game folder** removes it.
 
 ## 8. Not there yet

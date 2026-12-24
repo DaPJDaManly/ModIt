@@ -452,7 +452,7 @@ public sealed class DeploymentExecutor(
         return false;
     }
 
-    private static void PerformRestore(OpRow op, DeploymentReport report)
+    private void PerformRestore(OpRow op, DeploymentReport report)
     {
         DeleteIfExists(op.Target + TempSuffix);
         if (File.Exists(op.Target))
@@ -555,7 +555,7 @@ public sealed class DeploymentExecutor(
 
     // ------------------------------------------------------------------ helpers
 
-    private static void CopyAtomically(string source, string target)
+    private void CopyAtomically(string source, string target)
     {
         var temp = target + TempSuffix;
         DeleteIfExists(temp);
@@ -569,18 +569,10 @@ public sealed class DeploymentExecutor(
         File.Move(temp, target);
     }
 
-    private static void DeleteFile(string path)
-    {
-        var attributes = File.GetAttributes(path);
-        if ((attributes & FileAttributes.ReadOnly) != 0)
-        {
-            File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
-        }
+    /// <summary>Deletes a deployed file; a hard link's removal leaves the read-only flag of ModIt's stored copy as it is.</summary>
+    private void DeleteFile(string path) => platform.DeleteFileKeepingLinks(path);
 
-        File.Delete(path);
-    }
-
-    private static void DeleteIfExists(string path)
+    private void DeleteIfExists(string path)
     {
         if (File.Exists(path))
         {

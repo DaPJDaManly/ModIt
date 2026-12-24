@@ -14,6 +14,9 @@ public sealed record GameTypeDescriptor(
     /// <summary>Set when each modlist plays from its own copy of the game folder (see ModlistFolders.cs).</summary>
     public ModlistFolderSpec? ModlistFolder { get; init; }
 
+    /// <summary>What each modlist's folder holds besides its game copy (null: the default; see GameDirectories.cs).</summary>
+    public ModlistLayoutSpec? ModlistLayout { get; init; }
+
     /// <summary>Steam app id used to find the installation automatically.</summary>
     public string? SteamAppId { get; init; }
 
@@ -321,6 +324,16 @@ public sealed record GameTool(string Id, string Name, string Description)
 /// </summary>
 /// <summary>A modlist's own copy of the game folder: the game's program, and the files shared with the store's copy as hard links.</summary>
 public sealed record ModlistFolderSpec(string Executable, IReadOnlyList<string> Link);
+
+/// <summary>A modlist folder's layout: its folders, its mods folder, the generated files it keeps, and mutable file patterns.</summary>
+public sealed record ModlistLayoutSpec(IReadOnlyList<string> Folders, string? ModsFolder, IReadOnlyList<ProfileFileSpec> ProfileFiles, IReadOnlyList<string> CopyPatterns)
+{
+    /// <summary>For games whose plugin doesn't say: the modlist's mods (one folder each) and an overwrite folder.</summary>
+    public static ModlistLayoutSpec Default { get; } = new(["overwrite"], "mods", [], []);
+}
+
+/// <summary>A generated file the modlist keeps its own copy of.</summary>
+public sealed record ProfileFileSpec(string Root, string Path, string To);
 
 public sealed record LaunchProgram(string Root, string Exe, string Name)
 {

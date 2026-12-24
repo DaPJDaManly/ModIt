@@ -116,6 +116,12 @@ public sealed record GameTypeInfo
     /// the game's program (script extenders, graphics injectors, DLLs), never go into the store's game folder.
     /// </summary>
     public ModlistFolderDto? ModlistFolder { get; init; }
+
+    /// <summary>
+    /// What each modlist's folder (Games\&lt;Game&gt;\&lt;Modlist&gt;) holds for this game, besides its own copy of the game
+    /// folder (ModlistFolder). Null: ModIt's default (the modlist's mods, one folder each, and an overwrite folder).
+    /// </summary>
+    public ModlistLayoutDto? ModlistLayout { get; init; }
     /// <summary>Programs people use with this game (e.g. a load-order sorter): ModIt downloads, keeps and starts them.</summary>
     public IReadOnlyList<GameToolDto> Tools { get; init; } = [];
 
@@ -156,8 +162,8 @@ public sealed record GameTypeInfo
     public IReadOnlyList<GameViewDto> Views { get; init; } = [];
 
     /// <summary>
-    /// Set when ModIt can create installations of this game itself (game/setup): it keeps a folder named Folder in its
-    /// data folder, with one shared "Install" folder and one folder per installation under "Instances".
+    /// Set when ModIt can create installations of this game itself (game/setup): each is one modlist, in its own folder in
+    /// Games\Folder, and they share one runtime ("Install") in ModIt's internal runtimes\Folder.
     /// </summary>
     public ManagedGameDto? Managed { get; init; }
 
@@ -925,6 +931,27 @@ public sealed record GameToolDto(string Id, string Name, string Description)
 /// A program that starts the game; Name is what to call it. Exe is a file name at the top of Root, or, with Tool set,
 /// next to that tool's program once ModIt has downloaded it (e.g. a replacement engine kept as a tool).
 /// </summary>
+/// <summary>
+/// A modlist folder's layout. <see cref="Folders"/>: folders it needs (relative, "/" between folders), made with it.
+/// <see cref="ModsFolder"/>: where each of its mods' files go, one folder per mod (hard links to ModIt's stored copies);
+/// null: none (e.g. when the modlist folder is the game's instance, its mods already in place). <see cref="ProfileFiles"/>:
+/// generated files the modlist keeps its own copy of after each deploy (e.g. its load order). <see cref="CopyPatterns"/>:
+/// mod files games or tools change in place (plugins, configs), deployed as the modlist's private copies, never links.
+/// </summary>
+public sealed record ModlistLayoutDto
+{
+    public IReadOnlyList<string> Folders { get; init; } = [];
+
+    public string? ModsFolder { get; init; }
+
+    public IReadOnlyList<ProfileFileDto> ProfileFiles { get; init; } = [];
+
+    public IReadOnlyList<string> CopyPatterns { get; init; } = [];
+}
+
+/// <summary>A generated file (<paramref name="Path"/> in root <paramref name="Root"/>) kept in the modlist folder at <paramref name="To"/>.</summary>
+public sealed record ProfileFileDto(string Root, string Path, string To);
+
 /// <summary>
 /// How a modlist's own copy of the game folder is made and started: <paramref name="Executable"/> is the game's program
 /// (in the game folder), which Play starts when no launch program is there. <see cref="Link"/>: patterns (relative to

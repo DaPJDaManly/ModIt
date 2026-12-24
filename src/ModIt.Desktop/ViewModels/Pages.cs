@@ -471,9 +471,7 @@ public sealed partial class GamesViewModel(AppServices services) : PageViewModel
 
         if (Services.Core.Integrations.GameTypes.FirstOrDefault(t => t.Key == game.GroupKey) is { ManagedFolder: not null } type)
         {
-            var root = Services.Core.ManagedRoot(type);
-            var instances = Path.Combine(root, "Instances");
-            return Directory.Exists(instances) ? instances : root;
+            return Services.Core.ManagedInstances(type); // Games\<type>: one folder per modlist
         }
 
         return null;

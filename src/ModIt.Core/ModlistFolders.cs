@@ -103,8 +103,18 @@ public sealed partial class ModItApp
         var fresh = false;
         if (on && !File.Exists(Path.Combine(target, ModlistFolderMarker)))
         {
-            MakeModlistFolder(installation.RootPath, target, spec!, game, profile, progress, cancellationToken);
+            // Its modlist folder first (a modlist from before this layout may not have one), then the game copy inside it.
+            EnsureModlistDirectory(game, installation, profile, gameCopy: true, progress, cancellationToken);
             fresh = true;
+        }
+
+        // A copy from the old layout (outside Games, e.g. on the game's drive), now back to the game's own files: what the
+        // person added there (files the game folder doesn't have) comes along, then it goes.
+        var old = GameFolderKey(game) is { } key && current.TryGetValue(key, out var oldRoot) ? Path.GetFullPath(oldRoot) : null;
+        if (moving && old is not null && File.Exists(Path.Combine(old, ModlistFolderMarker)) && !IsInside(old, GamesRoot) && on)
+        {
+            CarryOverOwnFiles(old, installation.RootPath, target);
+            DeleteFolderQuietly(old);
         }
 
         if (moving)
@@ -130,7 +140,7 @@ public sealed partial class ModItApp
     /// drive only), real copies for everything else. Built under a temporary name and renamed when complete, so a folder
     /// that exists is always whole.
     /// </summary>
-    private void MakeModlistFolder(string source, string target, ModlistFolderSpec spec, GameRow game, ProfileRow profile,
+    private ModlistDirectoryReport MakeModlistFolder(string source, string target, ModlistFolderSpec spec, GameRow game, ProfileRow profile,
         IProgress<JobProgress>? progress, CancellationToken cancellationToken)
     {
         source = Path.GetFullPath(source);
@@ -140,18 +150,17 @@ public sealed partial class ModItApp
         }
 
         var partial = target + ".partial";
-        if (Directory.Exists(partial))
-        {
-            Directory.Delete(partial, recursive: true); // an earlier attempt that didn't finish
-        }
-
-        if (Directory.Exists(target))
-        {
-            Directory.Delete(target, recursive: true); // no marker: never finished, or not complete any more
-        }
+        DeleteTree(partial); // an earlier attempt that didn't finish
+        DeleteTree(target); // no marker: never finished, or not complete any more
 
         Directory.CreateDirectory(partial);
         var canLink = SameVolume(source, Path.GetDirectoryName(target)!);
+        var reasons = new List<string>();
+        if (!canLink && spec.Link.Count > 0)
+        {
+            reasons.Add("The game is on another drive than ModIt's data, so its archives were copied (hard links only work on one drive).");
+        }
+
         var patterns = spec.Link.Select(Glob).ToList();
         var files = Directory.EnumerateFiles(source, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })
             .ToList();
@@ -163,9 +172,17 @@ public sealed partial class ModItApp
             var dest = Path.Combine(partial, rel);
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
             var relKey = rel.Replace(Path.DirectorySeparatorChar, '/');
-            if (canLink && patterns.Any(p => p.IsMatch(relKey)) && Platform.TryCreateHardLink(dest, file, out _))
+            var shareable = canLink && patterns.Any(p => p.IsMatch(relKey));
+            string? reason = null;
+            if (shareable && Platform.TryCreateHardLink(dest, file, out reason))
             {
                 linked++;
+            }
+            else if (shareable && reasons.Count < 20)
+            {
+                reasons.Add($"{relKey}: copied ({reason})");
+                File.Copy(file, dest);
+                copied++;
             }
             else
             {
@@ -190,12 +207,17 @@ public sealed partial class ModItApp
         File.WriteAllText(Path.Combine(partial, ModlistFolderMarker),
             JsonSerializer.Serialize(new FolderMarker(source, profile.Name, Clock.NowMs(), linked, copied)));
         Directory.Move(partial, target);
+        return new ModlistDirectoryReport(linked, copied, reasons);
     }
 
-    /// <summary>After a modlist is deleted: its folder goes too; if it was in use, the roots return to the game folder.</summary>
+    /// <summary>
+    /// After a modlist is deleted: its modlist folder goes (its links released; ModIt's stored mods stay for the others);
+    /// if its game copy was in use, the roots return to the game folder.
+    /// </summary>
     private void RemoveModlistFolder(InstallationRow installation, GameRow game, ProfileRow profile)
     {
         var folder = FolderFor(installation, game, profile);
+        var modlistFolder = ModlistDirectory(game, installation, profile);
         if (GameFolderKey(game) is { } key && RootsOf(installation).TryGetValue(key, out var root) &&
             string.Equals(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar), folder.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
         {
@@ -203,11 +225,12 @@ public sealed partial class ModItApp
             Library.UpdateInstallationRoots(installation.Id, JsonSerializer.Serialize(roots));
         }
 
-        if (File.Exists(Path.Combine(folder, ModlistFolderMarker)) || Directory.Exists(folder + ".partial"))
+        if (!GameDefinition.FromJson(game.DefinitionJson).Managed && File.Exists(Path.Combine(modlistFolder, ModlistMarker)))
         {
-            DeleteFolderQuietly(folder);
-            DeleteFolderQuietly(folder + ".partial");
+            DeleteFolderQuietly(modlistFolder);
         }
+
+        DeleteFolderQuietly(modlistFolder + ".partial");
     }
 
     /// <summary>
@@ -239,27 +262,28 @@ public sealed partial class ModItApp
     private static string? GameFolderKey(GameRow game) =>
         GameDefinition.FromJson(game.DefinitionJson).Roots.FirstOrDefault(r => r.Value.Length == 0).Key;
 
-    /// <summary>
-    /// "&lt;modlist name&gt; [&lt;id&gt;]" under the game's folder of modlist folders; found by its id, so renaming the
-    /// modlist keeps it.
-    /// </summary>
-    private string FolderFor(InstallationRow installation, GameRow game, ProfileRow profile)
+    /// <summary>The modlist's copy of the game folder: "root" in its modlist folder.</summary>
+    private string FolderFor(InstallationRow installation, GameRow game, ProfileRow profile) =>
+        Path.Combine(ModlistDirectory(game, installation, profile), RootFolderName);
+
+    private static bool IsInside(string path, string folder) =>
+        Path.GetFullPath(path).StartsWith(Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Files the person put in an old game copy that the game folder doesn't have: copied into the new one.</summary>
+    private static void CarryOverOwnFiles(string oldCopy, string gameFolder, string newCopy)
     {
-        var parent = Path.Combine(FoldersBase(installation), SafeName(game.DisplayName));
-        var tag = $"[{profile.Uid[^Math.Min(8, profile.Uid.Length)..]}]"; // the id's random end (its start is a timestamp)
-        if (Directory.Exists(parent) && Directory.GetDirectories(parent, "*" + tag).FirstOrDefault(d => !d.EndsWith(".partial", StringComparison.Ordinal)) is { } existing)
+        foreach (var file in Directory.EnumerateFiles(oldCopy, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
         {
-            return Path.GetFullPath(existing);
+            var rel = Path.GetRelativePath(oldCopy, file);
+            if (rel is ModlistFolderMarker or "ModIt modlist folder.txt" or "steam_appid.txt" || File.Exists(Path.Combine(gameFolder, rel)) || File.Exists(Path.Combine(newCopy, rel)))
+            {
+                continue;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(newCopy, rel))!);
+            File.Copy(file, Path.Combine(newCopy, rel));
         }
-
-        return Path.GetFullPath(Path.Combine(parent, $"{SafeName(profile.Name)} {tag}"));
     }
-
-    /// <summary>Beside ModIt's data when that's on the game's drive; otherwise at the top of the game's drive.</summary>
-    private string FoldersBase(InstallationRow installation) =>
-        SameVolume(installation.RootPath, Paths.Home)
-            ? Path.Combine(Paths.Home, "modlist-folders")
-            : Path.Combine(Path.GetPathRoot(Path.GetFullPath(installation.RootPath))!, ModlistFoldersOnDrive);
 
     private bool SameVolume(string a, string b)
     {
@@ -299,14 +323,11 @@ public sealed partial class ModItApp
         return safe.Length == 0 ? "Modlist" : safe.Length > 60 ? safe[..60].TrimEnd() : safe;
     }
 
-    private static void DeleteFolderQuietly(string folder)
+    private void DeleteFolderQuietly(string folder)
     {
         try
         {
-            if (Directory.Exists(folder))
-            {
-                Directory.Delete(folder, recursive: true); // a hard link's removal leaves the store's file alone
-            }
+            DeleteTree(folder); // links released, ModIt's stored copies untouched (read-only flag included)
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

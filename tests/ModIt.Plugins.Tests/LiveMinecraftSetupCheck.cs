@@ -37,7 +37,7 @@ public sealed class LiveMinecraftSetupCheck : IAsyncDisposable
         await games.RefreshAsync();
         var core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), integrations: games);
         var type = games.GameTypes.Single(t => t.PluginId == "modit.game.minecraft");
-        var install = Path.Combine(home, "games", "Minecraft", "Install");
+        var install = Path.Combine(home, "runtimes", "Minecraft", "Install");
 
         core.CreateManagedGame(type, "Live Fabric", "live-fabric", new Dictionary<string, string> { ["loader"] = "fabric", ["gameVersion"] = "1.21.1" });
         core.SetUpManagedGame("live-fabric");

@@ -53,13 +53,22 @@ Each staged file is mapped to `root + relativePath` by the install plan. The cor
 
 **Modlist folders** (`GameTypeInfo.ModlistFolder`): a plugin whose game folder is one of its roots can let each modlist
 play from its own copy of the game folder (`{ executable, link[] }`). The core makes the copy the first time the
-modlist is deployed (in ModIt's data on the game's drive, or `ModIt Modlist Folders` at the drive's top), with hard
+modlist is created (its `root` folder, in `Games\<game>\<modlist>`; see DIRECTORY_ARCHITECTURE.md), with hard
 links for the `link` patterns (large files that never change; same drive only) and real copies for everything else,
 so nothing edited there reaches the store's folder. While a modlist is deployed, the installation's roots that are
 relative to the game folder point at its copy, so deploys, launch programs, Play (the `executable` there, not the
 store launch) and tool `${root:…}` arguments all use it; roots in known folders (e.g. the load-order file in
 LocalAppData) stay shared. Deploying another modlist first returns the current copy to the game's own files. People
 can turn it off per game. The host accepts only a plain `.exe` name and simple relative patterns.
+
+**Modlist layout** (`GameTypeInfo.ModlistLayout`): what each modlist's folder in `Games\<game>\<modlist>` holds for this
+game. `folders` are created empty (e.g. `profiles`, `overwrite`; for a managed type, `mods`, `config`, …); `modsFolder`
+names the folder with one subfolder per mod in the modlist (hard links to the store; none for managed types, whose
+modlist folder is the instance); `profileFiles` (`{ root, path, to }`) are copied from a root into the modlist folder
+after each deploy (e.g. Skyrim's `Plugins.txt` to `profiles/plugins.txt`); `copyPatterns` are files that are copied,
+never linked, both there and when deploying, because the game or its tools rewrite them (`*.ini`, `*.esp`, …). A
+pattern without `/` matches a file name anywhere; `*` stays within one folder. The host refuses unsafe relative paths.
+Without a layout, a game gets `mods` and `overwrite`.
 Files that must name a root's folder (e.g. a config file listing the game's data folder) can: `game/generateFiles`
 gives each root view its `path` too, which is the modlist's copy while it plays from one. Plugins only write it into
 generated files; reading still goes through the handle. Morrowind uses it to point OpenMW's `openmw.cfg` `data=` line

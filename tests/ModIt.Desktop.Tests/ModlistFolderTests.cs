@@ -84,15 +84,15 @@ public sealed class ModlistFolderTests : IDisposable
         var before = Snapshot(_game);
         Assert.True(_core.ModlistFoldersOn("tg"));
         var folder = _core.ModlistFolderOf("tg", "Survival");
-        Assert.False(folder.Exists);
+        Assert.True(folder.Exists && !folder.Active); // made with the modlist, in use once deployed
+        Assert.Equal(Path.Combine(_core.ModlistDirectoryOf("tg", "Survival"), "root"), folder.Path); // the root directory, inside its modlist folder
 
         _core.Deploy("tg", "Survival");
 
         Assert.Equal(before, Snapshot(_game)); // nothing added, removed or changed in the store's folder
         folder = _core.ModlistFolderOf("tg", "Survival");
         Assert.True(folder.Exists && folder.Active);
-        Assert.StartsWith(Path.Combine(_root, "home"), folder.Path); // beside ModIt's data, on the game's drive
-        Assert.Contains("Survival [", Path.GetFileName(folder.Path));
+        Assert.Equal(Path.Combine(_root, "home", "Games", "Test Game", "Survival", "root"), folder.Path); // Games\<Game>\<Modlist>\root
 
         // The game's own files, then the modlist's: game-folder files next to the program, data files in Data.
         Assert.Equal("the game", Read(folder.Path, "Game.exe"));
@@ -193,7 +193,8 @@ public sealed class ModlistFolderTests : IDisposable
     {
         var preview = _core.PreviewDeploy("tg", "Survival");
         Assert.NotEmpty(preview.Plan.Ops);
-        Assert.False(_core.ModlistFolderOf("tg", "Survival").Exists); // a preview makes nothing
+        Assert.False(_core.ModlistFolderOf("tg", "Survival").Active); // a preview moves nothing
+        Assert.False(File.Exists(Path.Combine(_core.ModlistFolderOf("tg", "Survival").Path, "extender_loader.exe")));
     }
 
     [Fact]
@@ -229,39 +230,6 @@ public sealed class ModlistFolderTests : IDisposable
         Assert.Equal(Path.GetFullPath(dir), ModItApp.RootsOf(_core.ResolveInstallation("plain"))["game"]);
     }
 
-    /// <summary>
-    /// The mods folder: every installed mod of the game under its own name, as a folder link to ModIt's copy (no space,
-    /// no copy), remade each time it's opened; removing a link leaves the mod alone.
-    /// </summary>
-    [Fact]
-    public void TheModsFolder_ShowsEveryInstalledMod_ByName_WithoutCopying()
-    {
-        var folder = _core.MakeModsFolder("tg");
-        Assert.Equal(Path.Combine(_root, "home", "mods", "Test Game"), folder);
-        var mods = Directory.GetDirectories(folder).Select(Path.GetFileName).Order().ToList();
-        Assert.Equal(["Extender", "Graphics", "Textures"], mods); // every mod, not only a modlist's
-        foreach (var mod in mods)
-        {
-            Assert.True((new DirectoryInfo(Path.Combine(folder, mod!)).Attributes & FileAttributes.ReparsePoint) != 0, $"{mod}: a link, not a copy");
-        }
-
-        Assert.Equal("loader", Read(folder, "Extender/game/extender_loader.exe")); // files next to the program
-        Assert.Equal("rock", Read(folder, "Textures/data/textures/rock.dds")); // files for the data folder
-        Assert.Contains("Look, don't change", File.ReadAllText(Path.Combine(folder, ModItApp.ModsFolderReadme)));
-
-        // A second install of a mod under another version: both show, each with its version.
-        Install("Graphics", "2", "game", ("d3d11.dll", "enb 2"));
-        Assert.True(Directory.Exists(Path.Combine(_core.MakeModsFolder("tg"), "Textures"))); // remade, no duplicates
-        var again = Directory.GetDirectories(folder).Select(Path.GetFileName).Order().ToList();
-        Assert.Equal(again.Count, again.Distinct().Count());
-        Assert.Contains("Extender", again);
-
-        // Removing a link (as deleting it in Explorer does) leaves ModIt's copy.
-        Directory.Delete(Path.Combine(folder, "Extender"));
-        Assert.Empty(_core.Verify("tg", repair: false).CorruptStagings);
-        Assert.True(Directory.Exists(Path.Combine(_core.MakeModsFolder("tg"), "Extender")));
-    }
-
     /// <summary>The game's Settings show where the selected modlist plays from, and the switch (with MODIT_SCREENSHOTS, a picture).</summary>
     [Fact]
     public Task TheGamesSettings_ShowTheModlistsFolder_AndTheSwitch() => Ui.Run(() =>
@@ -286,18 +254,19 @@ public sealed class ModlistFolderTests : IDisposable
             var more = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<Avalonia.Controls.Button>()
                 .Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "More actions");
             var headers = ((Avalonia.Controls.MenuFlyout)more.Flyout!).Items.OfType<Avalonia.Controls.MenuItem>().Select(i => i.Header as string).ToList();
-            Assert.Equal(headers.IndexOf("Open game folder") + 1, headers.IndexOf("Open root directory"));
+            Assert.Equal(headers.IndexOf("Open game folder") + 1, headers.IndexOf("Open modlist folder"));
+            Assert.Equal(headers.IndexOf("Open modlist folder") + 1, headers.IndexOf("Open root directory"));
             Assert.Equal(headers.IndexOf("Open root directory") + 1, headers.IndexOf("Open mods folder"));
             Assert.True(ws.HasRootDirectory && ws.ModlistFolderExists);
             Assert.StartsWith("This modlist's own game folder", ws.RootDirectoryTip);
-            Assert.True(ws.OpenModlistFolderCommand.CanExecute(null));
+            Assert.True(ws.OpenRootDirectoryCommand.CanExecute(null));
 
-            // A modlist not deployed yet: its folder doesn't exist, so the item is there but greyed out.
+            // A modlist not deployed yet: its root directory was made with it, ready (not in use).
             ws.SelectedProfile = _core.Library.ListProfiles(_core.ResolveInstallation("tg").Id).Single(p => p.Name == "Vanilla Plus");
             Ui.Wait(ws.RefreshProfileAsync());
             Assert.True(ws.HasRootDirectory);
-            Assert.False(ws.ModlistFolderExists);
-            Assert.Equal("Made the first time this modlist is deployed", ws.RootDirectoryTip);
+            Assert.True(ws.ModlistFolderExists);
+            Assert.Contains("ready", ws.ModlistFolderStatus);
             RenderingTests.Capture(window, "modlist-folder-settings");
             RenderingTests.AssertInteractiveControlsLabelled(window, "game settings with modlist folders");
 

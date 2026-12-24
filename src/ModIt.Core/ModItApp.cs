@@ -98,6 +98,7 @@ public sealed partial class ModItApp
         journalDb.Migrate(AppVersion);
 
         Library = new LibraryRepository(libraryDb);
+        paths.OverwriteFolderFor = OverwriteFolderFor; // changed files a deploy takes out go to that modlist's overwrite folder
         Journal = new JournalRepository(journalDb);
         Content = new ContentStore(paths);
         _store = Library.EnsureStore(paths.StoreRoot, platform.GetVolumeId(paths.StoreRoot));
@@ -166,12 +167,21 @@ public sealed partial class ModItApp
         };
         var game = RegisterGame(gameId, displayName, type.PluginId, definition);
         AddInstallation(gameId, installationRoot, type.SteamAppId is null ? null : "steam", type.SteamAppId);
+        GameDirectory(game, create: true); // Games\<Game>, empty until it has a modlist
         return game;
     }
 
-    /// <summary>ModIt's own folder for a managed game type: a shared "Install" folder and "Instances".</summary>
+    /// <summary>
+    /// ModIt's own folder for a managed game type's runtime (its "Install": e.g. a launcher, Java and game versions),
+    /// internal, outside Games. Its installations, one per modlist, are in Games\&lt;type&gt;.
+    /// </summary>
     public string ManagedRoot(GameTypeDescriptor type) =>
-        Path.Combine(Paths.Home, "games", type.ManagedFolder ?? throw new ModItException($"ModIt can't create {type.DisplayName} installations itself."));
+        Path.Combine(Paths.Home, "runtimes", type.ManagedFolder ?? throw new ModItException($"ModIt can't create {type.DisplayName} installations itself."));
+
+    /// <summary>Where a managed game type's installations (its modlists) are: Games\&lt;type&gt;.</summary>
+    public string ManagedInstances(GameTypeDescriptor type) =>
+        MarkedFolder(GamesRoot, GameMarker, $"type:{type.PluginId}:{type.GameType}", type.ManagedFolder!, create: true,
+            folder => WriteMarker(folder, GameMarker, new GameMarkerData($"type:{type.PluginId}:{type.GameType}", type.ManagedFolder!)));
 
     /// <summary>
     /// Creates a new installation in ModIt's folder for the game type (Instances/&lt;name&gt;) and registers it. Call
@@ -191,14 +201,13 @@ public sealed partial class ModItApp
             folderName = "Instance";
         }
 
-        var instances = Path.Combine(ManagedRoot(type), "Instances");
-        var folder = Path.Combine(instances, folderName);
-        for (var n = 2; Directory.Exists(folder); n++)
+        var folder = UniqueChild(ManagedInstances(type), SafeName(folderName), except: null); // Games\<type>\<modlist>
+        Directory.CreateDirectory(folder);
+        foreach (var sub in type.ModlistLayout?.Folders ?? [])
         {
-            folder = Path.Combine(instances, $"{folderName} ({n})");
+            Directory.CreateDirectory(Inside(folder, sub)); // the instance's own folders (e.g. mods, config)
         }
 
-        Directory.CreateDirectory(folder);
         Directory.CreateDirectory(Path.Combine(ManagedRoot(type), "Install"));
         var definition = new GameDefinition
         {
@@ -270,7 +279,7 @@ public sealed partial class ModItApp
         if (deleteFolder)
         {
             var type = Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType);
-            var instances = type?.ManagedFolder is null ? null : Path.GetFullPath(Path.Combine(ManagedRoot(type), "Instances")) + Path.DirectorySeparatorChar;
+            var instances = type?.ManagedFolder is null ? null : Path.GetFullPath(ManagedInstances(type)) + Path.DirectorySeparatorChar;
             foreach (var installation in installations)
             {
                 var folder = Path.GetFullPath(installation.RootPath);
@@ -303,9 +312,18 @@ public sealed partial class ModItApp
             JsonFileEdit.Remove(edit.File, edit.Pointer);
         }
 
+        // Its folder in Games, with its modlist folders (ModIt's, made for it; the app asked first). Not for a managed
+        // type: its folder holds the type's other installations.
+        var gameFolder = definition.Managed ? null : GameDirectory(game, create: false);
+
         foreach (var staging in Library.DeleteGame(game.Id))
         {
             Content.DiscardStaging(staging);
+        }
+
+        if (gameFolder is not null && File.Exists(Path.Combine(gameFolder, GameMarker)))
+        {
+            DeleteFolderQuietly(gameFolder);
         }
     }
 
@@ -1764,7 +1782,13 @@ public sealed partial class ModItApp
 
     // ================================================================ profiles
 
-    public ProfileRow CreateProfile(string gameId, string name, string strategy = Strategies.Hardlink)
+    /// <summary>
+    /// Creates a modlist and its folder (Games\&lt;Game&gt;\&lt;Modlist&gt;, with the game's layout and, for games that
+    /// play from a copy, its copy of the game folder). <paramref name="copyFrom"/>: start with that modlist's mods. If the
+    /// folder can't be made, the modlist isn't kept: nothing half-made remains.
+    /// </summary>
+    public ProfileRow CreateProfile(string gameId, string name, string strategy = Strategies.Hardlink, IProgress<JobProgress>? progress = null,
+        CancellationToken cancellationToken = default, ProfileRow? copyFrom = null)
     {
         Strategies.Validate(strategy);
         var installation = ResolveInstallation(gameId);
@@ -1773,7 +1797,23 @@ public sealed partial class ModItApp
             throw new ModItException($"Profile '{name}' already exists.");
         }
 
-        return Library.InsertProfile(installation.Id, name, strategy);
+        var profile = Library.InsertProfile(installation.Id, name, strategy);
+        try
+        {
+            foreach (var mod in copyFrom is null ? Enumerable.Empty<ProfileModRow>() : Library.ListProfileMods(copyFrom.Id).OrderBy(m => m.Priority))
+            {
+                Library.UpsertProfileMod(profile.Id, mod.ModId, mod.StagingId, mod.Enabled); // lowest first: the same order
+            }
+
+            EnsureModlistDirectory(ResolveGame(gameId), installation, profile, gameCopy: true, progress, cancellationToken);
+        }
+        catch
+        {
+            Library.DeleteProfile(profile.Id);
+            throw;
+        }
+
+        return profile;
     }
 
     /// <summary>
@@ -1822,6 +1862,7 @@ public sealed partial class ModItApp
         }
 
         Library.UpsertProfileMod(p.Id, m.Id, staging.Id, enabled);
+        KeepModsFolderInStep(gameId, p);
     }
 
     public void SetModEnabled(string gameId, string profile, string mod, bool enabled)
@@ -1836,6 +1877,7 @@ public sealed partial class ModItApp
         var p = ResolveProfile(gameId, profile);
         var m = ResolveMod(gameId, mod);
         Library.RemoveProfileMod(p.Id, m.Id);
+        KeepModsFolderInStep(gameId, p);
     }
 
     /// <summary>Moves a mod to a 0-based position in the priority order (0 = lowest priority; last = wins all conflicts).</summary>
@@ -1890,8 +1932,13 @@ public sealed partial class ModItApp
     private (IReadOnlyList<DesiredFile> Desired, IReadOnlyList<FileConflict> Conflicts, GeneratedFiles? Generated) BuildDesired(
         string gameId, InstallationRow installation, ProfileRow profile, bool stageGenerated, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? settingsOverride = null)
     {
-        var resolution = ConflictResolver.Resolve(Library.GetProfileFiles(profile.Id));
+        var resolved = ConflictResolver.Resolve(Library.GetProfileFiles(profile.Id));
         var game = Library.GetGame(installation.GameId);
+        // Files games or tools change in place (the plugin's CopyPatterns) are this modlist's private copies, never links
+        // to ModIt's stored copy (which every modlist using the mod shares).
+        var mutable = LayoutOf(game).CopyPatterns.Select(Pattern).ToList();
+        var resolution = mutable.Count == 0 ? resolved
+            : resolved with { Desired = resolved.Desired.Select(d => mutable.Any(p => p.Matches(d.RelPath)) ? d with { ForceCopy = true } : d).ToList() };
         var definition = GameDefinition.FromJson(game.DefinitionJson);
         var type = definition.GameType is null ? null : Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType);
         if (type is not { GeneratesFiles: true } || !Integrations.IsAvailable(game.PluginId))
@@ -2040,6 +2087,10 @@ public sealed partial class ModItApp
             report.Warnings.Add($"[{d.Severity}] {d.Message}");
         }
 
+        // The modlist folder stays whole (e.g. one from before this layout) and keeps what this deploy generated for it.
+        var game = Library.GetGame(installation.GameId);
+        EnsureModlistDirectory(game, installation, p, gameCopy: false, null, cancellationToken);
+        KeepProfileFiles(game, installation, p);
         return report;
     }
 

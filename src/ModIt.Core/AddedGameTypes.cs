@@ -24,7 +24,7 @@ public sealed partial class ModItApp
         }
     }
 
-    /// <summary>Adds a game type to My Games without creating a setup of it.</summary>
+    /// <summary>Adds a game type to My Games without creating a setup of it; its folder in Games is made (empty).</summary>
     public void AddGameType(string typeKey)
     {
         var all = AddedGameTypes().ToHashSet(StringComparer.Ordinal);
@@ -32,15 +32,29 @@ public sealed partial class ModItApp
         {
             SaveAddedGameTypes(all);
         }
+
+        if (Integrations.GameTypes.FirstOrDefault(t => t.Key == typeKey) is { ManagedFolder: not null } type)
+        {
+            ManagedInstances(type); // Games\<type>, for its modlists
+        }
     }
 
-    /// <summary>Takes a game type off My Games (its setups are removed separately).</summary>
+    /// <summary>Takes a game type off My Games (its setups are removed separately); its folder goes once it has no modlists.</summary>
     public void RemoveGameType(string typeKey)
     {
         var all = AddedGameTypes().ToHashSet(StringComparer.Ordinal);
         if (all.Remove(typeKey))
         {
             SaveAddedGameTypes(all);
+        }
+
+        if (Integrations.GameTypes.FirstOrDefault(t => t.Key == typeKey) is { ManagedFolder: not null } type)
+        {
+            var folder = ManagedInstances(type);
+            if (!Directory.EnumerateFileSystemEntries(folder).Any(e => Path.GetFileName(e) != GameMarker))
+            {
+                DeleteFolderQuietly(folder);
+            }
         }
     }
 

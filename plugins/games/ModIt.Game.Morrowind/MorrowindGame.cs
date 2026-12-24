@@ -73,6 +73,14 @@ public sealed class MorrowindGame : GamePlugin
                 // Each modlist plays from its own copy of the game folder (its Data Files mods go there, and openmw.cfg is
                 // pointed at it). The archives, videos and music never change, so they're hard links to Steam's; the rest is copied.
                 ModlistFolder = new ModlistFolderDto("Morrowind.exe") { Link = ["Data Files/*.bsa", "Data Files/Video/*", "Data Files/Music/*/*"] },
+                // Games\Morrowind\<Modlist>\: root\ (its game copy), mods\<Mod>\, profiles\ (its openmw.cfg), overwrite\.
+                ModlistLayout = new ModlistLayoutDto
+                {
+                    Folders = ["profiles", "overwrite"],
+                    ModsFolder = "mods",
+                    ProfileFiles = [new ProfileFileDto("config", "openmw.cfg", "profiles/openmw.cfg")],
+                    CopyPatterns = ["*.esp", "*.esm", "*.omwaddon", "*.omwgame", "*.omwscripts", "*.ini", "*.cfg", "*.json", "*.toml", "*.yaml", "*.txt"],
+                },
             },
         ]));
 

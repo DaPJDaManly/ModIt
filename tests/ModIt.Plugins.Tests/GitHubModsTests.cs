@@ -301,6 +301,7 @@ public sealed class GitHubModsTests : IAsyncDisposable
         var result = core.InstallFromSource("mygame", Source, "patpack", addToProfile: "Main");
         Assert.Equal(["BepInEx-BepInExPack", "Zehs-REPOLib", "patpack"], result.Steps.Select(s => s.PackageId));
         core.Deploy("mygame", "Main");
+        gameDir = core.ModlistFolderOf("mygame", "Main").Path; // the modlist's root directory: R.E.P.O. plays from its own copy
         Assert.True(File.Exists(Path.Combine(gameDir, "BepInEx", "core", "BepInEx.dll")), "BepInEx from Thunderstore");
         Assert.True(File.Exists(Path.Combine(gameDir, "BepInEx", "plugins", "Zehs-REPOLib", "REPOLib.dll")), "REPOLib from Thunderstore");
         Assert.Equal("patpack", File.ReadAllText(Path.Combine(gameDir, "BepInEx", "plugins", "Patpack", "Patpack.dll"))); // laid out from its manifest

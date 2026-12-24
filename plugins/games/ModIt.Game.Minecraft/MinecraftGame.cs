@@ -41,6 +41,13 @@ public sealed partial class MinecraftGame : GamePlugin
                 Roots = new Dictionary<string, string> { ["instance"] = "" },
                 AddMode = "folder",
                 Managed = new ManagedGameDto("Minecraft", "Modlist"),
+                // Games\Minecraft\<Modlist>\ is the instance: mods\, config\, resourcepacks\, shaderpacks\ (the game adds
+                // saves\, logs\ and the rest when it runs). Mod jars are hard links; configs are private copies.
+                ModlistLayout = new ModlistLayoutDto
+                {
+                    Folders = ["mods", "config", "resourcepacks", "shaderpacks"],
+                    CopyPatterns = ["*.json", "*.json5", "*.toml", "*.cfg", "*.properties", "*.txt", "*.yml", "*.yaml", "*.snbt"],
+                },
                 GeneratesFiles = true, // no files: it checks the mods (requirements, conflicts, loader, Minecraft version) before each deploy
                 ModInfoFiles = JarMetadata, // read from mod-site files to recommend a version by what is inside the jar
                 Documents = Documents, // the server list and options.txt, editable on the Overview

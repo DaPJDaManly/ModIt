@@ -44,8 +44,17 @@ public sealed class ModItPaths
     public string BaselineBlob(string installationUid, string sha256Hex) =>
         Path.Combine(BackupsDir, installationUid, "baseline", sha256Hex);
 
+    /// <summary>
+    /// The overwrite folder of the modlist deployed at an installation (its Games\&lt;Game&gt;\&lt;Modlist&gt;\overwrite), when it
+    /// has one; null: ModIt's shared one. Set by the core.
+    /// </summary>
+    public Func<string, string?>? OverwriteFolderFor { get; set; }
+
+    /// <summary>Where a deployed file someone changed is kept when ModIt takes it out (never deleted).</summary>
     public string QuarantinePath(string installationUid, string txnUid, string rootId, string relPath) =>
-        Path.Combine(OverwriteDir, installationUid, txnUid, rootId, ToOs(relPath));
+        OverwriteFolderFor?.Invoke(installationUid) is { } modlist
+            ? Path.Combine(modlist, txnUid, rootId, ToOs(relPath))
+            : Path.Combine(OverwriteDir, installationUid, txnUid, rootId, ToOs(relPath));
 
     public void EnsureCreated()
     {

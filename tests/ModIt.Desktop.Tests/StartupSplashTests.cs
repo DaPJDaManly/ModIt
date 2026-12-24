@@ -296,6 +296,48 @@ public sealed class StartupSplashTests
         }
     });
 
+    /// <summary>While ModIt moves folders (once, after an update): the identity stays with a note, and a key can't skip it.</summary>
+    [Fact]
+    public Task AHold_KeepsTheIdentity_WithItsNote_UntilReleased() => Ui.Run(() =>
+    {
+        using var env = new DesktopTestEnv();
+        var window = new MainWindow { DataContext = new MainWindowViewModel(env.Services, new DialogHost()), Width = 1320, Height = 840 };
+        window.Show();
+        try
+        {
+            window.Splash.Start(null, reducedMotion: false);
+            window.Splash.Hold("Moving your games and modlists into ModIt's Games folder…");
+            window.Splash.MarkReady();
+            var until = DateTime.UtcNow.AddSeconds(StartupChoreography.HoldEnd + 0.6);
+            while (DateTime.UtcNow < until)
+            {
+                Ui.Pump(TimeSpan.FromMilliseconds(50));
+            }
+
+            window.KeyPress(Avalonia.Input.Key.Escape, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Escape, null);
+            Ui.Pump(TimeSpan.FromMilliseconds(300));
+            Assert.True(window.Splash.IsRunning && window.Splash.FadeFrom is null); // ready, past its time and a key: still held
+            var status = window.Splash.FindControl<TextBlock>("Status")!;
+            Assert.True(status.IsVisible);
+            Assert.Contains("Games folder", status.Text);
+            RenderingTests.Capture(window, "startup-held-moving-folders");
+
+            window.Splash.Hold(null);
+            Assert.False(status.IsVisible);
+            var deadline = DateTime.UtcNow.AddSeconds(2);
+            while (!window.Splash.Finished.IsCompleted && DateTime.UtcNow < deadline)
+            {
+                Ui.Pump(TimeSpan.FromMilliseconds(30));
+            }
+
+            Assert.True(window.Splash.Finished.IsCompleted); // released: hands over at once
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
     [Fact]
     public Task WithoutStart_TheWindowShowsNoIdentity() => Ui.Run(() =>
     {

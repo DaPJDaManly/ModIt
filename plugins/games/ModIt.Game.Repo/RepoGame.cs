@@ -32,6 +32,16 @@ public sealed partial class RepoGame : GamePlugin
                 SteamAppId = SteamAppId,
                 RequiredFiles = ["REPO.exe"],
                 LaunchUri = $"steam://rungameid/{SteamAppId}",
+                // Games\R.E.P.O.\<Modlist>\: root\ (its own copy of the game: BepInEx and its plugins go there, never into
+                // Steam's folder; Play starts REPO.exe there), mods\<Mod>\, overwrite\. The game's large Unity data files
+                // never change, so they're hard links to Steam's; BepInEx configs are private copies.
+                ModlistFolder = new ModlistFolderDto("REPO.exe") { Link = ["REPO_Data/*.assets", "REPO_Data/*.resS", "REPO_Data/*.resource", "REPO_Data/StreamingAssets/*"] },
+                ModlistLayout = new ModlistLayoutDto
+                {
+                    Folders = ["overwrite"],
+                    ModsFolder = "mods",
+                    CopyPatterns = ["*.cfg", "*.json", "*.ini", "*.txt", "*.yml", "*.yaml"],
+                },
                 FileTypes =
                 [
                     new FileTypeDto("mod", "Mods", "A Thunderstore package or BepInEx plugin (.zip)."),

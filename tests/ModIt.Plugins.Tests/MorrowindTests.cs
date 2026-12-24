@@ -225,6 +225,7 @@ public sealed class MorrowindTests : IAsyncDisposable
         Assert.True(File.Exists(Path.Combine(mainData, "Base.esp")));
         Assert.True(File.Exists(Path.Combine(mainData, "meshes", "b.nif")));
         Assert.Equal([$"\"{mainData}\"", "\"C:/Mods/Elsewhere\""], Lines(cfg, "data")); // OpenMW reads Main's copy
+        Assert.Equal(File.ReadAllText(cfg), File.ReadAllText(Path.Combine(core.ModlistDirectoryOf("morrowind", "Main"), "profiles", "openmw.cfg"))); // its own copy
         Assert.Contains("Base.esp", Lines(cfg, "content"));
         var platform = PlatformFactory.CreateForCurrentOs();
         Assert.True(platform.GetHardLinkCount(Path.Combine(mainData, "Morrowind.bsa")) >= 2); // archives shared with Steam's

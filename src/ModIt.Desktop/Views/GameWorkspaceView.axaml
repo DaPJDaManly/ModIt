@@ -52,11 +52,15 @@
                   <MenuItem Header="Repair (set up again)" Command="{Binding RepairCommand}" IsVisible="{Binding IsManaged}" ToolTip.Tip="Download anything missing and fix the launcher profile" />
                   <MenuItem Header="-" />
                   <MenuItem Header="Open game folder" Command="{Binding OpenFolderCommand}" />
-                  <MenuItem Header="Open root directory" Command="{Binding OpenModlistFolderCommand}" IsVisible="{Binding HasRootDirectory}"
+                  <MenuItem Header="Open modlist folder" Command="{Binding OpenModlistFolderCommand}" IsVisible="{Binding HasProfile}"
+                            ToolTip.Tip="This modlist's own folder in ModIt's Games folder" />
+                  <MenuItem Header="Open root directory" Command="{Binding OpenRootDirectoryCommand}" IsVisible="{Binding HasRootDirectory}"
                             IsEnabled="{Binding ModlistFolderExists}" ToolTip.Tip="{Binding RootDirectoryTip}" />
-                  <MenuItem Header="Open mods folder" Command="{Binding OpenModsFolderCommand}"
-                            ToolTip.Tip="Every mod installed for this game, one folder each, to look through their files" />
+                  <MenuItem Header="Open mods folder" Command="{Binding OpenModsFolderCommand}" IsVisible="{Binding HasModsFolder}"
+                            ToolTip.Tip="This modlist's mods, one folder each, with their files" />
                   <MenuItem Header="-" />
+                  <MenuItem Header="Rename this modlist…" Command="{Binding RenameModlistCommand}" IsVisible="{Binding CanDeleteModlist}" />
+                  <MenuItem Header="Duplicate this modlist…" Command="{Binding DuplicateModlistCommand}" IsVisible="{Binding CanDuplicateModlist}" />
                   <MenuItem Header="Delete this modlist…" Command="{Binding DeleteModlistCommand}" IsVisible="{Binding CanDeleteModlist}" />
                   <MenuItem Header="{Binding RemoveText}" Command="{Binding RemoveCommand}" />
                 </MenuFlyout>
@@ -602,7 +606,7 @@
                   <TextBlock Classes="caption" Text="{Binding ModlistFolderStatus}" TextWrapping="Wrap" />
                   <TextBlock Classes="muted small" Text="{Binding ModlistFolderPath}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ModlistFolderPath}" />
                 </StackPanel>
-                <Button Grid.Column="1" VerticalAlignment="Center" Content="Open folder" Command="{Binding OpenModlistFolderCommand}" Margin="16,0,0,0"
+                <Button Grid.Column="1" VerticalAlignment="Center" Content="Open folder" Command="{Binding OpenRootDirectoryCommand}" Margin="16,0,0,0"
                         IsEnabled="{Binding ModlistFolderExists}" AutomationProperties.Name="Open the modlist's game folder" />
               </Grid>
             </StackPanel>

@@ -99,6 +99,7 @@ public sealed class ContentStore(ModItPaths paths)
                 File.Copy(archivePath, to);
                 File.SetAttributes(to, FileAttributes.Normal);
                 var row = new StagingFileRow(0, keep.Root, PathKeys.For(target), target, new FileInfo(to).Length, Hashing.Xxh128File(to));
+                MakeImmutable(output);
                 Directory.Move(output, Paths.StagingPath(uid));
                 return (new StagedContent(uid, [row], []), plan);
             }
@@ -122,6 +123,7 @@ public sealed class ContentStore(ModItPaths paths)
             }
 
             Directory.CreateDirectory(output);
+            MakeImmutable(output);
             Directory.Move(output, Paths.StagingPath(uid));
             return (new StagedContent(uid, files, result.Unmapped), plan);
         }
@@ -156,6 +158,22 @@ public sealed class ContentStore(ModItPaths paths)
     /// Hard-linked deployments share file content with staging, so in-place edits to deployed files
     /// corrupt staging; this is the repair path. Callers must redeploy afterwards.
     /// </summary>
+    /// <summary>
+    /// A mod version's stored files are the authoritative copy every modlist links to: read-only, so a program that tries
+    /// to change one in place is refused instead of changing it for every modlist (Verify repairs any that change anyway).
+    /// </summary>
+    public static void MakeImmutable(string folder)
+    {
+        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            var attributes = File.GetAttributes(file);
+            if ((attributes & FileAttributes.ReadOnly) == 0)
+            {
+                File.SetAttributes(file, attributes | FileAttributes.ReadOnly);
+            }
+        }
+    }
+
     public void RebuildStaging(string stagingUid, string archivePath, InstallPlan plan, IReadOnlyList<StagingFileRow> expected, CancellationToken cancellationToken = default)
     {
         var rebuilt = Stage(archivePath, plan, null, cancellationToken);

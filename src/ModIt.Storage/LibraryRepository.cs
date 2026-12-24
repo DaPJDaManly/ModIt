@@ -124,6 +124,13 @@ public sealed class LibraryRepository(SqliteDatabase db)
         return c.Query(InstallationSelect + " WHERE uid = $u;", MapInstallation, ("$u", uid)).Single();
     }
 
+    /// <summary>An installation's folder and roots after its folder moved (e.g. into ModIt's Games layout).</summary>
+    public void UpdateInstallationPaths(long id, string rootPath, string rootsJson)
+    {
+        using var c = Database.Open();
+        c.Execute("UPDATE game_installations SET root_path = $r, roots_json = $j WHERE id = $id;", ("$r", rootPath), ("$j", rootsJson), ("$id", id));
+    }
+
     /// <summary>Points an installation's deploy roots somewhere else (e.g. a modlist's own copy of the game folder).</summary>
     public void UpdateInstallationRoots(long id, string rootsJson)
     {
@@ -405,6 +412,12 @@ public sealed class LibraryRepository(SqliteDatabase db)
     {
         using var c = Database.Open();
         return c.Query(ProfileSelect + " WHERE installation_id = $i ORDER BY name;", MapProfile, ("$i", installationId));
+    }
+
+    public void RenameProfile(long profileId, string name)
+    {
+        using var c = Database.Open();
+        c.Execute("UPDATE profiles SET name = $n WHERE id = $id;", ("$n", name), ("$id", profileId));
     }
 
     /// <summary>Removes a profile and its mod list (the mods stay installed). A deployment that still names it forgets it.</summary>

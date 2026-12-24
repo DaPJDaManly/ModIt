@@ -9,7 +9,7 @@ using ModIt.Plugins.Protocol;
 namespace ModIt.Plugins.Tests;
 
 /// <summary>
-/// Minecraft instances ModIt creates itself (Minecraft\Install + Instances, like the CurseForge app), through the real
+/// Minecraft instances ModIt creates itself (Games\Minecraft\, one folder per modlist, sharing runtimes\Minecraft\Install), through the real
 /// sandboxed plugin and the host's setup runner, against fake Mojang / Fabric / NeoForge / Modrinth sites.
 /// </summary>
 [SupportedOSPlatform("windows")]
@@ -53,7 +53,7 @@ public sealed class MinecraftSetupTests : IAsyncDisposable
         return (core, games.GameTypes.Single(t => t.PluginId == Plugin));
     }
 
-    private string Install => Path.Combine(Home, "games", "Minecraft", "Install");
+    private string Install => Path.Combine(Home, "runtimes", "Minecraft", "Install");
 
     [Fact]
     public void FabricInstance_IsCreated_WithLauncherJavaLoaderAndProfile_ThenLaunches()
@@ -63,7 +63,7 @@ public sealed class MinecraftSetupTests : IAsyncDisposable
         core.CreateManagedGame(type, "Speedy Fabric", "speedy", new Dictionary<string, string> { ["loader"] = "fabric", ["gameVersion"] = "1.21.1" });
         var outcome = core.SetUpManagedGame("speedy");
 
-        var instance = Path.Combine(Home, "games", "Minecraft", "Instances", "Speedy Fabric");
+        var instance = Path.Combine(Home, "Games", "Minecraft", "Speedy Fabric");
         Assert.True(Directory.Exists(instance));
         Assert.Equal(FakeMinecraftWeb.LauncherBytes, File.ReadAllText(Path.Combine(Install, "minecraft.exe")));
         Assert.Equal("fake java", File.ReadAllText(Path.Combine(Install, "java", "java-runtime-delta", "bin", "java.exe")));
@@ -261,7 +261,7 @@ public sealed class MinecraftSetupTests : IAsyncDisposable
         var result = core.Modlists.ImportForeignProfile("speedy-pack", importer.PluginId, pack, "Main");
         Assert.True(result.Complete);
         core.Deploy("speedy-pack", "Main");
-        Assert.True(File.Exists(Path.Combine(Home, "games", "Minecraft", "Instances", "Speedy Pack", "mods", "sodium-fabric-0.6.0.jar")));
+        Assert.True(File.Exists(Path.Combine(Home, "Games", "Minecraft", "Speedy Pack", "mods", "sodium-fabric-0.6.0.jar")));
         Assert.Equal("fabric", core.SettingsOf("speedy-pack")["loader"]);
     }
 
@@ -284,7 +284,7 @@ public sealed class MinecraftSetupTests : IAsyncDisposable
         core.InstallMod("kept", jar);
         core.AddModToProfile("kept", "Main", "sodium");
         core.Deploy("kept", "Main");
-        var instances = Path.Combine(Home, "games", "Minecraft", "Instances");
+        var instances = Path.Combine(Home, "Games", "Minecraft");
         File.WriteAllText(Path.Combine(instances, "Kept", "options.txt"), "the player's own file");
         Assert.True(File.Exists(Path.Combine(instances, "Kept", "mods", "sodium-fabric-0.6.0.jar")));
 

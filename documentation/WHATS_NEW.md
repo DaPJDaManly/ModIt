@@ -3,6 +3,20 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-24 · Games folder
+Version: 0.8.0-alpha
+Summary: Each game and modlist now has its own folder in ModIt's Games folder, holding only that modlist's files.
+
+### New Features
+- Games Folder: Adding a game makes its folder; each modlist gets one inside with the folders that game needs.
+- Modlist Folders: Skyrim and Morrowind modlists hold root, mods, profiles and overwrite; Minecraft keeps its instance.
+- Rename And Duplicate: A modlist's ⋯ menu can rename or duplicate it, and its folder follows.
+
+### Improvements
+- Open Mods Folder: Now opens the selected modlist's mods, one folder each, and only the mods in it.
+- Safer Stored Mods: Linked mod files are read-only, so a game or tool can't change ModIt's stored copy.
+- One-Time Move: Your existing folders move into Games at startup; nothing is deleted before it's moved.
+
 ## 2026-12-24 · Open mods folder
 Version: 0.8.0-alpha
 Summary: The game page's menu can now open a folder with every installed mod, one folder each, to look through their files.

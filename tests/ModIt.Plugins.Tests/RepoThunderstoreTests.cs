@@ -105,6 +105,10 @@ public sealed class RepoThunderstoreTests : IAsyncDisposable
         Assert.Equal(cool.IconUrl, cards.Values.Single(p => p.Package.PackageId == "Test-CoolMod").Package.IconUrl);
 
         core.Deploy("repo", "Main");
+        // Into Main's root directory (Games\R.E.P.O.\Main\root): Steam's folder isn't touched.
+        Assert.Equal(before, Snapshot(gameDir));
+        var steamFolder = gameDir;
+        gameDir = core.ModlistFolderOf("repo", "Main").Path;
         Assert.Equal("bepinex", File.ReadAllText(Path.Combine(gameDir, "BepInEx", "core", "BepInEx.dll")));
         Assert.Equal("doorstop-from-pack", File.ReadAllText(Path.Combine(gameDir, "winhttp.dll")));
         Assert.Equal("repolib", File.ReadAllText(Path.Combine(gameDir, "BepInEx", "plugins", "Zehs-REPOLib", "REPOLib.dll")));
@@ -118,8 +122,8 @@ public sealed class RepoThunderstoreTests : IAsyncDisposable
         Assert.Equal(3, _web.Count("gcdn.thunderstore.io/live/repository/"));
 
         core.Purge("repo");
-        Assert.Equal(before, Snapshot(gameDir));
-        Assert.Equal("ORIGINAL loader left by another mod manager", File.ReadAllText(Path.Combine(gameDir, "winhttp.dll")));
+        Assert.Equal(before, Snapshot(steamFolder));
+        Assert.Equal("ORIGINAL loader left by another mod manager", File.ReadAllText(Path.Combine(gameDir, "winhttp.dll"))); // the copy's own back too
         await Task.CompletedTask;
     }
 
@@ -146,7 +150,7 @@ public sealed class RepoThunderstoreTests : IAsyncDisposable
         core.ChangeModVersion("repo", "Main", "Test-CoolMod", "1.3.0");
         Assert.Equal("1.3.0", core.Library.ListProfileMods(core.ResolveProfile("repo", "Main").Id).Single(m => m.ModName == "Test-CoolMod").Version);
         core.Deploy("repo", "Main");
-        Assert.Equal("cool v2", File.ReadAllText(Path.Combine(gameDir, "BepInEx", "plugins", "Test-CoolMod", "CoolMod.dll")));
+        Assert.Equal("cool v2", File.ReadAllText(Path.Combine(core.ModlistFolderOf("repo", "Main").Path, "BepInEx", "plugins", "Test-CoolMod", "CoolMod.dll")));
     }
 
     [Fact]
