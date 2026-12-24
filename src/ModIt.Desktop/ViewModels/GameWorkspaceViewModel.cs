@@ -320,9 +320,11 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     /// <summary>The game's plugin lets each modlist play from its own copy of the game folder.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRootDirectory))]
     public partial bool SupportsModlistFolders { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRootDirectory))]
     public partial bool ModlistFoldersOn { get; set; }
 
     [ObservableProperty]
@@ -332,7 +334,15 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public partial string ModlistFolderStatus { get; set; } = "";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RootDirectoryTip))]
     public partial bool ModlistFolderExists { get; set; }
+
+    /// <summary>The ⋯ menu's "Open root directory": the selected modlist's own game folder, where everything ModIt adds for it goes.</summary>
+    public bool HasRootDirectory => SupportsModlistFolders && ModlistFoldersOn;
+
+    public string RootDirectoryTip => ModlistFolderExists
+        ? "This modlist's own game folder: everything ModIt adds for it (script extender, ENB, DLLs, Data mods)"
+        : "Made the first time this modlist is deployed";
 
     /// <summary>Where deployed files are now: the deployed modlist's own folder, or the game folder.</summary>
     [ObservableProperty]

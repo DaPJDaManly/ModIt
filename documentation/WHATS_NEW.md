@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-24 · Open root directory
+Version: 0.8.0-alpha
+Summary: The game page's menu can now open a modlist's own game folder, where everything ModIt adds for it lives.
+
+### Improvements
+- Open Root Directory: Under Open game folder in the ⋯ menu, opens the selected modlist's own folder with its SKSE, ENB and mods.
+
 ## 2026-12-24 · Morrowind modlist folders
 Version: 0.8.0-alpha
 Summary: Morrowind modlists now each play from their own copy of the game folder too, with OpenMW pointed at it.

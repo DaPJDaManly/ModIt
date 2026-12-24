@@ -232,7 +232,8 @@ its own. There's no separate profile picker.
   with Steam's copies on the same drive, so a copy takes little space; the program, the master files and the rest
   are real copies, so a tool that edits them in a modlist's folder never changes Steam's. The folders are next to
   ModIt's data, or in `ModIt Modlist Folders` at the top of the game's drive when ModIt's data is on another drive.
-  Deleting a modlist deletes its folder. The game's **Settings** shows where the selected modlist plays from (with
+  Deleting a modlist deletes its folder. **Open root directory** (in the game page's **⋯** menu, under **Open game
+  folder**) opens the selected modlist's folder. The game's **Settings** shows where the selected modlist plays from (with
   **Open folder**) and has the switch to turn this off, which puts modlists back into the game folder at their next
   deploy. Mods you had already deployed into Steam's folder move out at the next deploy. Steam needs to be running
   when you play, as usual.

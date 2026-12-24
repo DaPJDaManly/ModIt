@@ -237,11 +237,28 @@ public sealed class ModlistFolderTests : IDisposable
             Assert.True(ws.SupportsModlistFolders && ws.ModlistFoldersOn && ws.ModlistFolderExists);
             Assert.Equal(_core.ModlistFolderOf("tg", "Survival").Path, ws.ModlistFolderPath);
             Assert.Contains("plays from its own game folder", ws.ModlistFolderStatus);
+
+            // The ⋯ menu: "Open root directory" right under "Open game folder", for the modlist's own folder.
+            var more = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<Avalonia.Controls.Button>()
+                .Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "More actions");
+            var headers = ((Avalonia.Controls.MenuFlyout)more.Flyout!).Items.OfType<Avalonia.Controls.MenuItem>().Select(i => i.Header as string).ToList();
+            Assert.Equal(headers.IndexOf("Open game folder") + 1, headers.IndexOf("Open root directory"));
+            Assert.True(ws.HasRootDirectory && ws.ModlistFolderExists);
+            Assert.StartsWith("This modlist's own game folder", ws.RootDirectoryTip);
+            Assert.True(ws.OpenModlistFolderCommand.CanExecute(null));
+
+            // A modlist not deployed yet: its folder doesn't exist, so the item is there but greyed out.
+            ws.SelectedProfile = _core.Library.ListProfiles(_core.ResolveInstallation("tg").Id).Single(p => p.Name == "Vanilla Plus");
+            Ui.Wait(ws.RefreshProfileAsync());
+            Assert.True(ws.HasRootDirectory);
+            Assert.False(ws.ModlistFolderExists);
+            Assert.Equal("Made the first time this modlist is deployed", ws.RootDirectoryTip);
             RenderingTests.Capture(window, "modlist-folder-settings");
             RenderingTests.AssertInteractiveControlsLabelled(window, "game settings with modlist folders");
 
             ws.ModlistFoldersOn = false; // the switch turns it off for the game
             Assert.False(_core.ModlistFoldersOn("tg"));
+            Assert.False(ws.HasRootDirectory); // no modlist folders: no root directory to open
             Assert.StartsWith("Off:", ws.ModlistFolderStatus);
         }
         finally

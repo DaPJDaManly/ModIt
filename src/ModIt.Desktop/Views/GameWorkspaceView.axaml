@@ -52,6 +52,8 @@
                   <MenuItem Header="Repair (set up again)" Command="{Binding RepairCommand}" IsVisible="{Binding IsManaged}" ToolTip.Tip="Download anything missing and fix the launcher profile" />
                   <MenuItem Header="-" />
                   <MenuItem Header="Open game folder" Command="{Binding OpenFolderCommand}" />
+                  <MenuItem Header="Open root directory" Command="{Binding OpenModlistFolderCommand}" IsVisible="{Binding HasRootDirectory}"
+                            IsEnabled="{Binding ModlistFolderExists}" ToolTip.Tip="{Binding RootDirectoryTip}" />
                   <MenuItem Header="-" />
                   <MenuItem Header="Delete this modlist…" Command="{Binding DeleteModlistCommand}" IsVisible="{Binding CanDeleteModlist}" />
                   <MenuItem Header="{Binding RemoveText}" Command="{Binding RemoveCommand}" />
