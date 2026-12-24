@@ -50,6 +50,8 @@ public sealed class UiSoundPlayer(string home) : IUiSounds
         [UiSound.WhatsNew] = "whats_new_notification.wav",
     };
 
+    private DateTime _lastClick = DateTime.MinValue;
+
     public void Play(UiSound sound)
     {
         try
@@ -57,6 +59,17 @@ public sealed class UiSoundPlayer(string home) : IUiSounds
             if (!StartupSound.Preferences(home).InterfaceSoundsOn)
             {
                 return;
+            }
+
+            // One gesture can ask for the click twice (a sidebar tab, then its selection): once is enough.
+            if (sound == UiSound.TabClick)
+            {
+                if (DateTime.UtcNow - _lastClick < ClickFeedback.Repeat)
+                {
+                    return;
+                }
+
+                _lastClick = DateTime.UtcNow;
             }
 
             var wait = StartupSound.PlayingFor();

@@ -3,6 +3,17 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-24 · Thunderstore updates and clicks
+Version: 0.8.0-alpha
+Summary: Thunderstore mods can be updated and switched between versions again, and every choice you make clicks softly.
+
+### Improvements
+- Click Sound: Plays the soft tab click when you click or choose anything, such as tabs, buttons, lists and menus.
+
+### Fixes
+- Thunderstore Updates [R.E.P.O.]: Lists every version of a Thunderstore mod, so Update and Version… work instead of finding none.
+- Thunderstore Refresh [R.E.P.O.]: Reads Thunderstore again on Refresh and Check for updates, so new uploads show at once.
+
 ## 2026-12-21 · Opening sounds
 Version: 0.8.0-alpha
 Summary: Opening a game or a modlist now has the same soft click as the sidebar tabs.

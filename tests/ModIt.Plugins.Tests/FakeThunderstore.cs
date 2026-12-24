@@ -74,6 +74,34 @@ public sealed class FakeThunderstore : HttpMessageHandler
         });
     }
 
+    /// <summary>
+    /// Uploads a newer version of a package already added (as an author updating a mod): it's listed first, as
+    /// Thunderstore lists versions newest first. Call Publish afterwards.
+    /// </summary>
+    public void AddNewerVersion(string owner, string name, string version, string[] dependencies, byte[] zip)
+    {
+        var full = $"{owner}-{name}";
+        var index = Packages.FindIndex(p => JsonSerializer.SerializeToElement(p).GetProperty("full_name").GetString() == full);
+        var existing = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(Packages[index]))!.AsObject();
+        var downloadUrl = $"https://thunderstore.io/package/download/{owner}/{name}/{version}/";
+        var cdnUrl = $"https://gcdn.thunderstore.io/live/repository/packages/{full}-{version}.zip";
+        _routes[downloadUrl] = () => Redirect(cdnUrl);
+        _routes[cdnUrl] = () => Bytes(zip);
+        var versions = existing["versions"]!.AsArray();
+        versions.Insert(0, System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(new
+        {
+            name,
+            full_name = $"{full}-{version}",
+            description = $"{name} for tests",
+            version_number = version,
+            dependencies,
+            download_url = downloadUrl,
+            downloads = 5,
+            file_size = zip.Length,
+        })));
+        Packages[index] = existing;
+    }
+
     /// <summary>Publishes the index; call after adding packages.</summary>
     public void Publish()
     {

@@ -40,7 +40,7 @@ public sealed partial class ThunderstoreSource : SourcePlugin
 
     public override async Task<SourceSearchResult> SearchAsync(SourceSearchParams request, CancellationToken cancellationToken)
     {
-        var index = await GetIndexAsync(request.GameKey, cancellationToken);
+        var index = await GetIndexAsync(request.GameKey, cancellationToken, request.Fresh);
         var terms = request.Query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         IEnumerable<IndexedPackage> matches = index.Packages;
         if (terms.Length > 0)
@@ -63,7 +63,7 @@ public sealed partial class ThunderstoreSource : SourcePlugin
     /// <summary>Installed packages by full name ("Owner-Name"), for the Mods tab's titles, summaries and icons.</summary>
     public override async Task<SourcePackagesResult> PackagesAsync(SourcePackagesParams request, CancellationToken cancellationToken)
     {
-        var index = await GetIndexAsync(request.GameKey, cancellationToken);
+        var index = await GetIndexAsync(request.GameKey, cancellationToken, request.Fresh);
         var wanted = request.PackageIds.Where(i => i.Length is > 0 and <= 200).Take(200).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return new SourcePackagesResult(index.Packages.Where(p => wanted.Contains(p.FullName)).Select(ToDto).ToList());
     }
@@ -82,6 +82,26 @@ public sealed partial class ThunderstoreSource : SourcePlugin
         WebsiteUrl = p.PackageUrl,
         IconUrl = p.Latest.Icon,
     };
+
+    /// <summary>
+    /// Every version of a package, newest first (as Thunderstore lists them), with its download link: for Version… and
+    /// updating a mod in place.
+    /// </summary>
+    public override async Task<SourceVersionsResult> VersionsAsync(SourceVersionsParams request, CancellationToken cancellationToken)
+    {
+        var index = await GetIndexAsync(request.GameKey, cancellationToken);
+        var package = index.Packages.FirstOrDefault(p => string.Equals(p.FullName, request.PackageId, StringComparison.OrdinalIgnoreCase));
+        if (package is null)
+        {
+            return new SourceVersionsResult([]);
+        }
+
+        var versions = package.Versions.Take(100).ToList();
+        return new SourceVersionsResult(versions.Select(v => v.VersionNumber).ToList())
+        {
+            Files = versions.Select(v => Uri.TryCreate(v.DownloadUrl, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps ? u.AbsoluteUri : null).ToList(),
+        };
+    }
 
     public override async Task<SourceReleaseDto> ResolveAsync(SourceResolveParams request, CancellationToken cancellationToken)
     {
@@ -134,7 +154,8 @@ public sealed partial class ThunderstoreSource : SourcePlugin
         return (package, v);
     }
 
-    private async Task<PackageIndex> GetIndexAsync(string gameKey, CancellationToken cancellationToken)
+    /// <summary>The community's package list, kept for a while; fresh (Refresh, Check for updates) reads it again.</summary>
+    private async Task<PackageIndex> GetIndexAsync(string gameKey, CancellationToken cancellationToken, bool fresh = false)
     {
         if (!Communities.TryGetValue(gameKey, out var community))
         {
@@ -144,7 +165,7 @@ public sealed partial class ThunderstoreSource : SourcePlugin
         await _indexGate.WaitAsync(cancellationToken);
         try
         {
-            if (_indexes.TryGetValue(community, out var cached) && DateTimeOffset.UtcNow - cached.LoadedAt < IndexMaxAge)
+            if (!fresh && _indexes.TryGetValue(community, out var cached) && DateTimeOffset.UtcNow - cached.LoadedAt < IndexMaxAge)
             {
                 return cached.Index;
             }

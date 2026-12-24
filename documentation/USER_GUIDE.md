@@ -20,7 +20,8 @@ signed yet: choose **More info**, then **Run anyway**.
   (or Settings, Apps, Installed apps, ModIt, Modify) updates too. A portable copy (from the zip) can't update itself:
   ModIt offers the download page instead.
 - **Sounds:** ModIt plays a short synth chime when it opens, and quiet cues of the same family when you switch pages
-  in the sidebar or open a game or modlist, when a mod you chose finishes downloading, when a whole modlist finishes importing (once, not for
+  in the sidebar, open a game or modlist, or click or choose anything (buttons, tabs, lists, menus), when a mod you
+  chose finishes downloading, when a whole modlist finishes importing (once, not for
   each mod in it), when you share or update a modlist, and when What's New opens. **Settings → Appearance**:
   **Sound effects** turns them all off; **Startup sound** (with **Play**) and **Interface sounds** turn each kind off.
 - **Removing:** Settings, Apps, Installed apps, ModIt, Uninstall. Your modlists, library and settings stay in

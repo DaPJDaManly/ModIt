@@ -124,6 +124,32 @@ public sealed class RepoThunderstoreTests : IAsyncDisposable
     }
 
     [Fact]
+    public void AnUpdatedThunderstoreMod_ListsItsVersions_AndUpdatesInPlace()
+    {
+        var home = Path.Combine(_root, "home");
+        var (core, games, _, gameDir) = Start(home);
+        WriteFakeSteamManifest();
+        var repo = Assert.Single(games.GameTypes, t => t.PluginId == "modit.game.repo");
+        core.AddGame(repo, "R.E.P.O.", gameDir, "repo");
+        core.CreateProfile("repo", "Main");
+        core.InstallFromSource("repo", "modit.source.thunderstore", "Test-CoolMod", addToProfile: "Main");
+
+        // The author uploads 1.3.0; checking for updates reads Thunderstore again and sees it.
+        _web.AddNewerVersion("Test", "CoolMod", "1.3.0", ["BepInEx-BepInExPack-5.4.2305", "Zehs-REPOLib-4.3.0"],
+            FakeThunderstore.Zip(("CoolMod.dll", "cool v2")));
+        _web.Publish();
+        var latest = core.InstalledPackages("repo", "Main", CancellationToken.None, fresh: true)["Test-CoolMod"].Package.LatestVersion;
+        Assert.Equal("1.3.0", LooseVersion.Newer("1.2.0", latest));
+
+        // Version… and Update list the versions, newest first (this used to be empty: "lists no version").
+        Assert.Equal(["1.3.0", "1.2.0"], core.ModVersions("repo", "Main", "Test-CoolMod").Choices);
+        core.ChangeModVersion("repo", "Main", "Test-CoolMod", "1.3.0");
+        Assert.Equal("1.3.0", core.Library.ListProfileMods(core.ResolveProfile("repo", "Main").Id).Single(m => m.ModName == "Test-CoolMod").Version);
+        core.Deploy("repo", "Main");
+        Assert.Equal("cool v2", File.ReadAllText(Path.Combine(gameDir, "BepInEx", "plugins", "Test-CoolMod", "CoolMod.dll")));
+    }
+
+    [Fact]
     public async Task IndexChunks_AreCachedAcrossRestarts()
     {
         var home = Path.Combine(_root, "home");
