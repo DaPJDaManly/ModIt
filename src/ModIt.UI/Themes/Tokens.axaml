@@ -45,6 +45,8 @@
       <Color x:Key="SystemAccentColorDark1">#5457E0</Color>
       <!-- Skin treatments (Skins/README): what a skin may restyle beyond the palette. These defaults are ModIt's own look. -->
       <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#16181D" />
+      <SolidColorBrush x:Key="SplashGlowBrush" Color="#7C83FF" />
+      <SolidColorBrush x:Key="SplashSecondaryGlowBrush" Color="#9B8CFF" />
       <LinearGradientBrush x:Key="HeroFadeBrush" StartPoint="0%,0%" EndPoint="0%,100%">
         <GradientStop Color="#33101216" Offset="0" />
         <GradientStop Color="#E616181D" Offset="1" />
@@ -94,6 +96,8 @@
       <Color x:Key="SystemAccentColorLight2">#818CF8</Color>
       <Color x:Key="SystemAccentColorDark1">#4338CA</Color>
       <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F5F6F8" />
+      <SolidColorBrush x:Key="SplashGlowBrush" Color="#6366F1" />
+      <SolidColorBrush x:Key="SplashSecondaryGlowBrush" Color="#8B7CF6" />
       <LinearGradientBrush x:Key="HeroFadeBrush" StartPoint="0%,0%" EndPoint="0%,100%">
         <GradientStop Color="#33101216" Offset="0" />
         <GradientStop Color="#E616181D" Offset="1" />
@@ -135,6 +139,9 @@
   <!-- Small accent text (labels, chips) a skin may set in its own face: only one with the same metrics as the default,
        since a wider face (e.g. a monospace one) would move things, which a skin must never do. -->
   <FontFamily x:Key="AccentFontFamily">$Default</FontFamily>
+
+  <!-- The startup identity's light (the icon and name stay the same): its glow and a second glow, and sparkles. -->
+  <x:Boolean x:Key="SplashSparkles">False</x:Boolean>
 
   <!-- Decorations a skin may paint: never hit-tested, under the content, so they can't block or move anything.
        Rail: in the sidebar's free space, above its bottom items. Content: behind the pages (usually a corner). -->

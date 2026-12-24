@@ -77,14 +77,24 @@ public partial class App : Application
             desktop.MainWindow = window;
             window.Opened += async (_, _) =>
             {
-                StartupSound.PlayIfOn(core.Paths.Home); // Neon Awakening (Settings → Appearance turns it off)
-
-                await vm.CheckRecoveryAsync();
-                await Task.Run(services.RefreshGameTypesAsync);
-                if (vm.CurrentPage is not null)
+                // The startup identity: it starts Neon Awakening on its first frame (Settings → Appearance turns the
+                // sound off; Windows' "Animation effects" off means the calm version), and hands over once ModIt is ready.
+                window.Splash.Start(() => StartupSound.PlayIfOn(core.Paths.Home), ModIt.Platform.Windows.WindowsMotion.AnimationsOff());
+                try
                 {
-                    await vm.CurrentPage.LoadAsync();
+                    await vm.CheckRecoveryAsync();
+                    await Task.Run(services.RefreshGameTypesAsync);
+                    if (vm.CurrentPage is not null)
+                    {
+                        await vm.CurrentPage.LoadAsync();
+                    }
                 }
+                finally
+                {
+                    window.Splash.MarkReady(); // even after an error: ModIt shows, never stays behind the identity
+                }
+
+                await window.Splash.Finished; // What's New and offers come after the identity, not under it
 
                 await WhatsNew.ShowIfNewAsync(services.Dialogs, core.Paths.Home, WhatsNew.BuiltIn(), ModItApp.AppVersion,
                     opened: () => services.Sounds.Play(UiSound.WhatsNew)); // once after each update

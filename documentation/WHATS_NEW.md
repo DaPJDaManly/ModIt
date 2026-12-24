@@ -3,6 +3,15 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-24 · Startup animation
+Version: 0.8.0-alpha
+Summary: ModIt now opens with its own animation: the icon powers on and the name assembles in time with the startup sound.
+
+### New Features
+- Startup Animation: The icon grows on each rising note, settles on the bell, and the ModIt name assembles beneath it.
+- Skin Lighting: The animation takes each skin's colours, from Aero's soft blue to Synthwave's neon and Kawaii's sparkles.
+- Skip Or Calm: Click or press any key to skip it; with Windows' animation effects off, a calm version plays instead.
+
 ## 2026-12-24 · Skins, second look
 Version: 0.8.0-alpha
 Summary: Four skins redrawn: an XP window frame, frosted neon glass, a hacker workstation and a world of kawaii doodles.

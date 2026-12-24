@@ -92,6 +92,8 @@ public static class SkinCatalog
     [
         ("ButtonHoverShadow", "ButtonShadow"),
         ("ButtonPressedShadow", "ButtonShadow"),
+        ("SplashGlowBrush", "AccentBrush"),
+        ("SplashSecondaryGlowBrush", "AccentBrush"),
     ];
 
     /// <summary>Loads a skin's dictionary and completes its derived tokens.</summary>

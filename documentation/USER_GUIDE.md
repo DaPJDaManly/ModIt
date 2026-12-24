@@ -25,6 +25,11 @@ signed yet: choose **More info**, then **Run anyway**.
   **Theme** (Dark, Light, System) is for the ModIt skin; the others bring their own light or dark look. Frutiger Aero draws
   its own Windows XP-style frame: drag its blue title bar to move the window, double-click it to maximize, and use its
   Minimize, Maximize and Close buttons as usual.
+- **Startup:** ModIt opens with its identity, timed to the startup sound: the icon powers on and the name assembles,
+  in the colours of your skin, then ModIt appears (about 4 seconds; if ModIt needs longer to load, the finished
+  identity waits with it, for at most 10 seconds). Click or press
+  a key to skip it. With Windows' **Animation effects** off (Settings, Accessibility, Visual effects), a calm version
+  without movement plays instead.
 - **Sounds:** ModIt plays a short synth chime when it opens, and quiet cues of the same family when you switch pages
   in the sidebar, open a game or modlist, or click or choose anything (buttons, tabs, lists, menus), when a mod you
   chose finishes downloading, when a whole modlist finishes importing (once, not for

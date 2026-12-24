@@ -16,7 +16,7 @@ public sealed record SoundPreferences(bool PlayAtStart = true, bool InterfaceSou
 
 /// <summary>
 /// ModIt's startup sound ("Neon Awakening", an original synthesized sound in Assets/startup.wav), played once when the
-/// window opens, and the shared plumbing of ModIt's sounds: each built-in sound is copied into the data folder
+/// startup identity draws its first frame (StartupSplash, which times itself on it), and the shared plumbing of ModIt's sounds: each built-in sound is copied into the data folder
 /// (sounds\), so Windows can play it from a file.
 /// </summary>
 public static class StartupSound

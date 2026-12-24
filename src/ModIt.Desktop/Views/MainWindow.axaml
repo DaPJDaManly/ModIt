@@ -384,6 +384,9 @@
     </Panel>
 
     <!-- The skin's finishing layer over everything (e.g. CRT scanlines); transparent by default, never takes clicks. -->
+    <!-- The startup identity (Neon Awakening): over everything once, at start, then removed. -->
+    <v:StartupSplash Name="Splash" />
+
     <Border Background="{DynamicResource SkinOverlayBrush}" IsHitTestVisible="False" Focusable="False" />
   </Grid>
   </DockPanel>

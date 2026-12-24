@@ -28,6 +28,15 @@ public partial class MainWindow : Window
         // items, tabs, list items and choices. Only right after the user's own click or key press.
         AddHandler(PointerPressedEvent, (_, e) => OnInput(e.Source), RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerReleasedEvent, (_, e) => OnInput(e.Source), RoutingStrategies.Tunnel, handledEventsToo: true);
+        // While the startup identity plays, a key skips it (and doesn't reach the page behind).
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (Splash.IsRunning)
+            {
+                Splash.Skip();
+                e.Handled = true;
+            }
+        }, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key is Key.Enter or Key.Space or Key.Up or Key.Down or Key.Left or Key.Right)

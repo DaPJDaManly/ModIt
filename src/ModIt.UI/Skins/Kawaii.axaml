@@ -83,4 +83,9 @@
     <GradientStop Color="#334A1F40" Offset="0" />
     <GradientStop Color="#E6763168" Offset="1" />
   </LinearGradientBrush>
+
+  <!-- The startup identity's light. -->
+  <SolidColorBrush x:Key="SplashGlowBrush" Color="#FF8FC6" />
+  <SolidColorBrush x:Key="SplashSecondaryGlowBrush" Color="#B9A2F5" />
+  <x:Boolean x:Key="SplashSparkles">True</x:Boolean>
 </ResourceDictionary>

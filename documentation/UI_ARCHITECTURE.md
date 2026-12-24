@@ -56,6 +56,13 @@ margins, sizes or fonts with other metrics. `SkinThemeService` applies a skin to
 saves it in `appearance.json`. Tests check that every key a skin sets exists, that text meets contrast minimums on every
 surface, and that every page lays out identically under every skin.
 
+The **startup identity** (`StartupSplash`, timed by `StartupChoreography`) covers the window once at start: it plays the
+startup sound on its first frame and computes every frame from the time since, on the sound's measured beats (the
+plucks, the bell, the last chord), so picture and sound can't drift. It hands over once ModIt has loaded (or after
+10 s regardless), a click or key skips it, any error ends it, and it then removes itself; What's New and offers wait
+for it. Its light comes from the skin (`SplashGlowBrush`, `SplashSecondaryGlowBrush`, `SplashSparkles`); the icon and
+the name never change.
+
 A skin may also paint **decoration layers** (`RailDecorBrush` in the sidebar's free space, `ContentDecorBrush` behind
 the pages), which are never hit-tested and sit under the content, and may **draw the window frame** itself
 (`SkinDrawsWindowFrame`): `MainWindow` then sets `WindowDecorations.BorderOnly`, so Windows keeps the resizable border

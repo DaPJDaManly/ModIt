@@ -1,0 +1,74 @@
+<!--
+  The Neon Awakening startup identity (StartupChoreography): ModIt's icon powers on and grows with the startup sound,
+  then the name assembles beneath it. Shown once, over the window's content, on the skin's own background; every
+  colour comes from the skin. Nothing here takes part in layout once it's gone.
+-->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ModIt.Desktop.Views.StartupSplash"
+             Background="{DynamicResource SurfaceBaseBrush}" IsVisible="False" Focusable="True"
+             AutomationProperties.Name="ModIt is starting">
+  <!-- The skin's base colour (opaque, so nothing of ModIt shows through yet), then its own background on it. -->
+  <Panel>
+  <Border Background="{DynamicResource WindowBackgroundBrush}" />
+  <Panel Name="Root" RenderTransformOrigin="50%,46%">
+    <!-- A soft pool of the skin's base colour behind the identity, so it reads on any background art. -->
+    <Ellipse Name="Veil" Width="1200" Height="860" Opacity="0" />
+
+    <Grid HorizontalAlignment="Center" VerticalAlignment="Center" RowDefinitions="Auto,Auto" Margin="0,0,0,40">
+      <!-- The icon, its halo, the pluck rings, the ignition spark and the power-on line. -->
+      <Panel Name="IconStage" Width="300" Height="300">
+        <Ellipse Name="Halo" Width="300" Height="300" Opacity="0" />
+        <Ellipse Name="Ring0" Width="128" Height="128" StrokeThickness="1.5" Opacity="0" RenderTransformOrigin="50%,50%" />
+        <Ellipse Name="Ring1" Width="128" Height="128" StrokeThickness="1.5" Opacity="0" RenderTransformOrigin="50%,50%" />
+        <Ellipse Name="Ring2" Width="128" Height="128" StrokeThickness="1.5" Opacity="0" RenderTransformOrigin="50%,50%" />
+        <Ellipse Name="Ring3" Width="128" Height="128" StrokeThickness="1.5" Opacity="0" RenderTransformOrigin="50%,50%" />
+        <Ellipse Name="Spark" Width="4" Height="4" Opacity="0" />
+        <Border Name="IconHost" Width="128" Height="128" RenderTransformOrigin="50%,50%" Opacity="0">
+          <!-- ModIt's mark, as in the sidebar (and the app icon): the gradient tile with the layers, only larger. -->
+          <Border Name="Icon" CornerRadius="38" ClipToBounds="True">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                <GradientStop Color="#7C83FF" Offset="0" />
+                <GradientStop Color="#5146D9" Offset="1" />
+              </LinearGradientBrush>
+            </Border.Background>
+            <Panel>
+              <PathIcon Data="{StaticResource IconLayers}" Width="68" Height="68" Foreground="White" />
+              <!-- Light sweeping across the gloss on the bell. -->
+              <Border Name="Sweep" Width="70" Height="220" Opacity="0.0" RenderTransformOrigin="50%,50%">
+                <Border.Background>
+                  <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+                    <GradientStop Color="#00FFFFFF" Offset="0" />
+                    <GradientStop Color="#8CFFFFFF" Offset="0.5" />
+                    <GradientStop Color="#00FFFFFF" Offset="1" />
+                  </LinearGradientBrush>
+                </Border.Background>
+              </Border>
+            </Panel>
+          </Border>
+        </Border>
+        <Border Name="PowerLine" Width="150" Height="2" CornerRadius="1" Opacity="0" />
+        <Canvas Name="Sparkles" Width="300" Height="300" Opacity="0" IsVisible="False">
+          <PathIcon Canvas.Left="62" Canvas.Top="70" Width="20" Height="20" Data="M12,0 L14.5,9.5 L24,12 L14.5,14.5 L12,24 L9.5,14.5 L0,12 L9.5,9.5 Z" />
+          <PathIcon Canvas.Left="218" Canvas.Top="58" Width="14" Height="14" Data="M12,0 L14.5,9.5 L24,12 L14.5,14.5 L12,24 L9.5,14.5 L0,12 L9.5,9.5 Z" />
+          <PathIcon Canvas.Left="226" Canvas.Top="200" Width="18" Height="18" Data="M12,0 L14.5,9.5 L24,12 L14.5,14.5 L12,24 L9.5,14.5 L0,12 L9.5,9.5 Z" />
+          <PathIcon Canvas.Left="58" Canvas.Top="214" Width="12" Height="12" Data="M12,0 L14.5,9.5 L24,12 L14.5,14.5 L12,24 L9.5,14.5 L0,12 L9.5,9.5 Z" />
+        </Canvas>
+      </Panel>
+
+      <!-- The name: five letters that assemble, a scan line passing over them. -->
+      <Panel Grid.Row="1" Name="NameStage" Height="72" Margin="0,-28,0,0">
+        <StackPanel Name="NameText" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <TextBlock Name="L0" Text="M" />
+          <TextBlock Name="L1" Text="o" />
+          <TextBlock Name="L2" Text="d" />
+          <TextBlock Name="L3" Text="I" />
+          <TextBlock Name="L4" Text="t" />
+        </StackPanel>
+        <Border Name="Scan" Width="2" Height="58" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0" />
+      </Panel>
+    </Grid>
+  </Panel>
+  </Panel>
+</UserControl>

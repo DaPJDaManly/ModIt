@@ -155,4 +155,8 @@
   <SolidColorBrush x:Key="CaptionGlyphBrush" Color="#FFFFFFFF" />
   <BoxShadows x:Key="CaptionButtonShadow">inset 1 1 0 0 #66FFFFFF, 0 1 1 0 #44000A3A</BoxShadows>
   <CornerRadius x:Key="CaptionButtonCornerRadius">3</CornerRadius>
+
+  <!-- The startup identity's light. -->
+  <SolidColorBrush x:Key="SplashGlowBrush" Color="#3E9CFF" />
+  <SolidColorBrush x:Key="SplashSecondaryGlowBrush" Color="#9ADFFF" />
 </ResourceDictionary>

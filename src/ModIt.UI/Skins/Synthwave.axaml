@@ -73,4 +73,7 @@
     <GradientStop Color="#33100426" Offset="0" />
     <GradientStop Color="#E6220A44" Offset="1" />
   </LinearGradientBrush>
+
+  <!-- The startup identity's light. -->
+  <SolidColorBrush x:Key="SplashSecondaryGlowBrush" Color="#FF3FB4" />
 </ResourceDictionary>
