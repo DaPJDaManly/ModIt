@@ -531,6 +531,11 @@ public sealed partial class ModItApp
             return;
         }
 
+        if (definition.LaunchUri is null && ToolLaunchFor(gameId) is { } needed)
+        {
+            throw new ModItException($"Play starts the game through {needed.Name}. Download it on the Tools page and start it there once first.");
+        }
+
         // Played from a modlist's own game folder: its copy of the game's program (the store would start the store's copy).
         if (ModlistGameProgram(game, installation) is { } own)
         {
@@ -538,10 +543,6 @@ public sealed partial class ModItApp
             return;
         }
 
-        if (definition.LaunchUri is null && ToolLaunchFor(gameId) is { } needed)
-        {
-            throw new ModItException($"Play starts the game through {needed.Name}. Download it on the Tools page and start it there once first.");
-        }
 
         var uri = definition.LaunchUri ?? throw new ModItException("This game has no launch method.");
         launcher.Open(new Uri(uri));

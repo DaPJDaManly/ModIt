@@ -70,6 +70,9 @@ public sealed class MorrowindGame : GamePlugin
                 ],
                 Tools = Tools,
                 LaunchPrograms = [new LaunchProgramDto("game", "openmw.exe", "OpenMW") { Tool = "openmw" }],
+                // Each modlist plays from its own copy of the game folder (its Data Files mods go there, and openmw.cfg is
+                // pointed at it). The archives, videos and music never change, so they're hard links to Steam's; the rest is copied.
+                ModlistFolder = new ModlistFolderDto("Morrowind.exe") { Link = ["Data Files/*.bsa", "Data Files/Video/*", "Data Files/Music/*/*"] },
             },
         ]));
 
@@ -271,7 +274,9 @@ public sealed class MorrowindGame : GamePlugin
 
         return new GenerateFilesResult
         {
-            Files = [new GeneratedFileDto("config", ConfigFile, cfg.Write(archives, loadOrder))],
+            // OpenMW reads Morrowind's Data Files from where this deploy puts it: a modlist's own copy of the game folder
+            // when it plays from one (ModIt tells us the folder), otherwise the game folder, as before.
+            Files = [new GeneratedFileDto("config", ConfigFile, cfg.Write(archives, loadOrder, request.Roots.Single(r => r.RootId == "data").Path))],
             Diagnostics = diagnostics,
             Order = loadOrder,
         };
@@ -384,15 +389,22 @@ public sealed class OpenMwConfig
     /// The file with these archives and this load order: each list goes where its first line was (at the end if there was
     /// none), other lines unchanged.
     /// </summary>
-    public string Write(IReadOnlyList<string> archives, IReadOnlyList<string> content)
+    /// <param name="dataFiles">Where Morrowind's Data Files is for this deploy: the first data= line naming a "Data Files"
+    /// folder is pointed there (it's the one OpenMW's import wrote). Null: data= lines unchanged.</param>
+    public string Write(IReadOnlyList<string> archives, IReadOnlyList<string> content, string? dataFiles = null)
     {
         var output = new List<string>();
         var wroteArchives = false;
         var wroteContent = false;
+        var wroteData = dataFiles is null;
         foreach (var line in _lines)
         {
             switch (KeyOf(line))
             {
+                case "data" when !wroteData && IsDataFiles(line[(line.IndexOf('=', StringComparison.Ordinal) + 1)..]):
+                    output.Add("data=" + Quote(dataFiles!));
+                    wroteData = true;
+                    break;
                 case "fallback-archive":
                     if (!wroteArchives)
                     {
@@ -432,5 +444,43 @@ public sealed class OpenMwConfig
         }
 
         return text.ToString();
+    }
+
+    /// <summary>A data= value (quoted, with OpenMW's &amp; escapes, or bare) that names a folder called Data Files.</summary>
+    public static bool IsDataFiles(string value)
+    {
+        var path = Unquote(value.Trim()).TrimEnd('/', '\\');
+        return path.EndsWith("Data Files", StringComparison.OrdinalIgnoreCase) &&
+               (path.Length == "Data Files".Length || path[^("Data Files".Length + 1)] is '/' or '\\');
+    }
+
+    /// <summary>A path as openmw.cfg writes one: in quotes, with &amp; and " escaped by a &amp;.</summary>
+    public static string Quote(string path) => "\"" + path.Replace("&", "&&", StringComparison.Ordinal).Replace("\"", "&\"", StringComparison.Ordinal) + "\"";
+
+    public static string Unquote(string value)
+    {
+        if (value.Length < 2 || value[0] != '"')
+        {
+            return value;
+        }
+
+        var result = new StringBuilder();
+        for (var i = 1; i < value.Length; i++)
+        {
+            if (value[i] == '&' && i + 1 < value.Length)
+            {
+                result.Append(value[++i]);
+            }
+            else if (value[i] == '"')
+            {
+                break;
+            }
+            else
+            {
+                result.Append(value[i]);
+            }
+        }
+
+        return result.ToString();
     }
 }

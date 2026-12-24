@@ -504,7 +504,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                 }
                 var handle = manager.Handles.RegisterView(pluginId, new MergedView(path, overlay, hidden));
                 handles.Add(handle);
-                roots.Add(new RootViewDto(rootId, handle));
+                roots.Add(new RootViewDto(rootId, handle) { Path = Path.GetFullPath(path) });
             }
 
             var request = new GenerateFilesParams

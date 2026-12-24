@@ -3,6 +3,14 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-24 · Morrowind modlist folders
+Version: 0.8.0-alpha
+Summary: Morrowind modlists now each play from their own copy of the game folder too, with OpenMW pointed at it.
+
+### New Features
+- Modlist Folders [Morrowind]: Each modlist's Data Files mods go into its own copy of the game folder, not Steam's.
+- OpenMW Follows [Morrowind]: openmw.cfg's Data Files line points at the deployed modlist's copy; Restore puts your file back.
+
 ## 2026-12-24 · Modlist game folders
 Version: 0.8.0-alpha
 Summary: Each Skyrim modlist now plays from its own copy of the game folder, so Steam's game folder stays unmodded.

@@ -76,7 +76,8 @@ public sealed class MorrowindTests : IAsyncDisposable
 
     private static byte[] Text(string s) => Encoding.UTF8.GetBytes(s);
 
-    private (ModItApp Core, string Game, string Config) Start(bool withConfig = true)
+    /// <param name="modlistFolders">Each modlist plays from its own copy of the game folder (Morrowind's default); off: mods go into the game folder.</param>
+    private (ModItApp Core, string Game, string Config) Start(bool withConfig = true, bool modlistFolders = false)
     {
         var game = Path.Combine(_root, "Morrowind");
         var data = Path.Combine(game, "Data Files");
@@ -116,6 +117,8 @@ public sealed class MorrowindTests : IAsyncDisposable
         Assert.Null(type.LaunchUri); // Play goes through OpenMW, not the original engine
         core.AddGame(type, "Morrowind", game, "morrowind");
         core.CreateProfile("morrowind", "Main");
+        Assert.Equal("Morrowind.exe", type.ModlistFolder?.Executable);
+        core.SetModlistFolders("morrowind", modlistFolders);
         return (core, game, config);
     }
 
@@ -169,7 +172,8 @@ public sealed class MorrowindTests : IAsyncDisposable
         // openmw.cfg: the load order and the new archive, every other line as it was.
         Assert.Equal(order, Lines(cfg, "content"));
         Assert.Equal(["Morrowind.bsa", "Tribunal.bsa", "Bloodmoon.bsa", "Base.bsa"], Lines(cfg, "fallback-archive"));
-        Assert.Equal(["\"C:/Games/Morrowind/Data Files\"", "\"C:/Mods/Elsewhere\""], Lines(cfg, "data"));
+        // Morrowind's Data Files line names where ModIt deploys (here the game folder); other data folders stay.
+        Assert.Equal([$"\"{data}\"", "\"C:/Mods/Elsewhere\""], Lines(cfg, "data"));
         Assert.Contains("fallback=LightAttenuation_UseConstant,0", File.ReadAllText(cfg), StringComparison.Ordinal);
         Assert.StartsWith("# OpenMW user settings\r\n", File.ReadAllText(cfg), StringComparison.Ordinal);
         Assert.Equal(1, PlatformFactory.CreateForCurrentOs().GetHardLinkCount(cfg)); // copied, not linked
@@ -197,6 +201,44 @@ public sealed class MorrowindTests : IAsyncDisposable
         var (core, _, _) = Start();
         var options = ZipTo(Path.Combine(_root, "options.zip"), ("Textures A/textures/a.dds", Text("a")), ("Textures B/textures/a.dds", Text("b")));
         Assert.Contains("several folders", Assert.Throws<ModItException>(() => core.InstallMod("morrowind", options)).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Modlist folders: each modlist's mods go into its own copy of the game folder, Steam's stays as it was, and
+    /// openmw.cfg's Data Files line points OpenMW at the deployed modlist's copy (switching when another is deployed).
+    /// </summary>
+    [Fact]
+    public void ModlistFolders_KeepSteamsFolderClean_AndPointOpenMwAtTheModlistsCopy()
+    {
+        var (core, game, config) = Start(modlistFolders: true);
+        var cfg = Path.Combine(config, "openmw.cfg");
+        var before = Snapshot(game);
+        var a = Path.Combine(_root, "a");
+        Directory.CreateDirectory(a);
+        Add(core, "Base", ZipTo(Path.Combine(a, "base.zip"), ("Base.esp", Plugin("Morrowind.esm")), ("meshes/b.nif", Text("nif"))));
+        core.CreateProfile("morrowind", "Other");
+
+        core.Deploy("morrowind", "Main");
+        Assert.Equal(before, Snapshot(game)); // Steam's folder untouched
+        var main = core.ModlistFolderOf("morrowind", "Main").Path;
+        var mainData = Path.Combine(main, "Data Files");
+        Assert.True(File.Exists(Path.Combine(mainData, "Base.esp")));
+        Assert.True(File.Exists(Path.Combine(mainData, "meshes", "b.nif")));
+        Assert.Equal([$"\"{mainData}\"", "\"C:/Mods/Elsewhere\""], Lines(cfg, "data")); // OpenMW reads Main's copy
+        Assert.Contains("Base.esp", Lines(cfg, "content"));
+        var platform = PlatformFactory.CreateForCurrentOs();
+        Assert.True(platform.GetHardLinkCount(Path.Combine(mainData, "Morrowind.bsa")) >= 2); // archives shared with Steam's
+        Assert.Equal(1, platform.GetHardLinkCount(Path.Combine(mainData, "Morrowind.esm"))); // masters copied
+
+        core.Deploy("morrowind", "Other");
+        var otherData = Path.Combine(core.ModlistFolderOf("morrowind", "Other").Path, "Data Files");
+        Assert.Equal([$"\"{otherData}\"", "\"C:/Mods/Elsewhere\""], Lines(cfg, "data")); // now Other's
+        Assert.DoesNotContain("Base.esp", Lines(cfg, "content"));
+        Assert.False(File.Exists(Path.Combine(mainData, "Base.esp"))); // Main's copy back to the game's own files
+
+        core.Purge("morrowind");
+        Assert.Equal(OriginalCfg, File.ReadAllText(cfg)); // the person's openmw.cfg, exactly
+        Assert.Equal(before, Snapshot(game));
     }
 
     [Fact]

@@ -331,7 +331,15 @@ public sealed record FileTypeDto(string Id, string Label, string? Description = 
 public sealed record WholeArchiveDto(string Root, string Path);
 
 /// <summary>A deploy root as it will look after deployment: game files on disk, plus staged mods, minus mods being removed.</summary>
-public sealed record RootViewDto(string RootId, string Handle);
+public sealed record RootViewDto(string RootId, string Handle)
+{
+    /// <summary>
+    /// The root's folder on this computer, for files that must name it (e.g. a config file listing the game's data
+    /// folder, which is a modlist's own copy when it plays from one). Only to write into generated files: reading and
+    /// listing still go through <see cref="Handle"/>.
+    /// </summary>
+    public string? Path { get; init; }
+}
 
 public sealed record DeployedModDto(string Name, int Priority);
 

@@ -225,7 +225,7 @@ its own. There's no separate profile picker.
   and only the one you **Deploy** is in the game folder, so you can switch between them. **Delete this modlist…** (in a
   modlist's **⋯** menu, or right-click its tile) keeps its mods installed for your other modlists; if it was deployed,
   the game folder is put back first. **Remove game…** on the game's page removes the game and all its modlists.
-- **Skyrim: each modlist has its own game folder.** The first time you deploy a modlist, ModIt makes a copy of the
+- **Skyrim and Morrowind: each modlist has its own game folder.** The first time you deploy a modlist, ModIt makes a copy of the
   game folder just for it, and that modlist's mods go there: Data mods and also the files that go next to the game's
   program (SKSE, ENB, DLLs). Steam's game folder stays exactly as Steam installed it. **Play**, SKSE and the tools
   (LOOT, xEdit and so on) all use the deployed modlist's folder. The large archives (`.bsa`) and videos are shared
@@ -236,6 +236,9 @@ its own. There's no separate profile picker.
   **Open folder**) and has the switch to turn this off, which puts modlists back into the game folder at their next
   deploy. Mods you had already deployed into Steam's folder move out at the next deploy. Steam needs to be running
   when you play, as usual.
+  For Morrowind, OpenMW is pointed at the deployed modlist's copy: ModIt rewrites the `data=` line for Morrowind's
+  `Data Files` in `openmw.cfg` (your other lines stay as they were), and **Restore game folder** puts your
+  `openmw.cfg` back exactly.
 
 A modlist is a set of mods in priority order: when two mods contain the same file, the one lower in the list wins.
 Turning a mod off keeps it in the modlist without deploying it. (Elsewhere in ModIt, a modlist's list of mods is

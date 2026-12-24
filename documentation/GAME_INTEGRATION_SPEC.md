@@ -60,6 +60,10 @@ relative to the game folder point at its copy, so deploys, launch programs, Play
 store launch) and tool `${root:…}` arguments all use it; roots in known folders (e.g. the load-order file in
 LocalAppData) stay shared. Deploying another modlist first returns the current copy to the game's own files. People
 can turn it off per game. The host accepts only a plain `.exe` name and simple relative patterns.
+Files that must name a root's folder (e.g. a config file listing the game's data folder) can: `game/generateFiles`
+gives each root view its `path` too, which is the modlist's copy while it plays from one. Plugins only write it into
+generated files; reading still goes through the handle. Morrowind uses it to point OpenMW's `openmw.cfg` `data=` line
+for `Data Files` at the deployed modlist's copy.
 
 ### 2.3 Installing
 
