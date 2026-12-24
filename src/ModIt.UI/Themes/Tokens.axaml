@@ -56,6 +56,8 @@
       <SolidColorBrush x:Key="PrimaryButtonBrush" Color="#6366F1" />
       <SolidColorBrush x:Key="PrimaryButtonHoverBrush" Color="#7477F5" />
       <BoxShadows x:Key="ButtonShadow">0 0 0 0 Transparent</BoxShadows>
+      <BoxShadows x:Key="ButtonHoverShadow">0 0 0 0 Transparent</BoxShadows>
+      <BoxShadows x:Key="ButtonPressedShadow">0 0 0 0 Transparent</BoxShadows>
       <BoxShadows x:Key="PrimaryButtonShadow">0 0 0 0 Transparent</BoxShadows>
       <BoxShadows x:Key="CardShadow">0 0 0 0 Transparent</BoxShadows>
       <BoxShadows x:Key="DialogShadow">0 24 64 0 #80000000</BoxShadows>
@@ -103,6 +105,8 @@
       <SolidColorBrush x:Key="PrimaryButtonBrush" Color="#4F46E5" />
       <SolidColorBrush x:Key="PrimaryButtonHoverBrush" Color="#4338CA" />
       <BoxShadows x:Key="ButtonShadow">0 0 0 0 Transparent</BoxShadows>
+      <BoxShadows x:Key="ButtonHoverShadow">0 0 0 0 Transparent</BoxShadows>
+      <BoxShadows x:Key="ButtonPressedShadow">0 0 0 0 Transparent</BoxShadows>
       <BoxShadows x:Key="PrimaryButtonShadow">0 0 0 0 Transparent</BoxShadows>
       <BoxShadows x:Key="CardShadow">0 0 0 0 Transparent</BoxShadows>
       <BoxShadows x:Key="DialogShadow">0 24 64 0 #80000000</BoxShadows>
@@ -131,6 +135,33 @@
   <!-- Small accent text (labels, chips) a skin may set in its own face: only one with the same metrics as the default,
        since a wider face (e.g. a monospace one) would move things, which a skin must never do. -->
   <FontFamily x:Key="AccentFontFamily">$Default</FontFamily>
+
+  <!-- Decorations a skin may paint: never hit-tested, under the content, so they can't block or move anything.
+       Rail: in the sidebar's free space, above its bottom items. Content: behind the pages (usually a corner). -->
+  <SolidColorBrush x:Key="RailDecorBrush" Color="Transparent" />
+  <SolidColorBrush x:Key="ContentDecorBrush" Color="Transparent" />
+
+  <!-- A window frame the skin draws itself (title bar, caption buttons, outer frame) in place of Windows'. Off by
+       default; a skin turns it on with SkinDrawsWindowFrame and paints it with these. The buttons are real ones. -->
+  <x:Boolean x:Key="SkinDrawsWindowFrame">False</x:Boolean>
+  <Thickness x:Key="WindowFrameThickness">0</Thickness>
+  <SolidColorBrush x:Key="WindowFrameBrush" Color="Transparent" />
+  <SolidColorBrush x:Key="TitleBarBrush" Color="#2B2F38" />
+  <SolidColorBrush x:Key="TitleBarInactiveBrush" Color="#3A3E48" />
+  <SolidColorBrush x:Key="TitleBarTextBrush" Color="#FFFFFF" />
+  <BoxShadows x:Key="TitleBarShadow">0 0 0 0 Transparent</BoxShadows>
+  <SolidColorBrush x:Key="CaptionButtonBrush" Color="#3A3E48" />
+  <SolidColorBrush x:Key="CaptionButtonHoverBrush" Color="#4A4F5B" />
+  <SolidColorBrush x:Key="CaptionButtonPressedBrush" Color="#2A2D35" />
+  <SolidColorBrush x:Key="CaptionCloseBrush" Color="#C42B1C" />
+  <SolidColorBrush x:Key="CaptionCloseHoverBrush" Color="#D63A2B" />
+  <SolidColorBrush x:Key="CaptionClosePressedBrush" Color="#A32315" />
+  <SolidColorBrush x:Key="CaptionButtonBorderBrush" Color="Transparent" />
+  <SolidColorBrush x:Key="CaptionGlyphBrush" Color="#FFFFFF" />
+  <BoxShadows x:Key="CaptionButtonShadow">0 0 0 0 Transparent</BoxShadows>
+  <CornerRadius x:Key="CaptionButtonCornerRadius">3</CornerRadius>
+  <CornerRadius x:Key="TitleBarCornerRadius">0</CornerRadius>
+  <FontFamily x:Key="TitleBarFontFamily">$Default</FontFamily>
 
   <!-- Type scale (nothing smaller than 12.5 for readable metadata) -->
   <x:Double x:Key="FontDisplay">30</x:Double>

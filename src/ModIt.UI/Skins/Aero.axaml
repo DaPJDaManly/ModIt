@@ -1,12 +1,19 @@
 <!--
-  Frutiger Aero / Luna. Built on Light. Glass: white, slightly blue, see-through surfaces over a sunny sky with hills
-  and bubbles; glossy buttons (a bright top edge, an inner rim); selections in Luna blue; a glossy green primary.
-  Text is a deep navy, readable on the glass.
+  Frutiger Aero / Luna. Built on Light. A sunlit early-2000s desktop: a Luna-blue title bar with real Minimize,
+  Maximize and red Close buttons inside a silver frame (the skin draws the window frame itself); glass surfaces over a
+  sky of cumulus, bubbles and fish above green hills; beige XP push buttons that glow orange when pointed at; a glossy
+  green primary like a Start button; XP's pale yellow tooltips. Text is a deep navy, readable on the glass.
 -->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <!-- Background and surfaces -->
-  <ImageBrush x:Key="WindowBackgroundBrush" Source="avares://ModIt.UI/Skins/Backgrounds/aero.jpg" Stretch="UniformToFill" />
+  <ImageBrush x:Key="WindowBackgroundBrush" Source="avares://ModIt.UI/Skins/Backgrounds/aero.jpg" Stretch="UniformToFill" AlignmentY="Bottom" />
+  <!-- A light glass veil behind the pages, strongest at the top where titles sit on the sky. -->
+  <LinearGradientBrush x:Key="ContentDecorBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#94FFFFFF" />
+    <GradientStop Offset="0.3" Color="#70FFFFFF" />
+    <GradientStop Offset="1" Color="#26FFFFFF" />
+  </LinearGradientBrush>
   <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#E8F4FB" />
   <SolidColorBrush x:Key="SurfaceSunkenBrush" Color="#F0F7FCFF" />
   <LinearGradientBrush x:Key="SurfaceRailBrush" StartPoint="0%,0%" EndPoint="100%,100%">
@@ -41,19 +48,22 @@
   <Color x:Key="SystemAccentColorDark1">#1663B8</Color>
 
   <!-- Buttons: glossy white-blue, and a glossy green primary (like a classic Start button) -->
+  <!-- XP push buttons: white to warm beige, a navy rim; pointing adds an orange glow along the edges. -->
   <LinearGradientBrush x:Key="ButtonBrush" StartPoint="0%,0%" EndPoint="0%,100%">
     <GradientStop Offset="0" Color="#FFFFFFFF" />
-    <GradientStop Offset="0.49" Color="#FFEAF5FC" />
-    <GradientStop Offset="0.5" Color="#FFD9ECF8" />
-    <GradientStop Offset="1" Color="#FFE7F4FC" />
+    <GradientStop Offset="0.6" Color="#FFF5F4EF" />
+    <GradientStop Offset="0.9" Color="#FFE6E3DA" />
+    <GradientStop Offset="1" Color="#FFD6D0C5" />
   </LinearGradientBrush>
   <LinearGradientBrush x:Key="ButtonHoverBrush" StartPoint="0%,0%" EndPoint="0%,100%">
-    <GradientStop Offset="0" Color="#FFF4FBFF" />
-    <GradientStop Offset="0.49" Color="#FFD7EEFC" />
-    <GradientStop Offset="0.5" Color="#FFC2E4FA" />
-    <GradientStop Offset="1" Color="#FFD9EFFC" />
+    <GradientStop Offset="0" Color="#FFFFFFFF" />
+    <GradientStop Offset="0.6" Color="#FFFDFBF5" />
+    <GradientStop Offset="1" Color="#FFEDE8DC" />
   </LinearGradientBrush>
-  <SolidColorBrush x:Key="ButtonPressedBrush" Color="#FFB5DBF4" />
+  <LinearGradientBrush x:Key="ButtonPressedBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#FFE3E0D6" />
+    <GradientStop Offset="1" Color="#FFF2F0EA" />
+  </LinearGradientBrush>
   <LinearGradientBrush x:Key="PrimaryButtonBrush" StartPoint="0%,0%" EndPoint="0%,100%">
     <GradientStop Offset="0" Color="#FF338C22" />
     <GradientStop Offset="0.49" Color="#FF2A7F1B" />
@@ -66,10 +76,13 @@
     <GradientStop Offset="0.5" Color="#FF277B17" />
     <GradientStop Offset="1" Color="#FF2E881D" />
   </LinearGradientBrush>
-  <BoxShadows x:Key="ButtonShadow">inset 0 1 0 0 #FFFFFFFF, inset 0 0 0 1 #8DB6D6, 0 1 2 0 #26003A6B</BoxShadows>
+  <BoxShadows x:Key="ButtonShadow">inset 0 0 0 1 #FF1F4C8C, inset 0 1 0 1 #FFFFFFFF, 0 1 1 0 #22000000</BoxShadows>
+  <BoxShadows x:Key="ButtonHoverShadow">inset 0 0 0 1 #FF1F4C8C, inset 0 -2 0 1 #FFF3A93A, inset 0 2 0 1 #FFFFE7B0</BoxShadows>
+  <BoxShadows x:Key="ButtonPressedShadow">inset 0 0 0 1 #FF1F4C8C, inset 0 2 2 0 #33000000</BoxShadows>
   <BoxShadows x:Key="PrimaryButtonShadow">inset 0 1 0 0 #8CFFFFFF, inset 0 0 0 1 #1E6614, 0 2 6 0 #40206C10</BoxShadows>
   <BoxShadows x:Key="CardShadow">inset 0 1 0 0 #CCFFFFFF, inset 0 0 0 1 #66FFFFFF, 0 6 18 0 #2610446E</BoxShadows>
-  <BoxShadows x:Key="DialogShadow">inset 0 0 0 1 #CCFFFFFF, 0 18 48 0 #4410446E</BoxShadows>
+  <!-- Dialogs are panels in the window, so they get the frame's look (a Luna-blue top band, a silver edge), not fake buttons. -->
+  <BoxShadows x:Key="DialogShadow">inset 0 6 0 0 #FF0A5BDC, inset 0 0 0 2 #FFB9BECB, 0 18 48 0 #4410446E</BoxShadows>
   <BoxShadows x:Key="ToastShadow">inset 0 0 0 1 #CCFFFFFF, 0 10 28 0 #3310446E</BoxShadows>
   <CornerRadius x:Key="ButtonCornerRadius">6</CornerRadius>
   <CornerRadius x:Key="CardCornerRadius">10</CornerRadius>
@@ -90,4 +103,56 @@
     <GradientStop Color="#330A2747" Offset="0" />
     <GradientStop Color="#E61A4E86" Offset="1" />
   </LinearGradientBrush>
+
+  <!-- The window frame: silver edges, a Luna title bar, blue caption buttons and a red Close. -->
+  <x:Boolean x:Key="SkinDrawsWindowFrame">True</x:Boolean>
+  <Thickness x:Key="WindowFrameThickness">4,0,4,4</Thickness>
+  <LinearGradientBrush x:Key="WindowFrameBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#FFD7DAE2" />
+    <GradientStop Offset="1" Color="#FFA9AEBA" />
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="TitleBarBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#FF3D91F6" />
+    <GradientStop Offset="0.08" Color="#FF0A64EC" />
+    <GradientStop Offset="0.16" Color="#FF0558E0" />
+    <GradientStop Offset="0.55" Color="#FF0350D2" />
+    <GradientStop Offset="0.86" Color="#FF0B57D8" />
+    <GradientStop Offset="0.93" Color="#FF1765E8" />
+    <GradientStop Offset="1" Color="#FF0338A8" />
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="TitleBarInactiveBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#FFA8C0F0" />
+    <GradientStop Offset="0.15" Color="#FF8AA6E4" />
+    <GradientStop Offset="0.85" Color="#FF7D9AE0" />
+    <GradientStop Offset="1" Color="#FF6B88D4" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="TitleBarTextBrush" Color="#FFFFFF" />
+  <BoxShadows x:Key="TitleBarShadow">inset 0 1 0 0 #66FFFFFF, inset 0 0 0 1 #FF0831A0</BoxShadows>
+  <FontFamily x:Key="TitleBarFontFamily">Trebuchet MS, Tahoma, Segoe UI</FontFamily>
+  <LinearGradientBrush x:Key="CaptionButtonBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+    <GradientStop Offset="0" Color="#FF6E9FF8" />
+    <GradientStop Offset="0.5" Color="#FF2B66E6" />
+    <GradientStop Offset="1" Color="#FF1F55D2" />
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="CaptionButtonHoverBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+    <GradientStop Offset="0" Color="#FF94BBFF" />
+    <GradientStop Offset="0.5" Color="#FF4A84F6" />
+    <GradientStop Offset="1" Color="#FF3470E8" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="CaptionButtonPressedBrush" Color="#FF1846B8" />
+  <LinearGradientBrush x:Key="CaptionCloseBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+    <GradientStop Offset="0" Color="#FFF09A7C" />
+    <GradientStop Offset="0.5" Color="#FFE0532E" />
+    <GradientStop Offset="1" Color="#FFC4381A" />
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="CaptionCloseHoverBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+    <GradientStop Offset="0" Color="#FFFFB89E" />
+    <GradientStop Offset="0.5" Color="#FFF0704C" />
+    <GradientStop Offset="1" Color="#FFD94A28" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="CaptionClosePressedBrush" Color="#FFA42C12" />
+  <SolidColorBrush x:Key="CaptionButtonBorderBrush" Color="#FFFFFFFF" />
+  <SolidColorBrush x:Key="CaptionGlyphBrush" Color="#FFFFFFFF" />
+  <BoxShadows x:Key="CaptionButtonShadow">inset 1 1 0 0 #66FFFFFF, 0 1 1 0 #44000A3A</BoxShadows>
+  <CornerRadius x:Key="CaptionButtonCornerRadius">3</CornerRadius>
 </ResourceDictionary>

@@ -22,7 +22,9 @@ signed yet: choose **More info**, then **Run anyway**.
 - **Skins:** **Settings → Appearance → Skin** changes how all of ModIt looks: ModIt (the standard look), Frutiger Aero,
   Synthwave, Cyberhacker, Very Dark, Light and Kawaii. Each tile is a small preview drawn in that skin; click one and
   it applies at once, everywhere, and stays chosen the next time ModIt opens. A skin never moves or resizes anything.
-  **Theme** (Dark, Light, System) is for the ModIt skin; the others bring their own light or dark look.
+  **Theme** (Dark, Light, System) is for the ModIt skin; the others bring their own light or dark look. Frutiger Aero draws
+  its own Windows XP-style frame: drag its blue title bar to move the window, double-click it to maximize, and use its
+  Minimize, Maximize and Close buttons as usual.
 - **Sounds:** ModIt plays a short synth chime when it opens, and quiet cues of the same family when you switch pages
   in the sidebar, open a game or modlist, or click or choose anything (buttons, tabs, lists, menus), when a mod you
   chose finishes downloading, when a whole modlist finishes importing (once, not for

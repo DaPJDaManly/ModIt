@@ -1,18 +1,24 @@
 <!--
-  Y2K kawaii. Built on Light. Pastel pink, lavender and baby blue over a sky of stars, hearts, sparkles and ribbons;
-  pearly see-through panels; glossy candy buttons (a shine along the top); soft rounded corners; plum text so it stays
-  readable. Decorations live in the background art, never over content.
+  2000s kawaii doodle art. Built on Light. A stationery world: pastel notebook paper printed with little original
+  chibi girls, animals and cute things (a seamless tile), a sitting girl with her plush and pets in the sidebar's free
+  space, and a parade of girls and animals in the page corner; pearly see-through panels; glossy candy buttons; soft
+  rounded corners; plum text so it stays readable. Decorations sit under the content and are never hit-tested.
 -->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <ImageBrush x:Key="WindowBackgroundBrush" Source="avares://ModIt.UI/Skins/Backgrounds/kawaii.jpg" Stretch="UniformToFill" />
+  <ImageBrush x:Key="WindowBackgroundBrush" Source="avares://ModIt.UI/Skins/Backgrounds/kawaii-paper.png" Stretch="None"
+              TileMode="Tile" DestinationRect="0,0,640,640" />
+  <ImageBrush x:Key="RailDecorBrush" Source="avares://ModIt.UI/Skins/Backgrounds/kawaii-rail.png" Stretch="None"
+              AlignmentX="Center" AlignmentY="Bottom" TileMode="None" />
+  <ImageBrush x:Key="ContentDecorBrush" Source="avares://ModIt.UI/Skins/Backgrounds/kawaii-corner.png" Stretch="None"
+              AlignmentX="Right" AlignmentY="Bottom" TileMode="None" />
   <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#FBEFF6" />
   <SolidColorBrush x:Key="SurfaceSunkenBrush" Color="#F2FFF4F9" />
   <LinearGradientBrush x:Key="SurfaceRailBrush" StartPoint="0%,0%" EndPoint="0%,100%">
     <GradientStop Offset="0" Color="#E6FFF0F7" />
     <GradientStop Offset="1" Color="#E6F1EAFF" />
   </LinearGradientBrush>
-  <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#E3FFFAFD" />
+  <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#DBFFFAFD" />
   <SolidColorBrush x:Key="SurfaceOverlayBrush" Color="#F5FFFBFD" />
   <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#FFFFE6F2" />
   <LinearGradientBrush x:Key="SurfaceSelectedBrush" StartPoint="0%,0%" EndPoint="100%,0%">

@@ -42,6 +42,12 @@ public partial class MainWindow : Window
                 _clicks?.Selected();
             }
         }, RoutingStrategies.Bubble, handledEventsToo: true);
+        // A skin that draws its own frame replaces Windows' title bar (its border stays, for resizing and snapping);
+        // the drawn outer frame resizes the window too.
+        ActualThemeVariantChanged += (_, _) => ApplyWindowFrame();
+        WindowFrame.PointerPressed += OnFramePressed;
+        ApplyWindowFrame();
+
         AddHandler(MenuItem.ClickEvent, (_, _) => _clicks?.Selected(), RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(SelectingItemsControl.SelectionChangedEvent, (_, e) =>
         {
@@ -50,6 +56,60 @@ public partial class MainWindow : Window
                 _clicks?.Selected();
             }
         }, RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
+    /// <summary>Whether the skin draws the window frame (title bar, caption buttons, outer frame) itself.</summary>
+    public bool DrawsOwnFrame { get; private set; }
+
+    private void ApplyWindowFrame()
+    {
+        DrawsOwnFrame = this.TryFindResource("SkinDrawsWindowFrame", ActualThemeVariant, out var value) && value is true;
+        WindowDecorations = DrawsOwnFrame ? WindowDecorations.BorderOnly : WindowDecorations.Full;
+
+        // Maximized, a window without Windows' title bar reaches a little past the screen's edges (OffScreenMargin): the
+        // frame steps in by that much, so the title bar stays whole, and drops its edges, as a maximized XP window did.
+        var maximized = WindowState == WindowState.Maximized;
+        var frame = DrawsOwnFrame && !maximized && this.TryFindResource("WindowFrameThickness", ActualThemeVariant, out var t) && t is Thickness thickness ? thickness : default;
+        WindowFrame.BorderThickness = frame;
+        WindowFrame.Padding = DrawsOwnFrame && maximized ? OffScreenMargin : default;
+    }
+
+    /// <summary>The drawn frame's edges and corners resize the window, as Windows' own frame does.</summary>
+    private void OnFramePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!DrawsOwnFrame || e.Source != WindowFrame || WindowState != WindowState.Normal || !CanResize ||
+            !e.GetCurrentPoint(WindowFrame).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        if (FrameEdge(e.GetPosition(WindowFrame), WindowFrame.Bounds.Size, WindowFrame.BorderThickness) is { } edge)
+        {
+            BeginResizeDrag(edge, e);
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>Which edge or corner of a frame a point is on (corners take 16 px along each side), or null inside.</summary>
+    public static WindowEdge? FrameEdge(Point p, Size size, Thickness frame)
+    {
+        const double corner = 16;
+        var left = p.X < Math.Max(frame.Left, 1) || (p.X < corner && (p.Y < frame.Top || p.Y > size.Height - frame.Bottom));
+        var right = p.X > size.Width - Math.Max(frame.Right, 1) || (p.X > size.Width - corner && (p.Y < frame.Top || p.Y > size.Height - frame.Bottom));
+        var top = p.Y < Math.Max(frame.Top, 1) || (p.Y < corner && (p.X < frame.Left || p.X > size.Width - frame.Right));
+        var bottom = p.Y > size.Height - Math.Max(frame.Bottom, 1) || (p.Y > size.Height - corner && (p.X < frame.Left || p.X > size.Width - frame.Right));
+        return (top, bottom, left, right) switch
+        {
+            (true, _, true, _) => WindowEdge.NorthWest,
+            (true, _, _, true) => WindowEdge.NorthEast,
+            (_, true, true, _) => WindowEdge.SouthWest,
+            (_, true, _, true) => WindowEdge.SouthEast,
+            (true, _, _, _) => WindowEdge.North,
+            (_, true, _, _) => WindowEdge.South,
+            (_, _, true, _) => WindowEdge.West,
+            (_, _, _, true) => WindowEdge.East,
+            _ => null,
+        };
     }
 
     /// <summary>A click or key press counts as the user's, except in text boxes (typing isn't selecting).</summary>
@@ -75,6 +135,15 @@ public partial class MainWindow : Window
             source.FindAncestorOfType<ListBox>() is { } list && list.Classes.Contains("nav") && DataContext is MainWindowViewModel vm)
         {
             vm.SidebarClicked(item);
+        }
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == WindowStateProperty || change.Property == OffScreenMarginProperty)
+        {
+            ApplyWindowFrame();
         }
     }
 

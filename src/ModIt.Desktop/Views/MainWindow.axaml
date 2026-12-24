@@ -33,11 +33,20 @@
     </DataTemplate>
   </Window.DataTemplates>
 
-  <Grid>
+  <!-- A skin may draw its own window frame (SkinDrawsWindowFrame): an outer frame, which also resizes the window, and
+       a title bar with real caption buttons. Otherwise both take no space and Windows draws the frame. -->
+  <Border Name="WindowFrame" BorderBrush="{DynamicResource WindowFrameBrush}">
+  <DockPanel>
+  <v:SkinTitleBar Name="TitleBar" DockPanel.Dock="Top" IsVisible="{DynamicResource SkinDrawsWindowFrame}" />
+  <Grid Name="ContentRoot">
     <Grid ColumnDefinitions="Auto,*">
 
       <!-- ============================================================ Sidebar -->
       <Border Grid.Column="0" Width="{Binding SidebarWidth}" Background="{DynamicResource SurfaceRailBrush}">
+        <Panel>
+        <!-- The skin's decoration for the sidebar's free space, above its bottom items (never hit-tested). -->
+        <Border Name="RailDecor" Background="{DynamicResource RailDecorBrush}" Margin="0,0,0,176" IsHitTestVisible="False" Focusable="False"
+                IsVisible="{Binding SidebarExpanded}" />
         <DockPanel Margin="12,18,12,14">
           <!-- Brand -->
           <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*" Margin="8,0,0,26" Height="34">
@@ -76,9 +85,11 @@
           <ListBox Classes="nav" ItemsSource="{Binding PrimaryNav}" SelectedItem="{Binding SelectedPrimary}"
                    AutomationProperties.Name="Main navigation" />
         </DockPanel>
+        </Panel>
       </Border>
 
       <!-- ============================================================ Content -->
+      <Border Name="ContentDecor" Grid.Column="1" Background="{DynamicResource ContentDecorBrush}" IsHitTestVisible="False" Focusable="False" />
       <TransitioningContentControl Grid.Column="1" Content="{Binding CurrentPage}">
         <TransitioningContentControl.PageTransition>
           <CrossFade Duration="0:0:0.12" />
@@ -375,4 +386,6 @@
     <!-- The skin's finishing layer over everything (e.g. CRT scanlines); transparent by default, never takes clicks. -->
     <Border Background="{DynamicResource SkinOverlayBrush}" IsHitTestVisible="False" Focusable="False" />
   </Grid>
+  </DockPanel>
+  </Border>
 </Window>

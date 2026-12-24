@@ -56,6 +56,15 @@ margins, sizes or fonts with other metrics. `SkinThemeService` applies a skin to
 saves it in `appearance.json`. Tests check that every key a skin sets exists, that text meets contrast minimums on every
 surface, and that every page lays out identically under every skin.
 
+A skin may also paint **decoration layers** (`RailDecorBrush` in the sidebar's free space, `ContentDecorBrush` behind
+the pages), which are never hit-tested and sit under the content, and may **draw the window frame** itself
+(`SkinDrawsWindowFrame`): `MainWindow` then sets `WindowDecorations.BorderOnly`, so Windows keeps the resizable border
+and snapping but drops its title bar, and `SkinTitleBar` draws one with real Minimize, Maximize/Restore and Close
+buttons (drag to move with Windows' own move, double-click to maximize); the drawn outer frame resizes the window
+(`BeginResizeDrag`), and maximized the frame steps in by `OffScreenMargin`. Dialogs are panels inside the window, so
+they take the frame's colours, not a second title bar. Fluent's accent brushes (toggles, checkboxes, sliders) are made
+from the skin's `SystemAccentColor` when it loads, because Fluent builds them once from its own.
+
 ### 3.2 Component catalog (v1)
 
 These are available both to built-in pages and, by name, to plugin UI documents:

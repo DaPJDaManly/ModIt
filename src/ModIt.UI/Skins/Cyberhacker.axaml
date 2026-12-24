@@ -1,11 +1,17 @@
 <!--
   90s cyberhacker. Built on Dark. Near-black with dark-green panels and thin phosphor outlines; pale phosphor text,
-  bright green accents with a faint glow; sharp corners; and faint CRT
-  scanlines over everything. The layout stays a normal ModIt, not a terminal.
+  bright green accents with a faint glow; sharp corners; faint CRT scanlines over everything; and a
+  mainframe workstation around the pages: circuit traces, a wireframe globe and terrain, console text, a hex dump, a
+  readout panel in the sidebar and a network map in the page corner. All of it is decoration (fictional, static, never
+  hit-tested): nothing claims to be ModIt's status or real activity. The layout stays a normal ModIt, not a terminal.
 -->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <ImageBrush x:Key="WindowBackgroundBrush" Source="avares://ModIt.UI/Skins/Backgrounds/hacker.jpg" Stretch="UniformToFill" />
+  <ImageBrush x:Key="RailDecorBrush" Source="avares://ModIt.UI/Skins/Backgrounds/hacker-rail.png" Stretch="None"
+              AlignmentX="Center" AlignmentY="Bottom" TileMode="None" />
+  <ImageBrush x:Key="ContentDecorBrush" Source="avares://ModIt.UI/Skins/Backgrounds/hacker-corner.png" Stretch="None"
+              AlignmentX="Right" AlignmentY="Bottom" TileMode="None" Opacity="0.85" />
   <ImageBrush x:Key="SkinOverlayBrush" Source="avares://ModIt.UI/Skins/Backgrounds/scanlines.png" TileMode="Tile"
               DestinationRect="0,0,4,4" Stretch="None" />
   <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#020703" />

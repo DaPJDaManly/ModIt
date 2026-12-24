@@ -1,17 +1,19 @@
 <!--
-  Synthwave / vaporwave. Built on Dark. Midnight purple glass over a neon sunset grid; neon pink primary with a soft
+  Synthwave / vaporwave. Built on Dark. Substantial midnight-purple glass over a neon sunset grid seen as through
+  frosted glass (the background is blurred, so nothing behind text has detail; the blur is in the picture, free at
+  runtime); a bright top edge on panels like moulded acrylic; neon pink primary with a soft
   glow, electric cyan accents and thin magenta outlines. Neon is kept to edges and accents so text stays easy to read.
 -->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <ImageBrush x:Key="WindowBackgroundBrush" Source="avares://ModIt.UI/Skins/Backgrounds/synthwave.jpg" Stretch="UniformToFill" Opacity="0.65" />
+  <ImageBrush x:Key="WindowBackgroundBrush" Source="avares://ModIt.UI/Skins/Backgrounds/synthwave.jpg" Stretch="UniformToFill" Opacity="0.9" />
   <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#140826" />
-  <SolidColorBrush x:Key="SurfaceSunkenBrush" Color="#F00C0520" />
+  <SolidColorBrush x:Key="SurfaceSunkenBrush" Color="#F70C0520" />
   <LinearGradientBrush x:Key="SurfaceRailBrush" StartPoint="0%,0%" EndPoint="0%,100%">
-    <GradientStop Offset="0" Color="#E00F0626" />
-    <GradientStop Offset="1" Color="#E01C0838" />
+    <GradientStop Offset="0" Color="#F20F0626" />
+    <GradientStop Offset="1" Color="#F21C0838" />
   </LinearGradientBrush>
-  <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#D6180A30" />
+  <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#EB170A2E" />
   <SolidColorBrush x:Key="SurfaceOverlayBrush" Color="#F0221040" />
   <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#FF2D1554" />
   <LinearGradientBrush x:Key="SurfaceSelectedBrush" StartPoint="0%,0%" EndPoint="100%,0%">
@@ -52,7 +54,7 @@
   </LinearGradientBrush>
   <BoxShadows x:Key="ButtonShadow">inset 0 0 0 1 #40FF4FD8</BoxShadows>
   <BoxShadows x:Key="PrimaryButtonShadow">0 0 14 0 #88FF2FA8</BoxShadows>
-  <BoxShadows x:Key="CardShadow">inset 0 0 0 1 #33FF4FD8, 0 0 24 0 #1A3FE3FF</BoxShadows>
+  <BoxShadows x:Key="CardShadow">inset 0 1 0 0 #38FFFFFF, inset 0 0 0 1 #40FF4FD8, 0 8 28 0 #66050010, 0 0 24 0 #1A3FE3FF</BoxShadows>
   <BoxShadows x:Key="DialogShadow">inset 0 0 0 1 #66FF4FD8, 0 0 44 0 #55E0248F</BoxShadows>
   <BoxShadows x:Key="ToastShadow">inset 0 0 0 1 #66FF4FD8, 0 0 28 0 #44E0248F</BoxShadows>
 

@@ -16,7 +16,7 @@ namespace ModIt.UI.Skins;
 /// <param name="Description">One sentence for the picker.</param>
 /// <param name="Base">The variant it builds on (Dark or Light): Fluent's own controls and any token it doesn't set.</param>
 /// <param name="Tokens">Its token dictionary (an AXAML ResourceDictionary); null for ModIt's own look.</param>
-/// <param name="Backdrop">The colour its background reads as on average: what see-through surfaces are composited
+/// <param name="Backdrop">The colour its background reads as at its least helpful for text: what see-through surfaces are composited
 /// over when contrast is checked.</param>
 public sealed record SkinDefinition(string Id, string Name, string Description, ThemeVariant Base, Uri? Tokens, Color Backdrop)
 {
@@ -38,18 +38,18 @@ public static class SkinCatalog
     [
         new(DefaultId, "ModIt", "The standard look: calm charcoal (or light) surfaces with one restrained indigo accent.",
             ThemeVariant.Dark, null, Color.Parse("#16181D")),
-        new("aero", "Frutiger Aero", "Glossy glass, sky blue and fresh green: a sunny early-2000s desktop, with bubbles.",
-            ThemeVariant.Light, Skin("Aero.axaml"), Color.Parse("#BFE3F7")),
-        new("synthwave", "Synthwave", "Midnight purple glass with neon pink and electric cyan over a retro sunset grid.",
-            ThemeVariant.Dark, Skin("Synthwave.axaml"), Color.Parse("#170A2E")),
-        new("cyberhacker", "Cyberhacker", "Phosphor green on black, a terminal glyph field and faint CRT scanlines.",
+        new("aero", "Frutiger Aero", "An XP blue title bar and silver frame over glossy glass, sunlit hills, bubbles and fish.",
+            ThemeVariant.Light, Skin("Aero.axaml"), Color.Parse("#1F6FE0")),
+        new("synthwave", "Synthwave", "Solid midnight glass, neon pink and cyan, over a frosted retro sunset grid.",
+            ThemeVariant.Dark, Skin("Synthwave.axaml"), Color.Parse("#7A2A6A")),
+        new("cyberhacker", "Cyberhacker", "A green phosphor mainframe: circuits, readouts, hex dumps and CRT scanlines.",
             ThemeVariant.Dark, Skin("Cyberhacker.axaml"), Color.Parse("#020703")),
         new("very-dark", "Very Dark", "Near-black, OLED-friendly and quiet: grey hierarchy, a muted accent, no glow.",
             ThemeVariant.Dark, Skin("VeryDark.axaml"), Color.Parse("#050506")),
         new("light", "Light", "Bright and clean: soft greys instead of glaring white, a clear blue accent, gentle shadows.",
             ThemeVariant.Light, Skin("Light.axaml"), Color.Parse("#F1F3F6")),
-        new("kawaii", "Kawaii", "Pastel pink, lavender and baby blue, glossy candy buttons, stars, hearts and ribbons.",
-            ThemeVariant.Light, Skin("Kawaii.axaml"), Color.Parse("#F3E3F8")),
+        new("kawaii", "Kawaii", "A pastel stationery world full of little chibi girls, kittens, bunnies and doodles.",
+            ThemeVariant.Light, Skin("Kawaii.axaml"), Color.Parse("#FCEFF5")),
     ];
 
     private static readonly Dictionary<string, ThemeVariant> Variants = [];
@@ -87,6 +87,70 @@ public static class SkinCatalog
         }
     }
 
+    /// <summary>Tokens that, when a skin leaves them out, are the same as another of its own (not its base's).</summary>
+    private static readonly (string Key, string SameAs)[] Derived =
+    [
+        ("ButtonHoverShadow", "ButtonShadow"),
+        ("ButtonPressedShadow", "ButtonShadow"),
+    ];
+
+    /// <summary>Loads a skin's dictionary and completes its derived tokens.</summary>
+    private static IResourceDictionary Load(SkinDefinition skin)
+    {
+        if (skin.Tokens is not { } uri)
+        {
+            return new ResourceDictionary();
+        }
+
+        var tokens = (IResourceDictionary)AvaloniaXamlLoader.Load(uri);
+        foreach (var (key, sameAs) in Derived)
+        {
+            if (!tokens.ContainsKey(key) && tokens.TryGetValue(sameAs, out var value))
+            {
+                tokens[key] = value;
+            }
+        }
+
+        AccentBrushes(tokens);
+        return tokens;
+    }
+
+    /// <summary>
+    /// Fluent makes its accent brushes (toggles, checkboxes, radio buttons, sliders, focused text boxes) once, from
+    /// the accent colour it loaded with, so a skin's SystemAccentColor alone wouldn't reach them: they're made here from
+    /// the skin's accent (pointer-over from its Light1 step, pressed from its Dark1), unless the skin sets them itself.
+    /// </summary>
+    private static void AccentBrushes(IResourceDictionary tokens)
+    {
+        if (!tokens.TryGetValue("SystemAccentColor", out var value) || value is not Color accent)
+        {
+            return;
+        }
+
+        var light = tokens.TryGetValue("SystemAccentColorLight1", out var l) && l is Color lc ? lc : accent;
+        var dark = tokens.TryGetValue("SystemAccentColorDark1", out var d) && d is Color dc ? dc : accent;
+        void Set(Color color, params string[] keys)
+        {
+            foreach (var key in keys)
+            {
+                if (!tokens.ContainsKey(key))
+                {
+                    tokens[key] = new SolidColorBrush(color);
+                }
+            }
+        }
+
+        Set(accent, "SystemControlHighlightAccentBrush", "SystemControlBackgroundAccentBrush", "SystemControlForegroundAccentBrush",
+            "SystemControlHighlightAltAccentBrush", "ToggleSwitchFillOn", "ToggleSwitchStrokeOn", "CheckBoxCheckBackgroundFillChecked",
+            "RadioButtonOuterEllipseCheckedFill", "RadioButtonOuterEllipseCheckedStroke", "SliderTrackValueFill", "SliderThumbBackground",
+            "TextControlBorderBrushFocused");
+        Set(light, "ToggleSwitchFillOnPointerOver", "ToggleSwitchStrokeOnPointerOver", "CheckBoxCheckBackgroundFillCheckedPointerOver",
+            "CheckBoxCheckBackgroundStrokeCheckedPointerOver", "RadioButtonOuterEllipseCheckedFillPointerOver",
+            "RadioButtonOuterEllipseCheckedStrokePointerOver", "SliderTrackValueFillPointerOver");
+        Set(dark, "ToggleSwitchFillOnPressed", "ToggleSwitchStrokeOnPressed", "CheckBoxCheckBackgroundFillCheckedPressed",
+            "CheckBoxCheckBackgroundStrokeCheckedPressed");
+    }
+
     /// <summary>
     /// A skin's token dictionary, loaded once (empty for ModIt's own look). Its brushes belong to the UI thread, so
     /// only a load there is kept; another thread (e.g. a view model built in the background) gets a copy of its own.
@@ -95,14 +159,14 @@ public static class SkinCatalog
     {
         if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
         {
-            return skin.Tokens is { } own ? (IResourceDictionary)AvaloniaXamlLoader.Load(own) : new ResourceDictionary();
+            return Load(skin);
         }
 
         lock (Skins)
         {
             if (!Loaded.TryGetValue(skin.Id, out var tokens))
             {
-                tokens = skin.Tokens is { } uri ? (IResourceDictionary)AvaloniaXamlLoader.Load(uri) : new ResourceDictionary();
+                tokens = Load(skin);
                 Loaded[skin.Id] = tokens;
             }
 
@@ -127,7 +191,7 @@ public static class SkinCatalog
         if (!app.Resources.ThemeDictionaries.ContainsKey(variant))
         {
             // A dictionary of its own: a dictionary has one owner, and the cached one serves previews.
-            app.Resources.ThemeDictionaries[variant] = (IThemeVariantProvider)AvaloniaXamlLoader.Load(skin.Tokens!);
+            app.Resources.ThemeDictionaries[variant] = (IThemeVariantProvider)Load(skin);
         }
 
         app.RequestedThemeVariant = variant;

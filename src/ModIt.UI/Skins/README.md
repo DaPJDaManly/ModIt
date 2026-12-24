@@ -1,3 +1,6 @@
+| Fluent | `SystemAccentColor` (and its Light/Dark steps; ModIt makes Fluent's toggle, checkbox, radio and slider brushes from it),| Decorations | `RailDecorBrush` (the sidebar's free space), `ContentDecorBrush` (behind the pages: art in a corner, or a veil). Usually an `ImageBrush` with `Stretch="None"`, aligned to a corner. Never hit-tested, under the content |
+| Window frame | `SkinDrawsWindowFrame` (True: the skin draws the title bar and frame), `WindowFrameThickness`, `WindowFrameBrush`, `TitleBarBrush`, `TitleBarInactiveBrush`, `TitleBarTextBrush`, `TitleBarShadow`, `TitleBarFontFamily`, `CaptionButton*`, `CaptionClose*`, `CaptionGlyphBrush` |
+| Button states | `ButtonHoverShadow`, `ButtonPressedShadow` (if left out, the skin's own `ButtonShadow`) |
 # Skins
 
 A skin is ModIt's whole visual identity: palette, surfaces, buttons, shadows, rounding, background art and a finishing
@@ -32,7 +35,7 @@ rendering tests fail if anything moves.
 ## Adding a skin
 
 1. Copy a skin `.axaml` close to the look you want and change the colours, keeping only the keys you need.
-2. Put any art in `Backgrounds/`. It must be original or freely licensed, a JPEG of about 1920×1200 at no more than
+2. Put any art in `Backgrounds/`. Decorations must never sit over text or controls in a way that hurts reading: keep them in corners and free space, or faint. It must be original or freely licensed, a JPEG of about 1920×1200 at no more than
    ~250 KB, and quiet enough under text. The built-in art comes from `scripts/skin-art`.
 3. Add a `SkinDefinition` to `SkinCatalog`. Set `Backdrop` to the art's average colour behind content, which the contrast
    test uses.

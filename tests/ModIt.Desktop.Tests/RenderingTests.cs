@@ -366,14 +366,24 @@ public sealed class RenderingTests : IDisposable
         window.Show();
         try
         {
-            List<Avalonia.Rect> Layout() => window.GetVisualDescendants().OfType<Control>()
+            var content = window.FindControl<Grid>("ContentRoot")!;
+            List<Avalonia.Rect> Layout() => content.GetVisualDescendants().OfType<Control>()
                 .Where(c => c is ListBoxItem || (c is Border b && (b.Classes.Contains("card") || b.Classes.Contains("surface"))) || (c is Button t && t.Classes.Contains("tile")))
-                .Select(c => Avalonia.VisualExtensions.TranslatePoint(c, default, window) is { } p ? new Avalonia.Rect(p, c.Bounds.Size) : default).ToList();
+                .Select(c => Avalonia.VisualExtensions.TranslatePoint(c, default, content) is { } p ? new Avalonia.Rect(p, c.Bounds.Size) : default).ToList();
 
             Dictionary<string, List<Avalonia.Rect>>? reference = null;
             foreach (var skin in ModIt.UI.Skins.SkinCatalog.All)
             {
                 ModIt.UI.Skins.SkinCatalog.Apply(app, skin, Avalonia.Styling.ThemeVariant.Dark);
+                // A skin that draws its own frame takes the frame from the window, as Windows' own does: the window is
+                // that much bigger, so the content has the same room, and must then lay out exactly the same.
+                Ui.Pump(TimeSpan.FromMilliseconds(50));
+                var frame = window.WindowFrame.BorderThickness;
+                var titleBar = window.TitleBar.IsVisible ? window.TitleBar.Height : 0;
+                window.Width = 1320 + frame.Left + frame.Right;
+                window.Height = 840 + frame.Top + frame.Bottom + titleBar;
+                Assert.Equal(window.DrawsOwnFrame, skin.Id == "aero");
+                Assert.Equal(window.DrawsOwnFrame, window.TitleBar.IsVisible);
                 var layouts = new Dictionary<string, List<Avalonia.Rect>>();
 
                 shell.SelectedNav = shell.NavItems.Single(n => n.Key == "home");

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.VisualTree;
 using ModIt.Desktop.Services;
 using ModIt.Desktop.ViewModels;
 using ModIt.Desktop.Views;
@@ -81,9 +82,10 @@ public sealed class SkinTests : IDisposable
             }
         }
 
-        // Page titles and captions sit straight on the background.
-        Check("TextPrimaryBrush", "the background", backdrop, 4.5);
-        Check("TextSecondaryBrush", "the background", backdrop, 3.0);
+        // Page titles and captions sit on the background, through any veil the skin lays behind the pages (its top).
+        var behindPages = Solid(Token(app, skin, "ContentDecorBrush")) is [var veil, ..] ? Over(veil, backdrop) : backdrop;
+        Check("TextPrimaryBrush", "the background", behindPages, 4.5);
+        Check("TextSecondaryBrush", "the background", behindPages, 3.0);
 
         // The primary button's label, on every stop of its fill.
         foreach (var fill in Solid(Token(app, skin, "PrimaryButtonBrush")).Select(c => Over(c, backdrop)))
@@ -144,6 +146,137 @@ public sealed class SkinTests : IDisposable
             app.RequestedThemeVariant = ThemeVariant.Dark; // other tests share the application
             window.Close();
         }
+    });
+
+    /// <summary>
+    /// Frutiger Aero draws the window frame itself: Windows' title bar goes (its border stays, for resizing and
+    /// snapping), and the drawn title bar's buttons really minimize, maximize, restore and close. Other skins keep
+    /// Windows' frame, and the drawn one takes no space.
+    /// </summary>
+    [Fact]
+    public Task TheXpSkin_DrawsAWorkingWindowFrame_AndOthersKeepWindows() => Ui.Run(() =>
+    {
+        var app = Application.Current!;
+        using var env = new DesktopTestEnv();
+        var shell = new MainWindowViewModel(env.Services, new DialogHost());
+        var window = new MainWindow { DataContext = shell, Width = 1320, Height = 840 };
+        window.Show();
+        var closed = false;
+        window.Closed += (_, _) => closed = true;
+        try
+        {
+            Assert.False(window.DrawsOwnFrame);
+            Assert.Equal(WindowDecorations.Full, window.WindowDecorations);
+            Assert.False(window.TitleBar.IsVisible);
+            Assert.Equal(new Thickness(0), window.WindowFrame.BorderThickness);
+
+            SkinCatalog.Apply(app, SkinCatalog.Find("aero"), ThemeVariant.Dark);
+            Ui.Pump(TimeSpan.FromMilliseconds(50));
+            Assert.True(window.DrawsOwnFrame);
+            Assert.Equal(WindowDecorations.BorderOnly, window.WindowDecorations);
+            Assert.True(window.TitleBar.IsVisible);
+            Assert.Equal(30, window.TitleBar.Bounds.Height);
+            Assert.Equal(new Thickness(4, 0, 4, 4), window.WindowFrame.BorderThickness);
+            Assert.Equal("ModIt", window.TitleBar.FindControl<TextBlock>("TitleText")!.Text);
+
+            var minimize = window.TitleBar.FindControl<Button>("MinimizeButton")!;
+            var maximize = window.TitleBar.FindControl<Button>("MaximizeButton")!;
+            var close = window.TitleBar.FindControl<Button>("CloseButton")!;
+            Assert.Equal(["Minimize", "Maximize", "Close"], new[] { minimize, maximize, close }.Select(b => Avalonia.Automation.AutomationProperties.GetName(b)));
+
+            maximize.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(WindowState.Maximized, window.WindowState);
+            Assert.Equal("Restore", Avalonia.Automation.AutomationProperties.GetName(maximize)); // the button becomes Restore
+            Assert.Equal(new Thickness(0), window.WindowFrame.BorderThickness); // maximized, the frame's edges go, as XP's did
+            maximize.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(WindowState.Normal, window.WindowState);
+            Assert.Equal(new Thickness(4, 0, 4, 4), window.WindowFrame.BorderThickness);
+            minimize.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(WindowState.Minimized, window.WindowState);
+            window.WindowState = WindowState.Normal;
+
+            // Switching back gives Windows its frame again.
+            SkinCatalog.Apply(app, SkinCatalog.Find("kawaii"), ThemeVariant.Dark);
+            Ui.Pump(TimeSpan.FromMilliseconds(50));
+            Assert.Equal(WindowDecorations.Full, window.WindowDecorations);
+            Assert.False(window.TitleBar.IsVisible);
+
+            SkinCatalog.Apply(app, SkinCatalog.Find("aero"), ThemeVariant.Dark);
+            Ui.Pump(TimeSpan.FromMilliseconds(50));
+            close.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.True(closed);
+        }
+        finally
+        {
+            app.RequestedThemeVariant = ThemeVariant.Dark;
+            window.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(1, 300, Avalonia.Controls.WindowEdge.West)]
+    [InlineData(1000, 300, Avalonia.Controls.WindowEdge.East)]
+    [InlineData(500, 798, Avalonia.Controls.WindowEdge.South)]
+    [InlineData(500, 0.5, Avalonia.Controls.WindowEdge.North)]
+    [InlineData(2, 797, Avalonia.Controls.WindowEdge.SouthWest)]
+    [InlineData(998, 797, Avalonia.Controls.WindowEdge.SouthEast)]
+    [InlineData(10, 798, Avalonia.Controls.WindowEdge.SouthWest)] // the corners take 16 px along each side
+    public void TheDrawnFramesEdges_ResizeTheWindow(double x, double y, Avalonia.Controls.WindowEdge edge) =>
+        Assert.Equal(edge, MainWindow.FrameEdge(new Point(x, y), new Size(1001, 800), new Thickness(4, 0, 4, 4)));
+
+    [Fact]
+    public void InsideTheFrame_IsNoEdge() =>
+        Assert.Null(MainWindow.FrameEdge(new Point(500, 400), new Size(1001, 800), new Thickness(4, 0, 4, 4)));
+
+    /// <summary>The decorations are paint only: under the content, never hit-tested or focusable, so they block nothing.</summary>
+    [Theory]
+    [InlineData("cyberhacker")]
+    [InlineData("kawaii")]
+    public Task Decorations_AreUnderTheContent_AndNeverInTheWay(string id) => Ui.Run(() =>
+    {
+        var app = Application.Current!;
+        using var env = new DesktopTestEnv();
+        var window = new MainWindow { DataContext = new MainWindowViewModel(env.Services, new DialogHost()), Width = 1320, Height = 840 };
+        window.Show();
+        try
+        {
+            SkinCatalog.Apply(app, SkinCatalog.Find(id), ThemeVariant.Dark);
+            Ui.Pump(TimeSpan.FromMilliseconds(50));
+            var layers = new[] { window.RailDecor, window.ContentDecor };
+            Assert.All(layers, l => Assert.IsType<ImageBrush>(l.Background)); // the sidebar's and the page corner's art
+            Assert.All(layers, l => Assert.False(l.IsHitTestVisible || l.Focusable));
+            var content = window.GetVisualDescendants().OfType<TransitioningContentControl>().Single();
+            var corner = window.ContentDecor;
+            var parent = (Panel)corner.GetVisualParent()!;
+            Assert.True(parent.Children.IndexOf(corner) < parent.Children.IndexOf(content)); // drawn before (under) the pages
+        }
+        finally
+        {
+            app.RequestedThemeVariant = ThemeVariant.Dark;
+            window.Close();
+        }
+    });
+
+    /// <summary>Toggles, checkboxes and the like take the skin's accent too, not the accent Fluent started with.</summary>
+    [Theory]
+    [MemberData(nameof(SkinIds))]
+    public Task FluentsAccentControls_FollowTheSkin(string id) => Ui.Run(() =>
+    {
+        var skin = SkinCatalog.Find(id);
+        if (skin.FollowsThemeSetting)
+        {
+            return;
+        }
+
+        var tokens = SkinCatalog.TokensOf(skin);
+        var accent = (Color)tokens["SystemAccentColor"]!;
+        foreach (var key in new[] { "ToggleSwitchFillOn", "CheckBoxCheckBackgroundFillChecked", "RadioButtonOuterEllipseCheckedFill", "SliderTrackValueFill", "SystemControlHighlightAccentBrush" })
+        {
+            Assert.True(tokens.TryGetValue(key, out var brush), $"{id}: no {key}");
+            Assert.Equal(accent, Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color);
+        }
+
+        Assert.Equal(tokens.ContainsKey("ButtonShadow"), tokens.ContainsKey("ButtonHoverShadow")); // derived from the skin's own ButtonShadow
     });
 
     [Fact]

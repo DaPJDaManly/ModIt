@@ -3,6 +3,18 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-24 · Skins, second look
+Version: 0.8.0-alpha
+Summary: Four skins redrawn: an XP window frame, frosted neon glass, a hacker workstation and a world of kawaii doodles.
+
+### Improvements
+- XP Window Frame: Frutiger Aero draws a blue XP title bar and silver frame, with working Minimize, Maximize and Close buttons.
+- Frutiger Aero Art: New sunlit hills, cumulus clouds, glass bubbles and tropical fish swimming through the sky and water orbs.
+- Frosted Synthwave: Synthwave's panels are more solid glass over a blurred neon sunset, so text stands out clearly.
+- Hacker Workstation: Cyberhacker adds circuit traces, console text, hex dumps, a readout panel and a network map.
+- Kawaii Doodles: Kawaii becomes a stationery world of little chibi girls, kittens, shiba, bunnies and cute doodles.
+- Skin Accents: Switches, checkboxes and sliders take each skin's accent colour too.
+
 ## 2026-12-24 · Skins
 Version: 0.8.0-alpha
 Summary: Seven complete looks for ModIt, from glossy Aero glass to neon Synthwave, picked in Settings and applied at once.
