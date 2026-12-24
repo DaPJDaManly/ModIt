@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-24 · One click per tab
+Version: 0.8.0-alpha
+Summary: Clicking a sidebar tab plays its click sound once again, however long you hold the mouse button.
+
+### Fixes
+- Sidebar Click: A sidebar tab no longer clicks twice, once on pressing and again on letting go of the mouse button.
+
 ## 2026-12-24 · Startup animation
 Version: 0.8.0-alpha
 Summary: ModIt now opens with its own animation: the icon powers on and the name assembles in time with the startup sound.

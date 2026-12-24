@@ -166,11 +166,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, INavigator
 
     /// <summary>
     /// A sidebar item was clicked. Always lands on that section's main page, also when it was already selected but a
-    /// page inside it (a game, a game's setups) is showing.
+    /// page inside it (a game, a game's setups) is showing. Its click sound, unless the same press already played it
+    /// by selecting the item (<paramref name="selectedByThisClick"/>): one click, one sound, however long it's held.
     /// </summary>
-    public void SidebarClicked(NavItem item)
+    public void SidebarClicked(NavItem item, bool selectedByThisClick = false)
     {
-        Services.Sounds.Play(UiSound.TabClick);
+        if (!selectedByThisClick)
+        {
+            Services.Sounds.Play(UiSound.TabClick);
+        }
+
         if (SelectedNav == item && (!_pages.TryGetValue(item.Key, out var root) || !ReferenceEquals(CurrentPage, root)))
         {
             Navigate(item.Key);

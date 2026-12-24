@@ -65,5 +65,42 @@ public sealed class ClickFeedbackTests : IDisposable
         window.Close();
     });
 
+    /// <summary>
+    /// A sidebar click held as long as a real one (the press selects the item, the release runs the sidebar's own
+    /// handler) plays one click, not one on each; and clicking the item already selected still clicks once.
+    /// </summary>
+    [Fact]
+    public Task ASidebarClick_HeldLikeARealOne_ClicksOnce() => Ui.Run(() =>
+    {
+        var shell = new MainWindowViewModel(_env.Services, new DialogHost());
+        var window = new MainWindow { DataContext = shell, Width = 1320, Height = 840 };
+        window.Show();
+        Ui.Pump(TimeSpan.FromMilliseconds(100));
+        _env.SoundsPlayed.Played.Clear();
+
+        void Click(string key)
+        {
+            var item = window.GetVisualDescendants().OfType<ListBoxItem>().First(i => i.DataContext is NavItem n && n.Key == key);
+            var centre = item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(centre, MouseButton.Left);
+            Ui.Pump(TimeSpan.FromMilliseconds(150)); // longer than ClickFeedback.Repeat: a person's click
+            window.MouseUp(centre, MouseButton.Left);
+            Dispatcher();
+        }
+
+        Click("downloads");
+        Assert.Equal("downloads", shell.SelectedNav?.Key);
+        Assert.Equal([UiSound.TabClick], _env.SoundsPlayed.Played);
+
+        Click("settings"); // the bottom list, too
+        Assert.Equal("settings", shell.SelectedNav?.Key);
+        Assert.Equal([UiSound.TabClick, UiSound.TabClick], _env.SoundsPlayed.Played);
+
+        Ui.Pump(TimeSpan.FromMilliseconds(700)); // past the double-click time (a quick second press is a double-tap)
+        Click("settings"); // already selected: no selection change, so the sidebar's handler clicks, once
+        Assert.Equal(3, _env.SoundsPlayed.Played.Count);
+        window.Close();
+    });
+
     private static void Dispatcher() => Avalonia.Threading.Dispatcher.UIThread.RunJobs();
 }

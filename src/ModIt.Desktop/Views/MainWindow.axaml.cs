@@ -16,6 +16,9 @@ public partial class MainWindow : Window
 
     private ClickFeedback? _clicks;
 
+    /// <summary>Whether the current press selected a sidebar item (selection happens on press, the sidebar's own handler on release).</summary>
+    private bool _sidebarSelectedByPress;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -26,7 +29,11 @@ public partial class MainWindow : Window
 
         // The side tabs' click for selecting anything in the window: buttons (and toggles, checkboxes, switches), menu
         // items, tabs, list items and choices. Only right after the user's own click or key press.
-        AddHandler(PointerPressedEvent, (_, e) => OnInput(e.Source), RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            _sidebarSelectedByPress = false; // a new press: whatever it selects, it hasn't yet
+            OnInput(e.Source);
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerReleasedEvent, (_, e) => OnInput(e.Source), RoutingStrategies.Tunnel, handledEventsToo: true);
         // While the startup identity plays, a key skips it (and doesn't reach the page behind).
         AddHandler(KeyDownEvent, (_, e) =>
@@ -62,6 +69,11 @@ public partial class MainWindow : Window
         {
             if (e.AddedItems.Count > 0)
             {
+                if (e.Source is ListBox list && list.Classes.Contains("nav"))
+                {
+                    _sidebarSelectedByPress = true; // the press already clicked: its release mustn't click again
+                }
+
                 _clicks?.Selected();
             }
         }, RoutingStrategies.Bubble, handledEventsToo: true);
@@ -143,7 +155,8 @@ public partial class MainWindow : Window
         if (e.Source is Visual source && source.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { DataContext: NavItem item } &&
             source.FindAncestorOfType<ListBox>() is { } list && list.Classes.Contains("nav") && DataContext is MainWindowViewModel vm)
         {
-            vm.SidebarClicked(item);
+            vm.SidebarClicked(item, selectedByThisClick: _sidebarSelectedByPress);
+            _sidebarSelectedByPress = false;
         }
     }
 
