@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-24 · Open mods folder
+Version: 0.8.0-alpha
+Summary: The game page's menu can now open a folder with every installed mod, one folder each, to look through their files.
+
+### Improvements
+- Open Mods Folder: Under Open root directory in the ⋯ menu, shows every mod installed for the game, each under its own name.
+
 ## 2026-12-24 · Open root directory
 Version: 0.8.0-alpha
 Summary: The game page's menu can now open a modlist's own game folder, where everything ModIt adds for it lives.

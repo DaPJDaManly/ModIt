@@ -402,6 +402,24 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
     }
 
+    /// <summary>Every mod installed for this game, one folder each under its own name (links to ModIt's copies).</summary>
+    [RelayCommand]
+    private async Task OpenModsFolder()
+    {
+        try
+        {
+            var folder = await Task.Run(() => Services.Core.MakeModsFolder(_gameId));
+            if (OperatingSystem.IsWindows())
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = false });
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ModIt.Core.ModItException)
+        {
+            Services.Notifications.Show(NotificationLevel.Error, "Couldn't open the mods folder", ex.Message);
+        }
+    }
+
     [RelayCommand]
     private void OpenModlistFolder()
     {

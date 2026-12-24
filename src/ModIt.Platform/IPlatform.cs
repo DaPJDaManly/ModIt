@@ -28,4 +28,14 @@ public interface IPlatform
 
     /// <summary>Number of hard links pointing at a file (1 for an ordinary file).</summary>
     int GetHardLinkCount(string path);
+
+    /// <summary>
+    /// Makes <paramref name="linkPath"/> a folder that shows <paramref name="targetDirectory"/>'s contents (a directory
+    /// junction on Windows): nothing is copied. False, with a reason, when it can't (the default here).
+    /// </summary>
+    bool TryCreateJunction(string linkPath, string targetDirectory, out string? failureReason)
+    {
+        failureReason = "folder links aren't available on this platform";
+        return false;
+    }
 }

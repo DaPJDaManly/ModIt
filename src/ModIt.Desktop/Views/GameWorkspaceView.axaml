@@ -54,6 +54,8 @@
                   <MenuItem Header="Open game folder" Command="{Binding OpenFolderCommand}" />
                   <MenuItem Header="Open root directory" Command="{Binding OpenModlistFolderCommand}" IsVisible="{Binding HasRootDirectory}"
                             IsEnabled="{Binding ModlistFolderExists}" ToolTip.Tip="{Binding RootDirectoryTip}" />
+                  <MenuItem Header="Open mods folder" Command="{Binding OpenModsFolderCommand}"
+                            ToolTip.Tip="Every mod installed for this game, one folder each, to look through their files" />
                   <MenuItem Header="-" />
                   <MenuItem Header="Delete this modlist…" Command="{Binding DeleteModlistCommand}" IsVisible="{Binding CanDeleteModlist}" />
                   <MenuItem Header="{Binding RemoveText}" Command="{Binding RemoveCommand}" />

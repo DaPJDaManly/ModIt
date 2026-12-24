@@ -55,6 +55,17 @@ public sealed class ModlistFolderTests : IDisposable
         SqliteDatabase.ClearAllPools();
         try
         {
+            // Folder links first (one at a time): a recursive delete reports a junction as "access denied" (it tries
+            // to unmount it as a volume first), although it removes it.
+            var mods = Path.Combine(_root, "home", "mods");
+            if (Directory.Exists(mods))
+            {
+                foreach (var link in new DirectoryInfo(mods).EnumerateDirectories("*", SearchOption.AllDirectories).Where(d => (d.Attributes & FileAttributes.ReparsePoint) != 0).ToList())
+                {
+                    link.Delete();
+                }
+            }
+
             foreach (var f in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
             {
                 File.SetAttributes(f, FileAttributes.Normal); // staged files are read-only
@@ -218,6 +229,39 @@ public sealed class ModlistFolderTests : IDisposable
         Assert.Equal(Path.GetFullPath(dir), ModItApp.RootsOf(_core.ResolveInstallation("plain"))["game"]);
     }
 
+    /// <summary>
+    /// The mods folder: every installed mod of the game under its own name, as a folder link to ModIt's copy (no space,
+    /// no copy), remade each time it's opened; removing a link leaves the mod alone.
+    /// </summary>
+    [Fact]
+    public void TheModsFolder_ShowsEveryInstalledMod_ByName_WithoutCopying()
+    {
+        var folder = _core.MakeModsFolder("tg");
+        Assert.Equal(Path.Combine(_root, "home", "mods", "Test Game"), folder);
+        var mods = Directory.GetDirectories(folder).Select(Path.GetFileName).Order().ToList();
+        Assert.Equal(["Extender", "Graphics", "Textures"], mods); // every mod, not only a modlist's
+        foreach (var mod in mods)
+        {
+            Assert.True((new DirectoryInfo(Path.Combine(folder, mod!)).Attributes & FileAttributes.ReparsePoint) != 0, $"{mod}: a link, not a copy");
+        }
+
+        Assert.Equal("loader", Read(folder, "Extender/game/extender_loader.exe")); // files next to the program
+        Assert.Equal("rock", Read(folder, "Textures/data/textures/rock.dds")); // files for the data folder
+        Assert.Contains("Look, don't change", File.ReadAllText(Path.Combine(folder, ModItApp.ModsFolderReadme)));
+
+        // A second install of a mod under another version: both show, each with its version.
+        Install("Graphics", "2", "game", ("d3d11.dll", "enb 2"));
+        Assert.True(Directory.Exists(Path.Combine(_core.MakeModsFolder("tg"), "Textures"))); // remade, no duplicates
+        var again = Directory.GetDirectories(folder).Select(Path.GetFileName).Order().ToList();
+        Assert.Equal(again.Count, again.Distinct().Count());
+        Assert.Contains("Extender", again);
+
+        // Removing a link (as deleting it in Explorer does) leaves ModIt's copy.
+        Directory.Delete(Path.Combine(folder, "Extender"));
+        Assert.Empty(_core.Verify("tg", repair: false).CorruptStagings);
+        Assert.True(Directory.Exists(Path.Combine(_core.MakeModsFolder("tg"), "Extender")));
+    }
+
     /// <summary>The game's Settings show where the selected modlist plays from, and the switch (with MODIT_SCREENSHOTS, a picture).</summary>
     [Fact]
     public Task TheGamesSettings_ShowTheModlistsFolder_AndTheSwitch() => Ui.Run(() =>
@@ -243,6 +287,7 @@ public sealed class ModlistFolderTests : IDisposable
                 .Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == "More actions");
             var headers = ((Avalonia.Controls.MenuFlyout)more.Flyout!).Items.OfType<Avalonia.Controls.MenuItem>().Select(i => i.Header as string).ToList();
             Assert.Equal(headers.IndexOf("Open game folder") + 1, headers.IndexOf("Open root directory"));
+            Assert.Equal(headers.IndexOf("Open root directory") + 1, headers.IndexOf("Open mods folder"));
             Assert.True(ws.HasRootDirectory && ws.ModlistFolderExists);
             Assert.StartsWith("This modlist's own game folder", ws.RootDirectoryTip);
             Assert.True(ws.OpenModlistFolderCommand.CanExecute(null));
@@ -269,9 +314,11 @@ public sealed class ModlistFolderTests : IDisposable
 
     // ------------------------------------------------------------------ helpers
 
-    private void Install(string name, string root, params (string Path, string Content)[] files)
+    private void Install(string name, string root, params (string Path, string Content)[] files) => Install(name, "1", root, files);
+
+    private void Install(string name, string version, string root, params (string Path, string Content)[] files)
     {
-        var zip = Path.Combine(_root, name + ".zip");
+        var zip = Path.Combine(_root, $"{name}-{version}.zip");
         using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
         {
             foreach (var (rel, content) in files)
@@ -281,7 +328,7 @@ public sealed class ModlistFolderTests : IDisposable
             }
         }
 
-        _core.InstallMod("tg", zip, name, "1", InstallPlan.Everything(root));
+        _core.InstallMod("tg", zip, name, version, InstallPlan.Everything(root));
     }
 
     private static void Write(string dir, string rel, string content)
