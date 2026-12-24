@@ -1,0 +1,330 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using ModIt.Installation;
+using ModIt.Storage;
+
+namespace ModIt.Core;
+
+/// <summary>A modlist's own game folder: where it is, whether it has been made, and whether it's the one in use.</summary>
+public sealed record ModlistFolderInfo(string Path, bool Exists, bool Active);
+
+/// <summary>
+/// Modlist folders: for games whose plugin allows it (GameTypeDescriptor.ModlistFolder), each modlist plays from its
+/// own copy of the game folder, made automatically the first time it's deployed. Its mods and the files that go next
+/// to the game's program (script extenders, graphics injectors, DLLs) go there, so the store's game folder stays as the
+/// store installed it. Large files that never change (the plugin's Link patterns) are hard links to the store's copies
+/// when on the same drive, so a copy costs little space; everything else is a real copy, so nothing edited in a
+/// modlist's folder can change the store's. The copies live beside ModIt's data on the same drive, or in
+/// "ModIt Modlist Folders" at the top of the game's drive (so hard links work).
+/// <para>
+/// One modlist is deployed at a time, as before: the installation's roots point at the deployed modlist's folder, and
+/// deploying another modlist first returns the current folder to the game's own files, then points the roots at the
+/// new one. Play, the launch programs and the tools all use those roots, so they run that modlist's copy.
+/// </para>
+/// </summary>
+public sealed partial class ModItApp
+{
+    /// <summary>Written last into a finished folder: what it was copied from, and when.</summary>
+    public const string ModlistFolderMarker = ".modit-modlist-folder.json";
+
+    /// <summary>The folder name at the top of a game's drive, when ModIt's data is on another drive.</summary>
+    public const string ModlistFoldersOnDrive = "ModIt Modlist Folders";
+
+    private sealed record FolderMarker(string Source, string Modlist, long Created, int Linked, int Copied);
+
+    private sealed record FolderPreferences(List<string> Off);
+
+    private string FolderPreferencesFile => Path.Combine(Paths.Home, "modlist-folders.json");
+
+    /// <summary>Whether this game's plugin lets each modlist have its own game folder.</summary>
+    public bool SupportsModlistFolders(string gameId) => ModlistFolderSpecOf(ResolveGame(gameId)) is not null;
+
+    /// <summary>Whether modlists of this game get their own folders (supported, and not turned off for the game).</summary>
+    public bool ModlistFoldersOn(string gameId) => SupportsModlistFolders(gameId) && !ReadFolderPreferences().Off.Contains(gameId);
+
+    /// <summary>
+    /// Turns modlist folders on or off for a game. Off moves the deployed modlist back into the game's own folder at its
+    /// next deploy (the folders are kept until their modlists are deleted).
+    /// </summary>
+    public void SetModlistFolders(string gameId, bool on)
+    {
+        var preferences = ReadFolderPreferences();
+        preferences.Off.Remove(gameId);
+        if (!on)
+        {
+            preferences.Off.Add(gameId);
+        }
+
+        var temp = FolderPreferencesFile + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(preferences));
+        File.Move(temp, FolderPreferencesFile, overwrite: true);
+    }
+
+    /// <summary>Where a modlist's own game folder is (or will be), whether it exists yet, and whether it's in use.</summary>
+    public ModlistFolderInfo ModlistFolderOf(string gameId, string profile)
+    {
+        var p = ResolveProfile(gameId, profile);
+        var installation = Library.GetInstallation(p.InstallationId);
+        var game = ResolveGame(gameId);
+        var folder = FolderFor(installation, game, p);
+        var active = GameFolderKey(game) is { } key && RootsOf(installation).TryGetValue(key, out var root) &&
+                     string.Equals(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar), folder.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
+        return new ModlistFolderInfo(folder, File.Exists(Path.Combine(folder, ModlistFolderMarker)), active);
+    }
+
+    /// <summary>
+    /// Before a deploy: points the installation's roots at where this modlist plays from (its own folder, or the game's
+    /// folder when modlist folders are off), first returning wherever is deployed now to the game's own files, and
+    /// making the modlist's folder when it doesn't exist yet. <c>Fresh</c>: the folder was just made (so every file must
+    /// be deployed again, whatever the records say).
+    /// </summary>
+    private (InstallationRow Installation, bool Fresh) PrepareModlistFolder(InstallationRow installation, ProfileRow profile,
+        IProgress<JobProgress>? progress, CancellationToken cancellationToken)
+    {
+        var game = Library.GetGame(installation.GameId);
+        var spec = ModlistFolderSpecOf(game);
+        var on = spec is not null && !ReadFolderPreferences().Off.Contains(game.GameId);
+        var target = on ? FolderFor(installation, game, profile) : Path.GetFullPath(installation.RootPath);
+        var wanted = GameDefinition.FromJson(game.DefinitionJson).ResolveRoots(target, _knownFolderOverrides, Paths.Home);
+        var current = RootsOf(installation);
+        var moving = !SameRoots(current, wanted);
+        if (!moving && (!on || File.Exists(Path.Combine(target, ModlistFolderMarker))))
+        {
+            return (installation, false);
+        }
+
+        // What's deployed now goes back first, where it is (the game folder returns to its own files).
+        if (moving && (Library.GetDeployedFiles(installation.Id).Count > 0 || Library.GetBaselines(installation.Id).Count > 0))
+        {
+            var strategy = Library.FindDeployment(installation.Id)?.Strategy ?? Strategies.Copy;
+            Run(installation, null, "purge", [], strategy, null, progress, cancellationToken);
+        }
+
+        var fresh = false;
+        if (on && !File.Exists(Path.Combine(target, ModlistFolderMarker)))
+        {
+            MakeModlistFolder(installation.RootPath, target, spec!, game, profile, progress, cancellationToken);
+            fresh = true;
+        }
+
+        if (moving)
+        {
+            Library.UpdateInstallationRoots(installation.Id, JsonSerializer.Serialize(wanted));
+        }
+
+        return (Library.GetInstallation(installation.Id), fresh);
+    }
+
+    /// <summary>The roots a deploy of this profile would use (for a preview, before anything moves).</summary>
+    private IReadOnlyDictionary<string, string>? RootsAfterPrepare(InstallationRow installation, ProfileRow profile)
+    {
+        var game = Library.GetGame(installation.GameId);
+        var on = ModlistFolderSpecOf(game) is not null && !ReadFolderPreferences().Off.Contains(game.GameId);
+        var target = on ? FolderFor(installation, game, profile) : Path.GetFullPath(installation.RootPath);
+        var wanted = GameDefinition.FromJson(game.DefinitionJson).ResolveRoots(target, _knownFolderOverrides, Paths.Home);
+        return SameRoots(RootsOf(installation), wanted) ? null : wanted;
+    }
+
+    /// <summary>
+    /// Copies the game folder into a modlist's folder: hard links for the plugin's never-changing large files (same
+    /// drive only), real copies for everything else. Built under a temporary name and renamed when complete, so a folder
+    /// that exists is always whole.
+    /// </summary>
+    private void MakeModlistFolder(string source, string target, ModlistFolderSpec spec, GameRow game, ProfileRow profile,
+        IProgress<JobProgress>? progress, CancellationToken cancellationToken)
+    {
+        source = Path.GetFullPath(source);
+        if (!File.Exists(Path.Combine(source, spec.Executable)))
+        {
+            throw new ModItException($"{spec.Executable} isn't in {source}, so there's nothing to copy for this modlist's own game folder.");
+        }
+
+        var partial = target + ".partial";
+        if (Directory.Exists(partial))
+        {
+            Directory.Delete(partial, recursive: true); // an earlier attempt that didn't finish
+        }
+
+        if (Directory.Exists(target))
+        {
+            Directory.Delete(target, recursive: true); // no marker: never finished, or not complete any more
+        }
+
+        Directory.CreateDirectory(partial);
+        var canLink = SameVolume(source, Path.GetDirectoryName(target)!);
+        var patterns = spec.Link.Select(Glob).ToList();
+        var files = Directory.EnumerateFiles(source, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })
+            .ToList();
+        int linked = 0, copied = 0, done = 0;
+        foreach (var file in files)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var rel = Path.GetRelativePath(source, file);
+            var dest = Path.Combine(partial, rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            var relKey = rel.Replace(Path.DirectorySeparatorChar, '/');
+            if (canLink && patterns.Any(p => p.IsMatch(relKey)) && Platform.TryCreateHardLink(dest, file, out _))
+            {
+                linked++;
+            }
+            else
+            {
+                File.Copy(file, dest);
+                copied++;
+            }
+
+            progress?.Report(new JobProgress("modlist-folder", ++done, files.Count, $"Making {profile.Name}'s game folder: {Path.GetFileName(file)}"));
+        }
+
+        // Started from its own folder, a store game finds its app id here (with the store running), as it would in place.
+        var type = Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == GameDefinition.FromJson(game.DefinitionJson).GameType);
+        if (type?.SteamAppId is { Length: > 0 } appId && !File.Exists(Path.Combine(partial, "steam_appid.txt")))
+        {
+            File.WriteAllText(Path.Combine(partial, "steam_appid.txt"), appId);
+        }
+
+        File.WriteAllText(Path.Combine(partial, "ModIt modlist folder.txt"),
+            $"This is the game folder for the modlist \"{profile.Name}\", made by ModIt from {source}.{Environment.NewLine}" +
+            $"ModIt deploys this modlist's mods here (and Play starts the game from here), so {source} stays unmodded.{Environment.NewLine}" +
+            "Deleting the modlist in ModIt deletes this folder.");
+        File.WriteAllText(Path.Combine(partial, ModlistFolderMarker),
+            JsonSerializer.Serialize(new FolderMarker(source, profile.Name, Clock.NowMs(), linked, copied)));
+        Directory.Move(partial, target);
+    }
+
+    /// <summary>After a modlist is deleted: its folder goes too; if it was in use, the roots return to the game folder.</summary>
+    private void RemoveModlistFolder(InstallationRow installation, GameRow game, ProfileRow profile)
+    {
+        var folder = FolderFor(installation, game, profile);
+        if (GameFolderKey(game) is { } key && RootsOf(installation).TryGetValue(key, out var root) &&
+            string.Equals(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar), folder.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
+        {
+            var roots = GameDefinition.FromJson(game.DefinitionJson).ResolveRoots(installation.RootPath, _knownFolderOverrides, Paths.Home);
+            Library.UpdateInstallationRoots(installation.Id, JsonSerializer.Serialize(roots));
+        }
+
+        if (File.Exists(Path.Combine(folder, ModlistFolderMarker)) || Directory.Exists(folder + ".partial"))
+        {
+            DeleteFolderQuietly(folder);
+            DeleteFolderQuietly(folder + ".partial");
+        }
+    }
+
+    /// <summary>
+    /// The game folder Play should start the game's own program in, when that's a modlist's folder (its store would
+    /// start the store's copy instead).
+    /// </summary>
+    private string? ModlistGameProgram(GameRow game, InstallationRow installation)
+    {
+        if (ModlistFolderSpecOf(game) is not { } spec || GameFolderKey(game) is not { } key || !RootsOf(installation).TryGetValue(key, out var root) ||
+            string.Equals(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar), Path.GetFullPath(installation.RootPath).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var program = Path.Combine(root, spec.Executable);
+        return File.Exists(program) ? program : null;
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private ModlistFolderSpec? ModlistFolderSpecOf(GameRow game)
+    {
+        var definition = GameDefinition.FromJson(game.DefinitionJson);
+        return definition.Managed ? null
+            : Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType)?.ModlistFolder;
+    }
+
+    /// <summary>The root that is the game folder itself (its template is the installation folder).</summary>
+    private static string? GameFolderKey(GameRow game) =>
+        GameDefinition.FromJson(game.DefinitionJson).Roots.FirstOrDefault(r => r.Value.Length == 0).Key;
+
+    /// <summary>
+    /// "&lt;modlist name&gt; [&lt;id&gt;]" under the game's folder of modlist folders; found by its id, so renaming the
+    /// modlist keeps it.
+    /// </summary>
+    private string FolderFor(InstallationRow installation, GameRow game, ProfileRow profile)
+    {
+        var parent = Path.Combine(FoldersBase(installation), SafeName(game.DisplayName));
+        var tag = $"[{profile.Uid[^Math.Min(8, profile.Uid.Length)..]}]"; // the id's random end (its start is a timestamp)
+        if (Directory.Exists(parent) && Directory.GetDirectories(parent, "*" + tag).FirstOrDefault(d => !d.EndsWith(".partial", StringComparison.Ordinal)) is { } existing)
+        {
+            return Path.GetFullPath(existing);
+        }
+
+        return Path.GetFullPath(Path.Combine(parent, $"{SafeName(profile.Name)} {tag}"));
+    }
+
+    /// <summary>Beside ModIt's data when that's on the game's drive; otherwise at the top of the game's drive.</summary>
+    private string FoldersBase(InstallationRow installation) =>
+        SameVolume(installation.RootPath, Paths.Home)
+            ? Path.Combine(Paths.Home, "modlist-folders")
+            : Path.Combine(Path.GetPathRoot(Path.GetFullPath(installation.RootPath))!, ModlistFoldersOnDrive);
+
+    private bool SameVolume(string a, string b)
+    {
+        try
+        {
+            return string.Equals(Platform.GetVolumeId(ExistingAncestor(a)), Platform.GetVolumeId(ExistingAncestor(b)), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private static string ExistingAncestor(string path)
+    {
+        var p = Path.GetFullPath(path);
+        while (!Directory.Exists(p) && Path.GetDirectoryName(p) is { } parent)
+        {
+            p = parent;
+        }
+
+        return p;
+    }
+
+    private static bool SameRoots(IReadOnlyDictionary<string, string> a, IReadOnlyDictionary<string, string> b) =>
+        a.Count == b.Count && a.All(kv => b.TryGetValue(kv.Key, out var v) &&
+            string.Equals(Path.GetFullPath(kv.Value).TrimEnd(Path.DirectorySeparatorChar), Path.GetFullPath(v).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase));
+
+    private static Regex Glob(string pattern) =>
+        new("^" + string.Join("/", pattern.Split('/').Select(s => Regex.Escape(s).Replace(@"\*", "[^/]*", StringComparison.Ordinal))) + "$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static string SafeName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var safe = new string(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray()).Trim().TrimEnd('.');
+        return safe.Length == 0 ? "Modlist" : safe.Length > 60 ? safe[..60].TrimEnd() : safe;
+    }
+
+    private static void DeleteFolderQuietly(string folder)
+    {
+        try
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true); // a hard link's removal leaves the store's file alone
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // in use (the game running): left for the person to delete
+        }
+    }
+
+    private FolderPreferences ReadFolderPreferences()
+    {
+        try
+        {
+            return File.Exists(FolderPreferencesFile)
+                ? JsonSerializer.Deserialize<FolderPreferences>(File.ReadAllText(FolderPreferencesFile)) ?? new([])
+                : new([]);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException)
+        {
+            return new([]);
+        }
+    }
+}

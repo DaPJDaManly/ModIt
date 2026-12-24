@@ -124,6 +124,13 @@ public sealed class LibraryRepository(SqliteDatabase db)
         return c.Query(InstallationSelect + " WHERE uid = $u;", MapInstallation, ("$u", uid)).Single();
     }
 
+    /// <summary>Points an installation's deploy roots somewhere else (e.g. a modlist's own copy of the game folder).</summary>
+    public void UpdateInstallationRoots(long id, string rootsJson)
+    {
+        using var c = Database.Open();
+        c.Execute("UPDATE game_installations SET roots_json = $j WHERE id = $id;", ("$j", rootsJson), ("$id", id));
+    }
+
     public List<InstallationRow> ListInstallations(long gameId)
     {
         using var c = Database.Open();

@@ -102,6 +102,9 @@ public sealed class SkyrimSEGame : GamePlugin
                 ],
                 Tools = Tools,
                 LaunchPrograms = [new LaunchProgramDto("game", "skse64_loader.exe", "SKSE")], // Play starts the game with SKSE when it's installed
+                // Each modlist plays from its own copy of the game folder (SKSE, ENB and DLLs go there, never into Steam's
+                // folder). The archives and videos never change, so they're hard links to Steam's; the rest is copied.
+                ModlistFolder = new ModlistFolderDto("SkyrimSE.exe") { Link = ["Data/*.bsa", "Data/Video/*"] },
                 ManagerImport = new ManagerImportDto("Mod Organizer 2 or Vortex", "Choose the Mod Organizer 2 instance folder (the one with ModOrganizer.ini), or Vortex's Mod Staging Folder"),
             },
         ]));

@@ -110,6 +110,12 @@ public sealed record GameTypeInfo
     /// extender's loader in the game folder). Play uses the first one present.
     /// </summary>
     public IReadOnlyList<LaunchProgramDto> LaunchPrograms { get; init; } = [];
+
+    /// <summary>
+    /// Set when each modlist can play from its own copy of the game folder, so its mods, and the files that go next to
+    /// the game's program (script extenders, graphics injectors, DLLs), never go into the store's game folder.
+    /// </summary>
+    public ModlistFolderDto? ModlistFolder { get; init; }
     /// <summary>Programs people use with this game (e.g. a load-order sorter): ModIt downloads, keeps and starts them.</summary>
     public IReadOnlyList<GameToolDto> Tools { get; init; } = [];
 
@@ -911,6 +917,18 @@ public sealed record GameToolDto(string Id, string Name, string Description)
 /// A program that starts the game; Name is what to call it. Exe is a file name at the top of Root, or, with Tool set,
 /// next to that tool's program once ModIt has downloaded it (e.g. a replacement engine kept as a tool).
 /// </summary>
+/// <summary>
+/// How a modlist's own copy of the game folder is made and started: <paramref name="Executable"/> is the game's program
+/// (in the game folder), which Play starts when no launch program is there. <see cref="Link"/>: patterns (relative to
+/// the game folder, "/" between folders, "*" within a name) of large files that never change and can be shared with the
+/// store's copy as hard links on the same drive (e.g. archives, videos); everything else is copied, so editing a file in
+/// a modlist's folder never changes the store's.
+/// </summary>
+public sealed record ModlistFolderDto(string Executable)
+{
+    public IReadOnlyList<string> Link { get; init; } = [];
+}
+
 public sealed record LaunchProgramDto(string Root, string Exe, string Name)
 {
     public string? Tool { get; init; }

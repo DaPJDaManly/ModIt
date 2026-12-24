@@ -51,6 +51,16 @@ All methods are optional except `game/describe` and `game/detect`. Unimplemented
 
 Each staged file is mapped to `root + relativePath` by the install plan. The core enforces that no path escapes its root.
 
+**Modlist folders** (`GameTypeInfo.ModlistFolder`): a plugin whose game folder is one of its roots can let each modlist
+play from its own copy of the game folder (`{ executable, link[] }`). The core makes the copy the first time the
+modlist is deployed (in ModIt's data on the game's drive, or `ModIt Modlist Folders` at the drive's top), with hard
+links for the `link` patterns (large files that never change; same drive only) and real copies for everything else,
+so nothing edited there reaches the store's folder. While a modlist is deployed, the installation's roots that are
+relative to the game folder point at its copy, so deploys, launch programs, Play (the `executable` there, not the
+store launch) and tool `${root:…}` arguments all use it; roots in known folders (e.g. the load-order file in
+LocalAppData) stay shared. Deploying another modlist first returns the current copy to the game's own files. People
+can turn it off per game. The host accepts only a plain `.exe` name and simple relative patterns.
+
 ### 2.3 Installing
 
 | Method | Purpose |
@@ -150,7 +160,7 @@ Declared in the manifest (`contributes.ui`). The plugin answers `ui/*` data requ
 | UI sections | *Mods* (priority list with categories, separators, and search), *Plugins* (load order), *Conflicts*, *Data* (merged virtual tree view of what the game will see), *INI*, *Diagnostics*, *Tools* (SSEEdit, BodySlide, etc. as registered tools), *Saves* (optional, per-profile save folders through the `SLocalSavePath` INI setting). |
 | Diagnostics | Missing masters, plugin limit, SKSE mismatch, Address Library missing, BSA/plugin version mismatch (form 43 vs 44), "dirty edits" info via LOOT messages, unmanaged files in `Data/`. |
 
-**M6 implementation:** see `plugins/games/ModIt.Game.SkyrimSE`. Detection uses Steam only. The roots are `game`, `data` and `local` (`${known:LocalAppData}/Skyrim Special Edition`). Load order is computed automatically and isn't editable yet. FOMOD archives: the plugin returns `fomod` (the folder holding `fomod/`, root `data`); the host reads ModuleConfig.xml, shows its wizard and installs the chosen files (src/ModIt.Installation/Fomod.cs). INI overlays, BSA indexing, conflicts, LOOT, SKSE launch and GOG come later (DEVELOPMENT_ROADMAP.md, M6 status).
+**M6 implementation:** see `plugins/games/ModIt.Game.SkyrimSE`. Detection uses Steam only. The roots are `game`, `data` and `local` (`${known:LocalAppData}/Skyrim Special Edition`). **Modlist folders:** the plugin declares `ModlistFolder` (`SkyrimSE.exe`, linking `Data/*.bsa` and `Data/Video/*`), so each modlist deploys into its own copy of the game folder and Steam's stays unmodded (see §2.2). Load order is computed automatically and isn't editable yet. FOMOD archives: the plugin returns `fomod` (the folder holding `fomod/`, root `data`); the host reads ModuleConfig.xml, shows its wizard and installs the chosen files (src/ModIt.Installation/Fomod.cs). INI overlays, BSA indexing, conflicts, LOOT, SKSE launch and GOG come later (DEVELOPMENT_ROADMAP.md, M6 status).
 
 ## 5. Reference design: Minecraft (Java Edition)
 

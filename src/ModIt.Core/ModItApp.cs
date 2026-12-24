@@ -531,6 +531,13 @@ public sealed partial class ModItApp
             return;
         }
 
+        // Played from a modlist's own game folder: its copy of the game's program (the store would start the store's copy).
+        if (ModlistGameProgram(game, installation) is { } own)
+        {
+            launcher.Start(own, [], Path.GetDirectoryName(own));
+            return;
+        }
+
         if (definition.LaunchUri is null && ToolLaunchFor(gameId) is { } needed)
         {
             throw new ModItException($"Play starts the game through {needed.Name}. Download it on the Tools page and start it there once first.");
@@ -1781,6 +1788,7 @@ public sealed partial class ModItApp
         }
 
         Library.DeleteProfile(profile.Id);
+        RemoveModlistFolder(Library.GetInstallation(profile.InstallationId), ResolveGame(gameId), profile); // its own game folder too
     }
 
     public ProfileRow ResolveProfile(string gameId, string nameOrUid)
@@ -1851,7 +1859,11 @@ public sealed partial class ModItApp
         var p = ResolveProfile(gameId, profile);
         var installation = Library.GetInstallation(p.InstallationId);
         var (desired, conflicts, generated) = BuildDesired(gameId, installation, p, stageGenerated: false, CancellationToken.None);
-        var plan = _planner.Plan(BuildInput(installation, "preview", desired, p.Strategy), DiskProbe.Instance);
+        // Deploying would move it to its own game folder: everything is new there.
+        var input = RootsAfterPrepare(installation, p) is { } moved
+            ? new DeploymentPlanInput(installation.Uid, "preview", moved, desired, [], [], [], Library.ListStagings().ToDictionary(s => s.Id, s => s.Uid), p.Strategy)
+            : BuildInput(installation, "preview", desired, p.Strategy);
+        var plan = _planner.Plan(input, DiskProbe.Instance);
         return new DeploymentPreview(plan, conflicts) { Generated = generated };
     }
 
@@ -2017,8 +2029,11 @@ public sealed partial class ModItApp
             throw new ModItException($"{corrupt.Count} staged mod(s) are marked corrupt; run 'modit verify --repair' first.");
         }
 
+        // Where this modlist plays from: its own copy of the game folder (made now if needed) when the game uses them.
+        (installation, var fresh) = PrepareModlistFolder(installation, p, progress, cancellationToken);
         var (desired, _, generated) = BuildDesired(gameId, installation, p, stageGenerated: true, cancellationToken);
-        var report = Run(installation, p, "deploy", desired, p.Strategy, null, progress, cancellationToken);
+        var force = fresh ? desired.Select(d => (d.RootId, d.PathKey)).ToHashSet() : null; // a new copy has none of them yet
+        var report = Run(installation, p, "deploy", desired, p.Strategy, force, progress, cancellationToken);
         foreach (var d in generated?.Diagnostics ?? [])
         {
             report.Warnings.Add($"[{d.Severity}] {d.Message}");

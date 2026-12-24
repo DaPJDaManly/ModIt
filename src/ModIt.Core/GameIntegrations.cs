@@ -11,6 +11,9 @@ public sealed record GameTypeDescriptor(
     IReadOnlyDictionary<string, string> Roots,
     string AddMode)
 {
+    /// <summary>Set when each modlist plays from its own copy of the game folder (see ModlistFolders.cs).</summary>
+    public ModlistFolderSpec? ModlistFolder { get; init; }
+
     /// <summary>Steam app id used to find the installation automatically.</summary>
     public string? SteamAppId { get; init; }
 
@@ -316,6 +319,9 @@ public sealed record GameTool(string Id, string Name, string Description)
 /// A program that starts the game in place of its store launch: at the top of one of the game's roots (e.g. a script
 /// extender's loader), or, with Tool set, next to that downloaded tool's program (e.g. a replacement engine).
 /// </summary>
+/// <summary>A modlist's own copy of the game folder: the game's program, and the files shared with the store's copy as hard links.</summary>
+public sealed record ModlistFolderSpec(string Executable, IReadOnlyList<string> Link);
+
 public sealed record LaunchProgram(string Root, string Exe, string Name)
 {
     public string? Tool { get; init; }

@@ -3,6 +3,15 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-24 · Modlist game folders
+Version: 0.8.0-alpha
+Summary: Each Skyrim modlist now plays from its own copy of the game folder, so Steam's game folder stays unmodded.
+
+### New Features
+- Modlist Folders [Skyrim]: Each modlist gets its own game folder for its mods, SKSE, ENB and DLLs, made the first time it's deployed.
+- Little Extra Space [Skyrim]: Large archives are shared with Steam's copies on the same drive, so each folder takes little space.
+- Folder Switch [Skyrim]: The game's Settings show where a modlist plays from, with a switch to deploy into the game folder instead.
+
 ## 2026-12-24 · One click per tab
 Version: 0.8.0-alpha
 Summary: Clicking a sidebar tab plays its click sound once again, however long you hold the mouse button.

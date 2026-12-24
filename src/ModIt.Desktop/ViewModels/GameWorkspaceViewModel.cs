@@ -316,6 +316,91 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     [ObservableProperty]
     public partial string Kind { get; set; } = "";
 
+    // ------------------------------------------------------------------ modlist folders (each modlist's own copy of the game folder)
+
+    /// <summary>The game's plugin lets each modlist play from its own copy of the game folder.</summary>
+    [ObservableProperty]
+    public partial bool SupportsModlistFolders { get; set; }
+
+    [ObservableProperty]
+    public partial bool ModlistFoldersOn { get; set; }
+
+    [ObservableProperty]
+    public partial string ModlistFolderPath { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string ModlistFolderStatus { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool ModlistFolderExists { get; set; }
+
+    /// <summary>Where deployed files are now: the deployed modlist's own folder, or the game folder.</summary>
+    [ObservableProperty]
+    public partial string DeployedFolder { get; set; } = "";
+
+    private bool _loadingFolders;
+
+    partial void OnModlistFoldersOnChanged(bool value)
+    {
+        if (_loadingFolders || !SupportsModlistFolders)
+        {
+            return;
+        }
+
+        Services.Core.SetModlistFolders(_gameId, value);
+        UpdateModlistFolder();
+        Services.Notifications.Show(NotificationLevel.Info, value ? "Each modlist gets its own game folder" : "Modlists use the game folder",
+            value ? "Deploy a modlist to move it into its own copy of the game folder; the game folder goes back to how the store installed it."
+                  : "Deploy a modlist to move it back into the game folder. The modlists' own folders are kept until you delete them.");
+    }
+
+    /// <summary>Reads where the selected modlist plays from.</summary>
+    private void UpdateModlistFolder()
+    {
+        var core = Services.Core;
+        _loadingFolders = true;
+        try
+        {
+            SupportsModlistFolders = core.SupportsModlistFolders(_gameId);
+            ModlistFoldersOn = core.ModlistFoldersOn(_gameId);
+            var roots = ModIt.Core.ModItApp.RootsOf(core.ResolveInstallation(_gameId));
+            DeployedFolder = roots.TryGetValue("game", out var game) ? game : InstallPath;
+            if (!SupportsModlistFolders || SelectedProfile is not { } profile)
+            {
+                ModlistFolderPath = "";
+                ModlistFolderStatus = "";
+                ModlistFolderExists = false;
+                return;
+            }
+
+            var folder = core.ModlistFolderOf(_gameId, profile.Name);
+            ModlistFolderPath = folder.Path;
+            ModlistFolderExists = folder.Exists;
+            DeployedFolder = folder.Active ? folder.Path : DeployedFolder;
+            ModlistFolderStatus = !ModlistFoldersOn ? "Off: this game's modlists deploy into the game folder."
+                : folder.Active ? $"{profile.Name} plays from its own game folder. Its mods, script extender and other game-folder files are there, not in the game folder."
+                : folder.Exists ? $"{profile.Name}'s own game folder is ready; deploying it plays from there."
+                : $"Made automatically the first time {profile.Name} is deployed: a copy of the game folder (large archives are shared, not copied, on the same drive).";
+        }
+        catch (ModIt.Core.ModItException)
+        {
+            SupportsModlistFolders = false;
+        }
+        finally
+        {
+            _loadingFolders = false;
+        }
+    }
+
+    [RelayCommand]
+    private void OpenModlistFolder()
+    {
+        if (OperatingSystem.IsWindows() && Directory.Exists(ModlistFolderPath))
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{ModlistFolderPath}\"") { UseShellExecute = false });
+        }
+    }
+
     /// <summary>
     /// The workspace's tabs. Each game plugin describes its own layout (e.g. separate tabs for resource packs, or a load order
     /// tab and a conflicts tab); games without one get ModIt's default layout.
@@ -2026,6 +2111,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public async Task RefreshProfileAsync()
     {
         var profile = SelectedProfile;
+        UpdateModlistFolder();
         var data = await Task.Run(() =>
         {
             var core = Services.Core;
@@ -2296,7 +2382,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     {
         var ok = await Services.Dialogs.ConfirmAsync(
             "Remove all deployed mods?",
-            $"Every file ModIt deployed into {InstallPath} will be removed and every original file it replaced will be restored. " +
+            $"Every file ModIt deployed into {(DeployedFolder.Length > 0 ? DeployedFolder : InstallPath)} will be removed and every original file it replaced will be restored. " +
             "Your modlists and installed mods are kept, so you can deploy again at any time.",
             "Remove deployed files", destructive: true);
         if (!ok)

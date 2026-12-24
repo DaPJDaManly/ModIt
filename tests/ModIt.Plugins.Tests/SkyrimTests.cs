@@ -73,7 +73,8 @@ public sealed class SkyrimTests : IAsyncDisposable
 
     private static byte[] Text(string s) => Encoding.UTF8.GetBytes(s);
 
-    private (ModItApp Core, string Game, string Local) Start()
+    /// <param name="modlistFolders">Each modlist plays from its own copy of the game folder (Skyrim's default); off: mods go into the game folder.</param>
+    private (ModItApp Core, string Game, string Local) Start(bool modlistFolders = false)
     {
         var game = Path.Combine(_root, "Skyrim Special Edition");
         var data = Path.Combine(game, "Data");
@@ -107,8 +108,11 @@ public sealed class SkyrimTests : IAsyncDisposable
         var type = games.GameTypes.Single(t => t.PluginId == "modit.game.skyrimse");
         Assert.Equal("489830", type.SteamAppId);
         Assert.True(type.GeneratesFiles);
+        Assert.Equal("SkyrimSE.exe", type.ModlistFolder?.Executable);
+        Assert.Equal(["Data/*.bsa", "Data/Video/*"], type.ModlistFolder!.Link);
         core.AddGame(type, "Skyrim Special Edition", game, "skyrimse");
         core.CreateProfile("skyrimse", "Main");
+        core.SetModlistFolders("skyrimse", modlistFolders);
         return (core, game, local);
     }
 
@@ -121,7 +125,7 @@ public sealed class SkyrimTests : IAsyncDisposable
     [Fact]
     public void Deploy_LaysOutMods_OrdersPlugins_WritesPluginsTxt_AndPurgeRestoresEverything()
     {
-        var (core, game, local) = Start();
+        var (core, game, local) = Start(modlistFolders: true);
         var before = Snapshot(game);
         var a = Path.Combine(_root, "a");
         Directory.CreateDirectory(a);
@@ -149,6 +153,12 @@ public sealed class SkyrimTests : IAsyncDisposable
         var report = core.Deploy("skyrimse", "Main");
         Assert.Contains(report.Warnings, w => w.Contains("NotInstalled.esm", StringComparison.Ordinal));
 
+        // Into Main's own copy of the game folder: Steam's folder is untouched, SKSE included.
+        Assert.Equal(before, Snapshot(game));
+        var steamFolder = game;
+        game = core.ModlistFolderOf("skyrimse", "Main").Path;
+        Assert.True(File.Exists(Path.Combine(game, "SkyrimSE.exe")));
+
         Assert.True(File.Exists(Path.Combine(game, "Data", "MasterMod.esm")), "wrapper folder + Data folder mapped into Data");
         Assert.True(File.Exists(Path.Combine(game, "Data", "textures", "m.dds")));
         Assert.True(File.Exists(Path.Combine(game, "Data", "meshes", "loose.nif")), "loose archive root maps to Data");
@@ -168,7 +178,8 @@ public sealed class SkyrimTests : IAsyncDisposable
         Assert.True(again.NoChanges, "second deploy should be a no-op");
 
         core.Purge("skyrimse");
-        Assert.Equal(before, Snapshot(game));
+        Assert.Equal(before, Snapshot(steamFolder));
+        Assert.False(File.Exists(Path.Combine(game, "skse64_loader.exe"))); // Main's folder is back to the game's own files
         Assert.Equal("# original\r\n*UserAdded.esp\r\n", File.ReadAllText(Path.Combine(local, "Plugins.txt")));
     }
 

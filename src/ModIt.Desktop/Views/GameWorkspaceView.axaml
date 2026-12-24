@@ -581,6 +581,29 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
+          <!-- Modlist folders: each modlist plays from its own copy of the game folder, so the store's stays unmodded. -->
+          <Border Classes="card" IsVisible="{Binding SupportsModlistFolders}">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="subheading" Text="Each modlist gets its own game folder" />
+                  <TextBlock Classes="muted small" TextWrapping="Wrap"
+                             Text="Mods, the script extender, ENB, DLLs and other game-folder files go into a copy of the game folder made for the modlist, never into the game folder itself. Large archives are shared with the game folder, so a copy takes little space on the same drive." />
+                </StackPanel>
+                <ToggleSwitch Grid.Column="1" VerticalAlignment="Top" IsChecked="{Binding ModlistFoldersOn}" OnContent="On" OffContent="Off" Margin="16,0,0,0"
+                              AutomationProperties.Name="Each modlist gets its own game folder" />
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ModlistFolderPath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="caption" Text="{Binding ModlistFolderStatus}" TextWrapping="Wrap" />
+                  <TextBlock Classes="muted small" Text="{Binding ModlistFolderPath}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ModlistFolderPath}" />
+                </StackPanel>
+                <Button Grid.Column="1" VerticalAlignment="Center" Content="Open folder" Command="{Binding OpenModlistFolderCommand}" Margin="16,0,0,0"
+                        IsEnabled="{Binding ModlistFolderExists}" AutomationProperties.Name="Open the modlist's game folder" />
+              </Grid>
+            </StackPanel>
+          </Border>
+
           <Border Classes="card">
             <Grid ColumnDefinitions="*,Auto">
               <StackPanel Spacing="4">

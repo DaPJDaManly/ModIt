@@ -63,6 +63,12 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         Tools = SafeTools(g.Tools, g.Roots.Keys),
                         LaunchPrograms = g.LaunchPrograms.Where(p => g.Roots.ContainsKey(p.Root) && (p.Tool is null || g.Tools.Any(t => t.Id == p.Tool)) && System.Text.RegularExpressions.Regex.IsMatch(p.Exe, @"^[A-Za-z0-9 _.()+-]{1,80}\.exe$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) && p.Name.Length is > 0 and <= 40)
                             .Take(4).Select(p => new LaunchProgram(p.Root, p.Exe, p.Name) { Tool = p.Tool }).ToList(),
+                        // Only a plain program name and simple relative patterns: nothing outside the game folder.
+                        ModlistFolder = g.ModlistFolder is { } mf && g.Roots.Values.Contains("") && // the game folder itself is one of its roots
+                                        System.Text.RegularExpressions.Regex.IsMatch(mf.Executable, @"^[A-Za-z0-9 _.()+-]{1,80}\.exe$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                            ? new ModlistFolderSpec(mf.Executable, mf.Link.Select(l => l.Replace('\\', '/').Trim('/'))
+                                .Where(l => l.Length is > 0 and <= 120 && SafeRelative(l.Replace("*", "x", StringComparison.Ordinal))).Distinct().Take(16).ToList())
+                            : null,
                     });
                     readFolders[$"{plugin.Id}:{g.GameType}"] = (g.Artwork?.ReadFolders ?? []).Select(f => f.Replace('\\', '/').Trim('/'))
                         .Where(f => f.Length is > 0 and <= 100 && !f.Split('/').Any(s => s is "" or "." or "..") && !f.Contains(':')).Take(5).ToList();

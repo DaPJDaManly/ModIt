@@ -225,6 +225,17 @@ its own. There's no separate profile picker.
   and only the one you **Deploy** is in the game folder, so you can switch between them. **Delete this modlist…** (in a
   modlist's **⋯** menu, or right-click its tile) keeps its mods installed for your other modlists; if it was deployed,
   the game folder is put back first. **Remove game…** on the game's page removes the game and all its modlists.
+- **Skyrim: each modlist has its own game folder.** The first time you deploy a modlist, ModIt makes a copy of the
+  game folder just for it, and that modlist's mods go there: Data mods and also the files that go next to the game's
+  program (SKSE, ENB, DLLs). Steam's game folder stays exactly as Steam installed it. **Play**, SKSE and the tools
+  (LOOT, xEdit and so on) all use the deployed modlist's folder. The large archives (`.bsa`) and videos are shared
+  with Steam's copies on the same drive, so a copy takes little space; the program, the master files and the rest
+  are real copies, so a tool that edits them in a modlist's folder never changes Steam's. The folders are next to
+  ModIt's data, or in `ModIt Modlist Folders` at the top of the game's drive when ModIt's data is on another drive.
+  Deleting a modlist deletes its folder. The game's **Settings** shows where the selected modlist plays from (with
+  **Open folder**) and has the switch to turn this off, which puts modlists back into the game folder at their next
+  deploy. Mods you had already deployed into Steam's folder move out at the next deploy. Steam needs to be running
+  when you play, as usual.
 
 A modlist is a set of mods in priority order: when two mods contain the same file, the one lower in the list wins.
 Turning a mod off keeps it in the modlist without deploying it. (Elsewhere in ModIt, a modlist's list of mods is
