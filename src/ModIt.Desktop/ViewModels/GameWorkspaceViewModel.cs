@@ -42,8 +42,10 @@ public sealed record PlanOpRow(string Kind, string Path)
 public sealed record ConflictRow(string Path, string Winner, string Losers);
 
 /// <summary>A package from a mod source, as shown in Browse.</summary>
-public sealed partial class BrowseItemViewModel(ModIt.Core.SourcePackage package, bool installed) : ObservableObject
+public sealed partial class BrowseItemViewModel(ModIt.Core.SourcePackage package, bool installed) : ExpandableRow
 {
+    protected override string RowName => Name;
+
     /// <summary>The mod source this came from, when it isn't the one selected for browsing (installed mods).</summary>
     public string? SourcePluginId { get; init; }
 
@@ -199,7 +201,7 @@ public sealed class DiagnosticActionViewModel(GameDiagnosticAction action, bool 
     };
 }
 
-public sealed partial class ModRowViewModel : ObservableObject
+public sealed partial class ModRowViewModel : ExpandableRow
 {
     private readonly GameWorkspaceViewModel _owner;
     private bool _loading = true;
@@ -230,22 +232,9 @@ public sealed partial class ModRowViewModel : ObservableObject
 
     public string Title => Info?.Name ?? Name;
 
-    /// <summary>Its description, version and buttons are shown; otherwise just its icon and name (click the row to switch).</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IconSize), nameof(ExpandTip), nameof(ExpandName), nameof(ShowCompactUpdate))]
-    public partial bool IsExpanded { get; set; }
+    protected override string RowName => Title;
 
-    public double IconSize => IsExpanded ? 48 : 32;
-
-    public string ExpandTip => IsExpanded ? "Hide details" : "Show details";
-
-    public string ExpandName => $"{ExpandTip} of {Title}";
-
-    /// <summary>An update stays in sight while the row is collapsed.</summary>
-    public bool ShowCompactUpdate => HasUpdate && !IsExpanded;
-
-    [RelayCommand]
-    private void ToggleDetails() => IsExpanded = !IsExpanded;
+    protected override double ExpandedIconSize => 48;
 
     public string? Summary => Info?.Summary ?? (FromSite ? null : "Added from a file.");
 
@@ -274,7 +263,7 @@ public sealed partial class ModRowViewModel : ObservableObject
 
     /// <summary>A newer version its mod site has (e.g. a friend uploaded an update), or null.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasUpdate), nameof(UpdateText), nameof(CanUpdate), nameof(ShowCompactUpdate))]
+    [NotifyPropertyChangedFor(nameof(HasUpdate), nameof(UpdateText), nameof(CanUpdate))]
     public partial string? UpdateVersion { get; set; }
 
     public bool HasUpdate => UpdateVersion is not null;
@@ -671,7 +660,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         // Every visit to a browse tab starts fresh: an empty search box and the tab's default list, whatever was
         // searched there or on another tab before.
         ModSearch = ""; // the installed-mods filter too
-        CollapseMods();
+        CollapseRows();
         if (value.Kind == "browse")
         {
             SearchText = "";
@@ -1733,7 +1722,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             return;
         }
 
-        CollapseMods();
+        CollapseRows();
         await LoadModInfoAsync(selected.Name, Mods.ToList(), fresh: true);
         if (Mods.Any(m => m.HasUpdate))
         {
@@ -2227,18 +2216,21 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     private bool _suppressProfileReload;
 
-    /// <summary>Mod rows start collapsed on every visit, on refresh and in another modlist.</summary>
-    private void CollapseMods()
+    /// <summary>
+    /// Rows start collapsed on every visit, on refresh and in another modlist. (Results on the Get tabs are new rows
+    /// after every search or refresh, so those only need it when the page is loaded again.)
+    /// </summary>
+    private void CollapseRows()
     {
-        foreach (var mod in Mods)
+        foreach (var row in Mods.Concat<ExpandableRow>(BrowseResults))
         {
-            mod.IsExpanded = false;
+            row.IsExpanded = false;
         }
     }
 
     partial void OnSelectedProfileChanged(ProfileRow? value)
     {
-        CollapseMods();
+        CollapseRows();
         if (!_suppressProfileReload)
         {
             _ = RefreshProfileAsync();
@@ -2247,7 +2239,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     public override async Task LoadAsync()
     {
-        CollapseMods();
+        CollapseRows();
         var data = await Task.Run(() =>
         {
             var core = Services.Core;

@@ -155,8 +155,19 @@ public sealed class ModpackTests : IDisposable
         Ui.Wait(page.LoadAsync());
         var window = new Avalonia.Controls.Window { Content = new Views.ModpacksView { DataContext = page }, Width = 1100, Height = 700 };
         window.Show();
+        // Packs start collapsed; a click on one shows its description, page and versions, and another hides them.
+        Assert.NotEmpty(page.Results);
+        Assert.All(page.Results, r => Assert.False(r.Item.IsExpanded));
+        RenderingTests.Capture(window, "page-modpacks-collapsed");
+        RenderingTests.AssertInteractiveControlsLabelled(window, "modpacks page, collapsed");
+        var row = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<Avalonia.Controls.Presenters.ContentPresenter>()
+            .First(c => c.Content == page.Results[0]);
+        RenderingTests.ClickMiddle(window, row);
+        Assert.True(page.Results[0].Item.IsExpanded);
         RenderingTests.Capture(window, "page-modpacks");
         RenderingTests.AssertInteractiveControlsLabelled(window, "modpacks page");
+        page.Results[0].Item.ToggleDetailsCommand.Execute(null);
+        Assert.False(page.Results[0].Item.IsExpanded);
         window.Close();
     });
 

@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-25 · Tidier Get pages
+Version: 0.8.0-alpha
+Summary: Search results on Get mods and the other Get pages now show just the name and Install until you click one.
+
+### Improvements
+- Collapsed Results: Click a result to show its description, pictures, versions and other buttons, and again to hide them.
+
 ## 2026-12-25 · Tidier modlists
 Version: 0.8.0-alpha
 Summary: Everything in a modlist now shows just its name until you click it, so long lists are easier to look through.

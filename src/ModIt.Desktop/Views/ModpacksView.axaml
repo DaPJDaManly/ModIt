@@ -116,33 +116,44 @@
       <TextBlock Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding HasStatus}" />
 
       <Border Classes="surface" Padding="6" IsVisible="{Binding HasResults}">
-        <ItemsControl ItemsSource="{Binding Results}">
+        <ItemsControl ItemsSource="{Binding Results}" Tapped="OnRowTapped" DoubleTapped="OnRowTapped">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:PackItemViewModel">
-              <Grid ColumnDefinitions="Auto,*,Auto" Margin="10,8">
-                <!-- The pack's icon (initial until it loads); click it for its pictures. -->
-                <Button Classes="subtle" Padding="0" Margin="0,0,14,0" VerticalAlignment="Top" IsEnabled="{Binding Item.HasImages}"
+              <!-- Collapsed: icon, name and Install. Clicking the row (or its arrow) shows the rest. -->
+              <Grid ColumnDefinitions="Auto,Auto,*,Auto" Margin="10,6" Background="Transparent">
+                <Button Classes="icon" Margin="0,0,6,0" VerticalAlignment="Center" Command="{Binding Item.ToggleDetailsCommand}"
+                        ToolTip.Tip="{Binding Item.ExpandTip}" AutomationProperties.Name="{Binding Item.ExpandName}">
+                  <Panel>
+                    <PathIcon Data="{StaticResource IconChevronRight}" Width="12" Height="12" IsVisible="{Binding !Item.IsExpanded}" />
+                    <PathIcon Data="{StaticResource IconChevronRight}" Width="12" Height="12" IsVisible="{Binding Item.IsExpanded}" RenderTransform="rotate(90deg)" />
+                  </Panel>
+                </Button>
+                <!-- The pack's icon (initial until it loads); once the row is open, click it for its pictures. -->
+                <Button Grid.Column="1" Classes="subtle" Padding="0" Margin="0,0,14,0" VerticalAlignment="Center" IsEnabled="{Binding Item.HasImages}"
+                        IsHitTestVisible="{Binding Item.IsExpanded}" Focusable="{Binding Item.IsExpanded}"
                         Command="{Binding $parent[UserControl].((vm:ModpacksViewModel)DataContext).ShowPicturesCommand}" CommandParameter="{Binding}"
                         AutomationProperties.Name="{Binding Item.Name, StringFormat='Pictures of {0}'}">
-                  <Border Width="56" Height="56" CornerRadius="10" ClipToBounds="True"
+                  <Border Width="{Binding Item.IconSize}" Height="{Binding Item.IconSize}" CornerRadius="8" ClipToBounds="True"
                           Background="{Binding Item.Name, Converter={x:Static v:NameToBrushConverter.Instance}}">
                     <Panel>
-                      <TextBlock Text="{Binding Item.Initial}" FontSize="22" FontWeight="SemiBold" Foreground="#E6FFFFFF"
+                      <TextBlock Text="{Binding Item.Initial}" FontSize="19" FontWeight="SemiBold" Foreground="#E6FFFFFF"
                                  HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !Item.HasIcon}" />
                       <Image Stretch="UniformToFill" IsVisible="{Binding Item.HasIcon}"
                              Source="{Binding Item.IconPath, Converter={x:Static v:PathToBitmapConverter.Instance}, ConverterParameter=112}" />
                     </Panel>
                   </Border>
                 </Button>
-                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center">
                   <StackPanel Orientation="Horizontal" Spacing="10">
-                    <TextBlock Text="{Binding Item.Name}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding Item.Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
                     <TextBlock Classes="caption" Text="{Binding Item.Owner, StringFormat='by {0}'}" VerticalAlignment="Center" />
                   </StackPanel>
-                  <TextBlock Classes="muted small" Text="{Binding Item.Summary}" TextTrimming="CharacterEllipsis" MaxLines="2" TextWrapping="Wrap" />
-                  <TextBlock Classes="caption tertiary" Text="{Binding Item.DownloadsText}" />
+                  <TextBlock Classes="muted small" Text="{Binding Item.Summary}" TextTrimming="CharacterEllipsis" MaxLines="2" TextWrapping="Wrap"
+                             IsVisible="{Binding Item.IsExpanded}" />
+                  <TextBlock Classes="caption tertiary" Text="{Binding Item.DownloadsText}" IsVisible="{Binding Item.IsExpanded}" />
                 </StackPanel>
-                <WrapPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="16,0,4,0" MaxWidth="560">
+                <WrapPanel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="16,0,4,0" MaxWidth="560">
+                  <WrapPanel IsVisible="{Binding Item.IsExpanded}">
                   <Button IsVisible="{Binding Item.HasImages}" Margin="0,4,8,4" ToolTip.Tip="See its pictures"
                           Command="{Binding $parent[UserControl].((vm:ModpacksViewModel)DataContext).ShowPicturesCommand}" CommandParameter="{Binding}"
                           AutomationProperties.Name="{Binding Item.Name, StringFormat='See pictures of {0}'}">
@@ -159,6 +170,7 @@
                             DisplayMemberBinding="{Binding Label, x:DataType=vm:PackVersionOption}"
                             AutomationProperties.Name="{Binding Item.Name, StringFormat='Version of {0}'}"
                             ToolTip.Tip="Every version on the site, each with the game version and mod loader it's made for" />
+                  </WrapPanel>
                   <Button Classes="primary" Content="Install" Margin="0,4,0,4" ToolTip.Tip="Installs the chosen version as a new setup"
                           Command="{Binding $parent[UserControl].((vm:ModpacksViewModel)DataContext).InstallCommand}" CommandParameter="{Binding}"
                           AutomationProperties.Name="{Binding Item.Name, StringFormat='Install {0}'}" />

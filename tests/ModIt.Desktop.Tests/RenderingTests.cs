@@ -761,6 +761,15 @@ public sealed class RenderingTests : IDisposable
         window.Close();
     });
 
+    internal static void ClickMiddle(Window window, Control control)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var point = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(point, Avalonia.Input.MouseButton.Left);
+        window.MouseUp(point, Avalonia.Input.MouseButton.Left);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+    }
+
     /// <summary>Get shader packs: the tab asks the source for shader packs, shows icons, and opens a picture viewer.</summary>
     [Fact]
     public Task BrowsePacks_WithPictures_Render() => Ui.Run(() =>
@@ -786,8 +795,26 @@ public sealed class RenderingTests : IDisposable
         WaitUntil(() => ws.BrowseResults.Count == 3 && ws.BrowseResults.All(r => r.HasIcon));
         Assert.Equal("shader", source.LastContentType);
         Assert.Equal("Search shader packs", ws.SearchPlaceholder);
+        // Results start collapsed: name and Install. A click on one shows its description and other buttons.
+        Assert.All(ws.BrowseResults, r => Assert.False(r.IsExpanded));
+        Capture(window, "browse-collapsed");
+        AssertInteractiveControlsLabelled(window, "shader pack browse, collapsed");
+        List<string> Buttons() => window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => AutomationProperties.GetName(b) ?? "").ToList();
+        Assert.Contains("Install Glow Shaders", Buttons());
+        Assert.DoesNotContain("Dependencies of Glow Shaders", Buttons());
+        var result = window.GetVisualDescendants().OfType<ListBoxItem>().First(i => i.DataContext == ws.BrowseResults[0]);
+        ClickMiddle(window, result);
+        Assert.Equal([true, false, false], ws.BrowseResults.Select(r => r.IsExpanded));
+        Assert.Contains("Dependencies of Glow Shaders", Buttons());
         Capture(window, "browse-shaderpacks");
         AssertInteractiveControlsLabelled(window, "shader pack browse");
+        ClickMiddle(window, result);
+        Assert.False(ws.BrowseResults[0].IsExpanded);
+
+        // A refresh collapses everything.
+        ws.BrowseResults[0].ToggleDetailsCommand.Execute(null);
+        Ui.Wait(ws.RefreshBrowseCommand.ExecuteAsync(null));
+        Assert.All(ws.BrowseResults, r => Assert.False(r.IsExpanded));
 
         ws.ShowPicturesCommand.Execute(ws.BrowseResults[0]);
         WaitUntil(() => ws.HasPicture);
