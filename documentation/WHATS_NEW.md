@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-25 · Tidier modlists
+Version: 0.8.0-alpha
+Summary: Everything in a modlist now shows just its name until you click it, so long lists are easier to look through.
+
+### Improvements
+- Collapsed Lists: Click a mod, resource pack or shader pack to show its description and buttons, and again to hide them.
+
 ## 2026-12-25 · All files of a Nexus mod
 Version: 0.8.0-alpha
 Summary: See every main, optional, miscellaneous and old file of a Nexus mod in ModIt, and install the ones you want.

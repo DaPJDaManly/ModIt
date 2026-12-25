@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -684,8 +685,63 @@ public sealed class RenderingTests : IDisposable
         ws.SelectedSection = ws.Sections.Single(s => s.Title == "Mods");
         WaitUntil(() => ws.VisibleMods.Count == 4);
         Assert.All(ws.VisibleMods, m => Assert.Equal("Added from a file.", m.Summary));
+        Assert.All(ws.VisibleMods, m => Assert.False(m.IsExpanded)); // just names until clicked
+        Capture(window, "workspace-mods-collapsed");
+        AssertInteractiveControlsLabelled(window, "mods collapsed");
+
+        // A click on a row shows its details; a click on its switch doesn't; another click hides them again.
+        void ClickRow(string name, Func<ListBoxItem, Avalonia.Point> at)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            var row = window.GetVisualDescendants().OfType<ListBoxItem>().First(i => i.DataContext is ModRowViewModel m && m.Name == name);
+            var point = at(row);
+            window.MouseDown(point, Avalonia.Input.MouseButton.Left);
+            window.MouseUp(point, Avalonia.Input.MouseButton.Left);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        }
+
+        Avalonia.Point Middle(ListBoxItem row) => row.TranslatePoint(new Avalonia.Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window)!.Value;
+        Avalonia.Point Switch(ListBoxItem row)
+        {
+            var toggle = row.GetVisualDescendants().OfType<ToggleSwitch>().First();
+            return toggle.TranslatePoint(new Avalonia.Point(toggle.Bounds.Width / 2, toggle.Bounds.Height / 2), window)!.Value;
+        }
+
+        bool Open(string name) => ws.VisibleMods.Single(m => m.Name == name).IsExpanded;
+        var (first, second) = (ws.VisibleMods[0].Name, ws.VisibleMods[1].Name);
+        ClickRow(first, Middle);
+        Assert.True(Open(first));
+        Assert.False(Open(second));
         Capture(window, "workspace-mods-cards");
         AssertInteractiveControlsLabelled(window, "mods cards");
+        ClickRow(second, Switch);
+        Assert.False(Open(second));
+        ClickRow(second, Switch);
+
+        // Two quick clicks open and close it (the second counts, though it arrives as a double-click).
+        ClickRow(second, Middle);
+        Assert.True(Open(second));
+        ClickRow(second, Middle);
+        Assert.False(Open(second));
+
+        // It stays open when the list is redrawn after a change, and closes on another click.
+        Ui.Wait(ws.RefreshProfileAsync());
+        Assert.True(Open(first));
+        ClickRow(first, Middle);
+        Assert.False(Open(first));
+
+        // Leaving the tab, checking for updates or loading the page again collapses every row.
+        void Expand() => ws.VisibleMods.Single(m => m.Name == first).ToggleDetailsCommand.Execute(null);
+        Expand();
+        ws.SelectedSection = ws.Sections[0];
+        ws.SelectedSection = ws.Sections.Single(s => s.Title == "Mods");
+        Assert.False(Open(first));
+        Expand();
+        Ui.Wait(ws.CheckForUpdatesCommand.ExecuteAsync(null));
+        Assert.False(Open(first));
+        Expand();
+        Ui.Wait(ws.LoadAsync());
+        Assert.False(Open(first));
         ws.SelectedSection = ws.Sections[0];
 
         // "Keep 1.1": the other copy leaves the profile, and the overview is checked again.

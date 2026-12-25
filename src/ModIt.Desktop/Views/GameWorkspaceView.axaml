@@ -270,19 +270,27 @@
         <Border Grid.Row="1" Classes="surface" Padding="6">
           <Panel>
             <TextBlock Classes="muted" Margin="16" TextWrapping="Wrap" IsVisible="{Binding NoVisibleMods}" Text="{Binding NoModsText}" />
-            <ListBox Classes="rows" ItemsSource="{Binding VisibleMods}" SelectedItem="{Binding SelectedMod}" AutomationProperties.Name="Mods in profile">
+            <ListBox Classes="rows" ItemsSource="{Binding VisibleMods}" SelectedItem="{Binding SelectedMod}" Tapped="OnModRowTapped" DoubleTapped="OnModRowTapped" AutomationProperties.Name="Mods in profile">
               <ListBox.KeyBindings>
                 <KeyBinding Gesture="Alt+Up" Command="{Binding MoveUpCommand}" CommandParameter="{Binding SelectedMod}" />
                 <KeyBinding Gesture="Alt+Down" Command="{Binding MoveDownCommand}" CommandParameter="{Binding SelectedMod}" />
               </ListBox.KeyBindings>
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:ModRowViewModel">
-                  <Grid ColumnDefinitions="30,Auto,Auto,*,Auto,Auto" Margin="0,4">
-                    <TextBlock Classes="caption tertiary" Text="{Binding Position}" VerticalAlignment="Center" />
-                    <ToggleSwitch Grid.Column="1" IsChecked="{Binding Enabled}" OnContent="" OffContent="" MinWidth="0" Margin="0,0,10,0"
+                  <!-- Collapsed: icon and name. Clicking the row (or its arrow) shows the rest. -->
+                  <Grid ColumnDefinitions="Auto,30,Auto,Auto,*,Auto,Auto" Background="Transparent">
+                    <Button Classes="icon" Margin="0,0,4,0" VerticalAlignment="Center" Command="{Binding ToggleDetailsCommand}"
+                            ToolTip.Tip="{Binding ExpandTip}" AutomationProperties.Name="{Binding ExpandName}">
+                      <Panel>
+                        <PathIcon Data="{StaticResource IconChevronRight}" Width="12" Height="12" IsVisible="{Binding !IsExpanded}" />
+                        <PathIcon Data="{StaticResource IconChevronRight}" Width="12" Height="12" IsVisible="{Binding IsExpanded}" RenderTransform="rotate(90deg)" />
+                      </Panel>
+                    </Button>
+                    <TextBlock Grid.Column="1" Classes="caption tertiary" Text="{Binding Position}" VerticalAlignment="Center" />
+                    <ToggleSwitch Grid.Column="2" IsChecked="{Binding Enabled}" OnContent="" OffContent="" MinWidth="0" Margin="0,0,10,0"
                                   VerticalAlignment="Center" AutomationProperties.Name="{Binding Title, StringFormat='Enable {0}'}" />
                     <!-- Its icon from the mod site (initial until it loads, or for mods added from a file). -->
-                    <Border Grid.Column="2" Width="48" Height="48" CornerRadius="10" ClipToBounds="True" Margin="0,0,14,0" VerticalAlignment="Center"
+                    <Border Grid.Column="3" Width="{Binding IconSize}" Height="{Binding IconSize}" CornerRadius="8" ClipToBounds="True" Margin="0,0,14,0" VerticalAlignment="Center"
                             Background="{Binding Title, Converter={x:Static v:NameToBrushConverter.Instance}}">
                       <Panel>
                         <TextBlock Text="{Binding Initial}" FontSize="19" FontWeight="SemiBold" Foreground="#E6FFFFFF"
@@ -291,11 +299,19 @@
                                Source="{Binding IconPath, Converter={x:Static v:PathToBitmapConverter.Instance}, ConverterParameter=96}" />
                       </Panel>
                     </Border>
-                    <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="3">
-                      <StackPanel Orientation="Horizontal" Spacing="10">
-                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Classes="caption" Text="{Binding Owner, StringFormat='by {0}'}" VerticalAlignment="Center" IsVisible="{Binding HasOwner}" />
-                      </StackPanel>
+                    <StackPanel Grid.Column="4" VerticalAlignment="Center" Spacing="3">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                          <TextBlock Classes="caption" Text="{Binding Owner, StringFormat='by {0}'}" VerticalAlignment="Center" IsVisible="{Binding HasOwner}" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Classes="primary" Padding="10,3" Margin="10,0" IsVisible="{Binding ShowCompactUpdate}" ToolTip.Tip="Install the newer version from its mod site in place of this one"
+                                Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).UpdateModCommand}" CommandParameter="{Binding}"
+                                AutomationProperties.Name="{Binding Title, StringFormat='Update {0}'}">
+                          <TextBlock Text="{Binding UpdateVersion, StringFormat='Update to {0}'}" />
+                        </Button>
+                      </Grid>
+                      <StackPanel Spacing="3" IsVisible="{Binding IsExpanded}">
                       <TextBlock Classes="muted small" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" MaxLines="2" TextWrapping="Wrap"
                                  IsVisible="{Binding Summary, Converter={x:Static ObjectConverters.IsNotNull}}" />
                       <StackPanel Orientation="Horizontal" Spacing="8">
@@ -318,8 +334,9 @@
                                 Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ShowModPicturesCommand}" CommandParameter="{Binding}"
                                 AutomationProperties.Name="{Binding Title, StringFormat='Pictures of {0}'}" />
                       </StackPanel>
+                      </StackPanel>
                     </StackPanel>
-                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="0" VerticalAlignment="Center" IsVisible="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).IsLoadOrderSort}">
+                    <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="0" VerticalAlignment="Center" IsVisible="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).IsLoadOrderSort}">
                       <Button Classes="icon" ToolTip.Tip="Lower priority"
                               Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).MoveUpCommand}" CommandParameter="{Binding}"
                               AutomationProperties.Name="{Binding Name, StringFormat='Move {0} up'}">
@@ -331,7 +348,7 @@
                         <PathIcon Data="{StaticResource IconDown}" />
                       </Button>
                     </StackPanel>
-                    <Button Grid.Column="5" Classes="icon" VerticalAlignment="Center" ToolTip.Tip="Remove from this modlist (stays installed)"
+                    <Button Grid.Column="6" Classes="icon" VerticalAlignment="Center" ToolTip.Tip="Remove from this modlist (stays installed)"
                             Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).RemoveFromProfileCommand}" CommandParameter="{Binding}"
                             AutomationProperties.Name="{Binding Name, StringFormat='Remove {0} from profile'}">
                       <PathIcon Data="{StaticResource IconTrash}" />

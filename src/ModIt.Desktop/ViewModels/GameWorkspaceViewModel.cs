@@ -225,10 +225,27 @@ public sealed partial class ModRowViewModel : ObservableObject
 
     /// <summary>What its mod site says about it (title, summary, icon, pictures), once loaded; null for mods added from a file.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Title), nameof(Summary), nameof(Owner), nameof(HasOwner), nameof(HasIcon), nameof(IconPath), nameof(HasImages), nameof(PicturesText), nameof(HasFiles))]
+    [NotifyPropertyChangedFor(nameof(Title), nameof(ExpandName), nameof(Summary), nameof(Owner), nameof(HasOwner), nameof(HasIcon), nameof(IconPath), nameof(HasImages), nameof(PicturesText), nameof(HasFiles))]
     public partial BrowseItemViewModel? Info { get; set; }
 
     public string Title => Info?.Name ?? Name;
+
+    /// <summary>Its description, version and buttons are shown; otherwise just its icon and name (click the row to switch).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IconSize), nameof(ExpandTip), nameof(ExpandName), nameof(ShowCompactUpdate))]
+    public partial bool IsExpanded { get; set; }
+
+    public double IconSize => IsExpanded ? 48 : 32;
+
+    public string ExpandTip => IsExpanded ? "Hide details" : "Show details";
+
+    public string ExpandName => $"{ExpandTip} of {Title}";
+
+    /// <summary>An update stays in sight while the row is collapsed.</summary>
+    public bool ShowCompactUpdate => HasUpdate && !IsExpanded;
+
+    [RelayCommand]
+    private void ToggleDetails() => IsExpanded = !IsExpanded;
 
     public string? Summary => Info?.Summary ?? (FromSite ? null : "Added from a file.");
 
@@ -257,7 +274,7 @@ public sealed partial class ModRowViewModel : ObservableObject
 
     /// <summary>A newer version its mod site has (e.g. a friend uploaded an update), or null.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasUpdate), nameof(UpdateText), nameof(CanUpdate))]
+    [NotifyPropertyChangedFor(nameof(HasUpdate), nameof(UpdateText), nameof(CanUpdate), nameof(ShowCompactUpdate))]
     public partial string? UpdateVersion { get; set; }
 
     public bool HasUpdate => UpdateVersion is not null;
@@ -654,6 +671,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         // Every visit to a browse tab starts fresh: an empty search box and the tab's default list, whatever was
         // searched there or on another tab before.
         ModSearch = ""; // the installed-mods filter too
+        CollapseMods();
         if (value.Kind == "browse")
         {
             SearchText = "";
@@ -1715,6 +1733,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             return;
         }
 
+        CollapseMods();
         await LoadModInfoAsync(selected.Name, Mods.ToList(), fresh: true);
         if (Mods.Any(m => m.HasUpdate))
         {
@@ -2208,8 +2227,18 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     private bool _suppressProfileReload;
 
+    /// <summary>Mod rows start collapsed on every visit, on refresh and in another modlist.</summary>
+    private void CollapseMods()
+    {
+        foreach (var mod in Mods)
+        {
+            mod.IsExpanded = false;
+        }
+    }
+
     partial void OnSelectedProfileChanged(ProfileRow? value)
     {
+        CollapseMods();
         if (!_suppressProfileReload)
         {
             _ = RefreshProfileAsync();
@@ -2218,6 +2247,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     public override async Task LoadAsync()
     {
+        CollapseMods();
         var data = await Task.Run(() =>
         {
             var core = Services.Core;
@@ -2332,10 +2362,12 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
         RefreshSettingsIfChanged(); // checking the mods may have filled in a setting (e.g. an older instance's loader version)
 
+        // Rows the user opened stay open when the list is redrawn after a change (moving, installing or updating a mod).
+        var open = Mods.Where(m => m.IsExpanded).Select(m => m.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         Mods.Clear();
         for (var i = 0; i < data.rows.Count; i++)
         {
-            Mods.Add(new ModRowViewModel(this, data.rows[i], i));
+            Mods.Add(new ModRowViewModel(this, data.rows[i], i) { IsExpanded = open.Contains(data.rows[i].ModName) });
         }
 
         _stagingsByPrefix.Clear();
