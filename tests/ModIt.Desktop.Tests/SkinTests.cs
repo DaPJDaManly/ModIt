@@ -101,6 +101,25 @@ public sealed class SkinTests : IDisposable
         }
     });
 
+    /// <summary>Synthwave's sun is far brighter than its average backdrop: panels hide it, and page captions stay readable across it.</summary>
+    [Fact]
+    public Task Synthwave_KeepsItsBrightSun_FromShowingThrough() => Ui.Run(() =>
+    {
+        var app = Application.Current!;
+        var skin = SkinCatalog.Find("synthwave");
+        foreach (var key in new[] { "SurfaceRaisedBrush", "SurfaceRailBrush", "SurfaceOverlayBrush", "SurfaceSunkenBrush", "ButtonBrush" })
+        {
+            Assert.All(Solid(Token(app, skin, key)), c => Assert.True(c.A >= 0xFA, $"{key} is see-through ({c})"));
+        }
+
+        var sun = Over(Solid(Token(app, skin, "ContentDecorBrush")).First(), Color.Parse("#FFD060"));
+        foreach (var text in new[] { "TextPrimaryBrush", "TextSecondaryBrush" })
+        {
+            var ratio = Contrast(Solid(Token(app, skin, text)).First(), sun);
+            Assert.True(ratio >= 4.5, $"{text} across the sun is {ratio:0.00}:1");
+        }
+    });
+
     [Fact]
     public Task Skins_SwitchAtRuntime_ForTheWholeWindow_AndAreRemembered() => Ui.Run(() =>
     {

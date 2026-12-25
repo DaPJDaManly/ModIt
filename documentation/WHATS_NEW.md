@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-25 · Solid Synthwave panels
+Version: 0.8.0-alpha
+Summary: The Synthwave skin's panels are now practically solid and its sunset is dimmer, so text is easier to read.
+
+### Improvements
+- Synthwave Skin: Panels no longer let the sun through, and page text sits on a darker background.
+
 ## 2026-12-25 · Large mod archives
 Version: 0.8.0-alpha
 Summary: Large mods packed with a big dictionary, such as USSEP for Skyrim, now install instead of being called damaged.

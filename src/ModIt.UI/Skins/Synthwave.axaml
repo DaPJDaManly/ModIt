@@ -1,5 +1,5 @@
 <!--
-  Synthwave / vaporwave. Built on Dark. Substantial midnight-purple glass over a neon sunset grid seen as through
+  Synthwave / vaporwave. Built on Dark. Practically solid midnight-purple panels over a neon sunset grid seen as through
   frosted glass (the background is blurred, so nothing behind text has detail; the blur is in the picture, free at
   runtime); a bright top edge on panels like moulded acrylic; neon pink primary with a soft
   glow, electric cyan accents and thin magenta outlines. Neon is kept to edges and accents so text stays easy to read.
@@ -7,14 +7,16 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <ImageBrush x:Key="WindowBackgroundBrush" Source="avares://ModIt.UI/Skins/Backgrounds/synthwave.jpg" Stretch="UniformToFill" Opacity="0.9" />
+  <!-- A veil behind the pages: their titles and captions sit on the picture, and the sun is bright. -->
+  <SolidColorBrush x:Key="ContentDecorBrush" Color="#BF0E041E" />
   <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#140826" />
-  <SolidColorBrush x:Key="SurfaceSunkenBrush" Color="#F70C0520" />
+  <SolidColorBrush x:Key="SurfaceSunkenBrush" Color="#FF0C0520" />
   <LinearGradientBrush x:Key="SurfaceRailBrush" StartPoint="0%,0%" EndPoint="0%,100%">
-    <GradientStop Offset="0" Color="#F20F0626" />
-    <GradientStop Offset="1" Color="#F21C0838" />
+    <GradientStop Offset="0" Color="#FD0F0626" />
+    <GradientStop Offset="1" Color="#FD1C0838" />
   </LinearGradientBrush>
-  <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#EB170A2E" />
-  <SolidColorBrush x:Key="SurfaceOverlayBrush" Color="#F0221040" />
+  <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#FC170A2E" />
+  <SolidColorBrush x:Key="SurfaceOverlayBrush" Color="#FF221040" />
   <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#FF2D1554" />
   <LinearGradientBrush x:Key="SurfaceSelectedBrush" StartPoint="0%,0%" EndPoint="100%,0%">
     <GradientStop Offset="0" Color="#FF3E1670" />
@@ -41,7 +43,7 @@
   <Color x:Key="SystemAccentColorLight2">#FF6FC0</Color>
   <Color x:Key="SystemAccentColorDark1">#B81D76</Color>
 
-  <SolidColorBrush x:Key="ButtonBrush" Color="#E62A1450" />
+  <SolidColorBrush x:Key="ButtonBrush" Color="#FF2A1450" />
   <SolidColorBrush x:Key="ButtonHoverBrush" Color="#FF391C68" />
   <SolidColorBrush x:Key="ButtonPressedBrush" Color="#FF48227E" />
   <LinearGradientBrush x:Key="PrimaryButtonBrush" StartPoint="0%,0%" EndPoint="100%,0%">
