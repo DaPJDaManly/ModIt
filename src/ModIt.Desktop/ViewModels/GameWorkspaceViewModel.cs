@@ -188,7 +188,8 @@ public sealed class DiagnosticActionViewModel(GameDiagnosticAction action, bool 
     public string Tip => Action.Kind switch
     {
         "remove" => "Take it out of this modlist (it stays in your library, so you can add it back)",
-        "install" => "Find it on the mod site and add it to this modlist, with anything it needs",
+        "add" => "Add it to this modlist from your library",
+            "install" => "Find it on the mod site and add it to this modlist, with anything it needs",
         _ => Action.Range is { } r ? $"Pick another version from the mod site (needed: {r})" : "Pick another version from the mod site",
     };
 }
@@ -955,6 +956,11 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                     return; // its error is already shown
                 }
             }
+        }
+
+        if (!await OfferLaunchProgramAsync())
+        {
+            return;
         }
 
         var via = await Task.Run(() => Services.Core.LaunchProgramFor(_gameId));
@@ -1762,10 +1768,92 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     private async Task LoadInfoThenOfferUpdatesAsync(string profile)
     {
         await LoadModInfoAsync(profile, Mods.ToList());
+        await CheckLaunchProgramAsync(profile);
         if (SelectedProfile?.Name == profile && Mods.Any(m => m.HasUpdate))
         {
             await OfferModUpdatesAsync(askedByUser: false);
         }
+    }
+
+    /// <summary>What the game's plugin worked out for the modlist when it was last loaded.</summary>
+    private GeneratedFiles? _generated;
+
+    /// <summary>
+    /// Once the mods' pages were read (they say what each mod needs): the warning that mods need a program the game must be
+    /// started through (e.g. a script extender) and the modlist doesn't have it.
+    /// </summary>
+    private async Task CheckLaunchProgramAsync(string profile)
+    {
+        var generated = _generated;
+        var (problem, fixes) = await Task.Run(() => LaunchProblem(profile, generated));
+        if (SelectedProfile?.Name != profile || !ReferenceEquals(generated, _generated))
+        {
+            return; // another modlist, or a newer load that checks by itself
+        }
+
+        var shown = Diagnostics.FirstOrDefault(d => d.Problem?.Code == ModItApp.LaunchProgramMissing);
+        if (problem?.Message == shown?.Message && problem?.Details == shown?.Details)
+        {
+            return;
+        }
+
+        if (shown is not null)
+        {
+            Diagnostics.Remove(shown);
+        }
+
+        if (problem is not null)
+        {
+            Diagnostics.Insert(0, new DiagnosticItemViewModel(NotificationLevel.Warning, problem.Message, problem.Details,
+                fixes.Select((a, i) => new DiagnosticActionViewModel(a, i == 0)).ToList()) { Problem = problem });
+        }
+
+        OnPropertyChanged(nameof(HasDiagnostics));
+    }
+
+    /// <summary>The launch program warning for a modlist (unless dismissed), and the fixes ModIt can do for it.</summary>
+    private (GameDiagnostic? Problem, IReadOnlyList<GameDiagnosticAction> Fixes) LaunchProblem(string profile, GeneratedFiles? generated) =>
+        Services.Core.LaunchProgramProblem(_gameId, profile, generated) is { } p && !Services.Core.IsDismissed(_gameId, p)
+            ? (p, p.Actions.Where(a => Services.Core.CanApply(_gameId, profile, a)).ToList())
+            : (null, []);
+
+    /// <summary>Before playing: mods that won't work without a program the modlist lacks. False: don't start.</summary>
+    private async Task<bool> OfferLaunchProgramAsync()
+    {
+        if (SelectedProfile is not { } selected)
+        {
+            return true;
+        }
+
+        var generated = _generated;
+        var (problem, fixes) = await Task.Run(() => LaunchProblem(selected.Name, generated));
+        if (problem is null)
+        {
+            return true;
+        }
+
+        var fix = fixes.FirstOrDefault();
+        var choice = await Services.Dialogs.ChooseAsync("Some mods won't work", problem.Message + (problem.Details is { } d ? "\n" + d : ""),
+            fix is null ? ["Play anyway"] : [$"{fix.Label}, deploy, then play", "Play anyway"]);
+        if (choice is null)
+        {
+            return false;
+        }
+
+        if (fix is null || choice != 0)
+        {
+            return true;
+        }
+
+        var outcome = await Services.Jobs.Run(fix.Label, (core, progress, ct) => core.ApplyDiagnosticAction(_gameId, selected.Name, fix, null, progress, ct));
+        if (!outcome.Succeeded)
+        {
+            return false; // its error is already shown
+        }
+
+        await RefreshProfileAsync();
+        await DeployCommand.ExecuteAsync(null);
+        return !HasPendingChanges; // deploy failed; its error is already shown
     }
 
     /// <summary>Installs the newer version of a mod its site has, in place of the one in the modlist.</summary>
@@ -2205,11 +2293,13 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 .Select(m => new AvailableMod(m.Name, string.Join(", ", core.Library.ListModVersions(m.Id).Select(v => v.Version))))
                 .ToList();
             DeploymentPreview? preview = profile is null ? null : core.PreviewDeploy(_gameId, profile.Name);
+            var launch = profile is null ? null : core.LaunchProgramProblem(_gameId, profile.Name, preview?.Generated);
+            IReadOnlyList<GameDiagnostic> problems = [.. launch is null ? Array.Empty<GameDiagnostic>() : [launch], .. preview?.Generated?.Diagnostics ?? []];
             // Which suggested fixes ModIt can actually do for this profile (e.g. a version change needs the mod's site).
             var doable = profile is null
                 ? []
-                : (preview?.Generated?.Diagnostics ?? []).SelectMany(d => d.Actions).Distinct().Where(a => core.CanApply(_gameId, profile.Name, a)).ToHashSet();
-            var dismissed = (preview?.Generated?.Diagnostics ?? []).Where(d => core.IsDismissed(_gameId, d)).ToHashSet();
+                : problems.SelectMany(d => d.Actions).Distinct().Where(a => core.CanApply(_gameId, profile.Name, a)).ToHashSet();
+            var dismissed = problems.Where(d => core.IsDismissed(_gameId, d)).ToHashSet();
             var deployedFiles = core.Library.GetDeployedFiles(inst.Id).Count;
             var originals = core.Library.GetBaselines(inst.Id).Count;
             var names = rows.ToDictionary(r => r.StagingUid, r => r.ModName);
@@ -2217,7 +2307,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 ? []
                 : Sections.Where(s => s.PathPrefix is not null).Select(s => s.PathPrefix!).Distinct()
                     .ToDictionary(p => p, p => core.Library.StagingsWithPathPrefix(profile.Id, p));
-            return (rows, available, preview, deployedFiles, originals, names, byPrefix, doable, dismissed);
+            return (rows, available, preview, deployedFiles, originals, names, byPrefix, doable, dismissed, problems);
         });
 
         if (!ReferenceEquals(profile, SelectedProfile))
@@ -2294,7 +2384,8 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             LoadOrder.Add($"{index:X2}  {plugin}");
         }
 
-        foreach (var d in (data.preview?.Generated?.Diagnostics ?? []).Where(d => !data.dismissed.Contains(d)))
+        _generated = data.preview?.Generated;
+        foreach (var d in data.problems.Where(d => !data.dismissed.Contains(d)))
         {
             var level = d.Severity switch { "error" => NotificationLevel.Error, "warning" => NotificationLevel.Warning, _ => NotificationLevel.Info };
             var actions = d.Actions.Where(data.doable.Contains).Select((a, i) => new DiagnosticActionViewModel(a, i == 0)).ToList();

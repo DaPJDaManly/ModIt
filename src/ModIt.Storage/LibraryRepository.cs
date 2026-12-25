@@ -81,6 +81,25 @@ public sealed class LibraryRepository(SqliteDatabase db)
             r => r.GetInt64(0), ("$p", profileId), ("$like", like)).ToHashSet();
     }
 
+    /// <summary>Whether a stored mod version has this file.</summary>
+    public bool HasStagingFile(long stagingId, string rootId, string relPath)
+    {
+        using var c = Database.Open();
+        return c.Query("SELECT 1 FROM staging_files WHERE staging_id = $s AND root_id = $r AND path_key = $k;", r => r.GetInt64(0),
+            ("$s", stagingId), ("$r", rootId), ("$k", relPath.ToLowerInvariant())).Count > 0;
+    }
+
+    /// <summary>The newest stored mod version of a game that has this file (e.g. a program), if any.</summary>
+    public (string Name, string Version)? FindModWithFile(long gameId, string rootId, string relPath)
+    {
+        using var c = Database.Open();
+        var found = c.Query(
+            "SELECT m.name, v.version FROM staging_files f JOIN stagings s ON s.id = f.staging_id JOIN mod_versions v ON v.id = s.mod_version_id " +
+            "JOIN mods m ON m.id = v.mod_id WHERE m.game_id = $g AND f.root_id = $r AND f.path_key = $k AND s.state = 'ready' ORDER BY s.created_at DESC, s.id DESC LIMIT 1;",
+            r => (r.GetString(0), r.GetString(1)), ("$g", gameId), ("$r", rootId), ("$k", relPath.ToLowerInvariant()));
+        return found.Count > 0 ? found[0] : null;
+    }
+
     public void UpdateGameDefinition(long gameDbId, string definitionJson)
     {
         using var c = Database.Open();

@@ -978,7 +978,13 @@ public sealed partial class ModItApp
         // incompatibilities, wrong game version or loader). A required mod it names is looked up on the mod sources.
         var problems = new List<GameDiagnostic>();
         progress?.Report(new JobProgress("check", work.Count, work.Count, "Reading the mods' own files"));
-        foreach (var d in PreviewDeploy(gameId, profileName).Generated?.Diagnostics ?? [])
+        var generated = PreviewDeploy(gameId, profileName).Generated;
+        if (LaunchProgramProblem(gameId, profileName, generated) is { } launch)
+        {
+            problems.Add(launch);
+        }
+
+        foreach (var d in generated?.Diagnostics ?? [])
         {
             if (d.Code == "missing-mod" && d.ModId is { } modId)
             {
@@ -1326,7 +1332,8 @@ public sealed partial class ModItApp
         }
 
         var profile = ResolveProfile(gameId, profileName);
-        var bySource = Library.ListProfileMods(profile.Id)
+        var rows = Library.ListProfileMods(profile.Id);
+        var bySource = rows
             .Select(r => (r.ModName, Origin: SourceOf(gameId, profileName, r.ModName, anySource: true)))
             .Where(x => x.Origin is not null)
             .GroupBy(x => x.Origin!.Value.Source);
@@ -1340,6 +1347,10 @@ public sealed partial class ModItApp
                     if (found.FirstOrDefault(p => string.Equals(p.PackageId, origin!.Value.Package, StringComparison.OrdinalIgnoreCase)) is { } package)
                     {
                         result[modName] = new InstalledPackage(group.Key, package);
+                        if (package.Requirements is { } requirements)
+                        {
+                            RememberPageRequires(rows.First(r => r.ModName == modName), requirements);
+                        }
                     }
                 }
             }
@@ -1362,6 +1373,7 @@ public sealed partial class ModItApp
             "change-version" => action.Mods.Count > 0 && SourceOf(gameId, profileName, action.Mods[0]) is not null,
             "install" => action.ModId is not null && GameKey(gameId) is { } key && Sources.InstallableFor(key).Count > 0,
             "settings" => true, // opens the game's settings (e.g. to pick another mod loader version)
+            "add" => action.Mods.Count > 0 && Library.FindMod(ResolveGame(gameId).Id, action.Mods[0]) is not null,
             _ => false,
         };
     }
@@ -1464,6 +1476,9 @@ public sealed partial class ModItApp
                 var result = InstallFromSource(gameId, found.Source, found.PackageId, null, profileName, progress, cancellationToken);
                 return $"Added {found.PackageId}{(result.Steps.Count > 1 ? $" and {result.Steps.Count - 1} mod(s) it needs" : "")} to \"{profileName}\".";
             }
+
+            case "add":
+                return AddFromLibrary(gameId, profileName, action);
 
             default:
                 throw new ModItException($"Unknown fix '{action.Kind}'.");

@@ -967,4 +967,10 @@ public sealed record ModlistFolderDto(string Executable)
 public sealed record LaunchProgramDto(string Root, string Exe, string Name)
 {
     public string? Tool { get; init; }
+
+    /// <summary>
+    /// How mods' pages name this program in their requirements (part of the name is enough). ModIt warns when a mod in a
+    /// modlist needs it and it isn't there: from those pages, and from GenerateFilesResult.Requires naming <c>Name</c>.
+    /// </summary>
+    public IReadOnlyList<string> RequiredAs { get; init; } = [];
 }

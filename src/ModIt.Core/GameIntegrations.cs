@@ -142,7 +142,8 @@ public sealed record GameDiagnostic(string Severity, string Code, string Message
 
 /// <summary>
 /// A suggested fix: "remove" Mods from the profile; "install" ModId from a mod source; "change-version" of Mods[0]
-/// (the user picks a version from its source; Range says what's needed); "settings" opens the game's settings.
+/// (the user picks a version from its source; Range says what's needed); "settings" opens the game's settings; "add" (only
+/// ModIt's own) adds Mods[0] from the library, at version Range, or turns it back on.
 /// </summary>
 public sealed record GameDiagnosticAction(string Kind, string Label, IReadOnlyList<string> Mods, string? ModId, string? Range)
 {
@@ -338,4 +339,9 @@ public sealed record ProfileFileSpec(string Root, string Path, string To);
 public sealed record LaunchProgram(string Root, string Exe, string Name)
 {
     public string? Tool { get; init; }
+
+    /// <summary>How mods' pages name it in their requirements (part of the name is enough).</summary>
+    public IReadOnlyList<string> RequiredAs { get; init; } = [];
+
+    public bool IsNamedBy(string requirement) => RequiredAs.Any(r => requirement.Contains(r, StringComparison.OrdinalIgnoreCase));
 }

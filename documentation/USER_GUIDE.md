@@ -274,6 +274,11 @@ After a fix, the Overview checks again. Deploy (or press Play) to apply the chan
 
 If files ModIt deployed have been removed from the game folder since (by hand or by another program), **Play** says so and offers to put them back from the library before starting. Otherwise mods would be missing the libraries they need.
 
+**Mods that need SKSE:** if a mod in a Skyrim modlist needs SKSE and the modlist doesn't have it, the Overview says which
+mods, and **Play** asks before starting. When SKSE is in your library, **Add SKSE** puts it in the modlist. ModIt knows from
+a mod's files (SKSE plugins, SkyUI and mods built on it) or from the requirements on its Nexus page. It can't tell for a mod
+added from a file that isn't linked to Nexus and only uses SKSE inside its scripts.
+
 ### Games folder
 
 Everything ModIt makes for your games is in one place: `Games` inside the data folder. It's empty until you add a game;

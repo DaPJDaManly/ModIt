@@ -312,6 +312,30 @@ public sealed class SkyrimTests : IAsyncDisposable
         Assert.Equal(1, asked);
     }
 
+    /// <summary>Every kind of mod that needs SKSE by its own files is found, and only those; adding SKSE settles it.</summary>
+    [Fact]
+    public void ModsThatNeedSkse_AreNamed_UntilItIsInTheModlist()
+    {
+        var (core, _, _) = Start();
+        Add(core, "Plain", ZipTo(Path.Combine(_root, "n1.zip"), ("Plain.esp", Plugin(0, "Skyrim.esm"))));
+        GeneratedFiles Generated() => core.PreviewDeploy("skyrimse", "Main").Generated!;
+        Assert.Null(core.LaunchProgramProblem("skyrimse", "Main", Generated()));
+
+        Add(core, "Menus", ZipTo(Path.Combine(_root, "n2.zip"), ("SkyUI_SE.esp", Plugin(0, "Skyrim.esm")), ("SkyUI_SE.bsa", Text("bsa"))));
+        Assert.StartsWith("Menus needs SKSE, which isn't in this modlist", core.LaunchProgramProblem("skyrimse", "Main", Generated())!.Message, StringComparison.Ordinal);
+
+        Add(core, "Engine", ZipTo(Path.Combine(_root, "n3.zip"), ("SKSE/Plugins/Engine.dll", Text("dll"))));
+        Add(core, "Menu Patch", ZipTo(Path.Combine(_root, "n4.zip"), ("Patch.esp", Plugin(0, "Skyrim.esm", "SkyUI_SE.esp"))));
+        var generated = Generated();
+        var problem = core.LaunchProgramProblem("skyrimse", "Main", generated)!;
+        Assert.StartsWith("3 mods need SKSE", problem.Message, StringComparison.Ordinal);
+        Assert.Equal("These need it: Menus, Engine, Menu Patch.", problem.Details);
+        Assert.DoesNotContain(generated.Diagnostics, d => d.Code == "SKY-SKSE-MISSING"); // said once
+
+        Add(core, "Skyrim Script Extender", ZipTo(Path.Combine(_root, "n5.zip"), ("skse64_2_02_06/skse64_loader.exe", Text("loader")), ("skse64_2_02_06/skse64_1_6_1170.dll", Text("dll"))));
+        Assert.Null(core.LaunchProgramProblem("skyrimse", "Main", Generated()));
+    }
+
     [Fact]
     public void TooManyFullPlugins_IsReported()
     {

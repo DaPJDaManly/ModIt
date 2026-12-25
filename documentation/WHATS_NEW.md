@@ -3,6 +3,14 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-25 · Missing SKSE warning
+Version: 0.8.0-alpha
+Summary: ModIt now warns when mods in a Skyrim modlist need SKSE and it isn't there, and can add it before you play.
+
+### New Features
+- SKSE Check [Skyrim]: The Overview and Play name the mods that need SKSE, from their files and their Nexus pages.
+- One-Click Fix: If SKSE is already in your library, ModIt can add it to the modlist, deploy and start the game.
+
 ## 2026-12-25 · Solid Synthwave panels
 Version: 0.8.0-alpha
 Summary: The Synthwave skin's panels are now practically solid and its sunset is dimmer, so text is easier to read.

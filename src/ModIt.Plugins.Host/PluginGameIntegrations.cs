@@ -62,7 +62,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         ManagerImportHint = g.ManagerImport is { FolderHint.Length: > 0 } mh ? Clip(mh.FolderHint, 200) : null,
                         Tools = SafeTools(g.Tools, g.Roots.Keys),
                         LaunchPrograms = g.LaunchPrograms.Where(p => g.Roots.ContainsKey(p.Root) && (p.Tool is null || g.Tools.Any(t => t.Id == p.Tool)) && System.Text.RegularExpressions.Regex.IsMatch(p.Exe, @"^[A-Za-z0-9 _.()+-]{1,80}\.exe$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) && p.Name.Length is > 0 and <= 40)
-                            .Take(4).Select(p => new LaunchProgram(p.Root, p.Exe, p.Name) { Tool = p.Tool }).ToList(),
+                            .Take(4).Select(p => new LaunchProgram(p.Root, p.Exe, p.Name) { Tool = p.Tool, RequiredAs = p.RequiredAs.Where(n => n.Trim().Length is >= 3 and <= 80).Take(8).ToList() }).ToList(),
                         // Only a plain program name and simple relative patterns: nothing outside the game folder.
                         ModlistLayout = g.ModlistLayout is { } ml
                             ? new ModlistLayoutSpec(

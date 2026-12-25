@@ -22,6 +22,11 @@ public sealed class SkyrimSEGame : GamePlugin
     /// <summary>A mod's folder for files that go into the game folder itself (Mod Organizer's Root Builder convention).</summary>
     public const string RootFolder = "Root";
 
+    /// <summary>What Play starts the game through when it's installed, and mods' requirements name.</summary>
+    private const string ScriptExtender = "SKSE";
+
+    private const string SkyUi = "SkyUI_SE.esp";
+
     /// <summary>Top-level names that mean "this archive's root is the Data folder".</summary>
     private static readonly HashSet<string> DataFolderNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -101,7 +106,7 @@ public sealed class SkyrimSEGame : GamePlugin
                     new GameViewDto("files", "Conflicts", "files"),
                 ],
                 Tools = Tools,
-                LaunchPrograms = [new LaunchProgramDto("game", "skse64_loader.exe", "SKSE")], // Play starts the game with SKSE when it's installed
+                LaunchPrograms = [new LaunchProgramDto("game", "skse64_loader.exe", ScriptExtender) { RequiredAs = ["SKSE", "Skyrim Script Extender"] }], // Play starts the game with SKSE when it's installed
                 // Each modlist plays from its own copy of the game folder (SKSE, ENB and DLLs go there, never into Steam's
                 // folder). The archives and videos never change, so they're hard links to Steam's; the rest is copied.
                 ModlistFolder = new ModlistFolderDto("SkyrimSE.exe") { Link = ["Data/*.bsa", "Data/Video/*"] },
@@ -319,7 +324,18 @@ public sealed class SkyrimSEGame : GamePlugin
             diagnostics.Add(new DiagnosticDto("info", "SKY-UNMANAGED", $"{unmanaged.Count} plugin(s) in Data weren't installed by ModIt ({string.Join(", ", unmanaged.Take(5))}{(unmanaged.Count > 5 ? ", …" : "")}); they were kept active."));
         }
 
-        var skseDlls = (await SafeList(data, "SKSE/Plugins", cancellationToken)).Count(n => n.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
+        // Mods that need the script extender, by their own files (ModIt adds the ones whose page says so): SKSE plugins or
+        // their settings and data, SkyUI (its scripts are SKSE's), and anything built on SkyUI's plugin.
+        var needSkse = request.Files.Where(f => f.RootId == "data" && f.RelPath.StartsWith("SKSE/Plugins/", StringComparison.OrdinalIgnoreCase)).Select(f => f.ModName)
+            .Concat(headers.Where(h => h.Key.Equals(SkyUi, StringComparison.OrdinalIgnoreCase) || h.Value.Masters.Contains(SkyUi, StringComparer.OrdinalIgnoreCase))
+                .Select(h => providedBy.GetValueOrDefault(h.Key)).OfType<string>())
+            .Where(m => m.Length > 0 && !m.Equals(ScriptExtender, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Select(m => new ModRequiresDto(m, ScriptExtender)).ToList();
+
+        // SKSE plugins no mod in the modlist brought (ModIt warns about the mods').
+        var fromMods = request.Files.Where(f => f.RootId == "data").Select(f => f.RelPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var skseDlls = (await SafeList(data, "SKSE/Plugins", cancellationToken))
+            .Count(n => n.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && !fromMods.Contains("SKSE/Plugins/" + n));
         var hasLoader = gameRoot.Contains("skse64_loader.exe", StringComparer.OrdinalIgnoreCase) ||
                         request.Files.Any(f => f.RootId == "game" && f.RelPath.Equals("skse64_loader.exe", StringComparison.OrdinalIgnoreCase));
         if (skseDlls > 0 && !hasLoader)
@@ -342,6 +358,7 @@ public sealed class SkyrimSEGame : GamePlugin
             Files = [new GeneratedFileDto("local", "Plugins.txt", text.ToString())],
             Diagnostics = diagnostics,
             Order = loadOrder,
+            Requires = needSkse,
         };
     }
 

@@ -69,6 +69,11 @@ after each deploy (e.g. Skyrim's `Plugins.txt` to `profiles/plugins.txt`); `copy
 never linked, both there and when deploying, because the game or its tools rewrite them (`*.ini`, `*.esp`, …). A
 pattern without `/` matches a file name anywhere; `*` stays within one folder. The host refuses unsafe relative paths.
 Without a layout, a game gets `mods` and `overwrite`.
+
+**Launch programs mods need** (`LaunchProgramDto.requiredAs`): names a launch program goes by in mod pages' requirements
+(e.g. a script extender). When an enabled mod needs it and the modlist lacks it, the core warns on the Overview and before
+Play, and offers to add it from the library. A mod needs it when `game/generateFiles` returns a `requires` pair of the mod
+and the program's `name`, or when its page lists it (unless the note says optional); pages are remembered per mod version.
 Files that must name a root's folder (e.g. a config file listing the game's data folder) can: `game/generateFiles`
 gives each root view its `path` too, which is the modlist's copy while it plays from one. Plugins only write it into
 generated files; reading still goes through the handle. Morrowind uses it to point OpenMW's `openmw.cfg` `data=` line
