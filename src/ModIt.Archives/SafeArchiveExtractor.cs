@@ -29,6 +29,20 @@ public sealed record ExtractionResult(IReadOnlyList<ExtractedFile> Files, long T
 /// </summary>
 public static class SafeArchiveExtractor
 {
+    /// <summary>
+    /// The most memory an archive's dictionary may take. The library stops at 64 MB, but mods are often packed with more
+    /// (7-Zip offers up to 1.5 GB); without a limit, a malicious archive could ask for any amount.
+    /// </summary>
+    private const long MaxDictionaryBytes = 1536L * 1024 * 1024;
+
+    static SafeArchiveExtractor()
+    {
+        DictionarySizeLimits.Lzma = MaxDictionaryBytes;
+        DictionarySizeLimits.Lzma2 = MaxDictionaryBytes;
+        DictionarySizeLimits.Rar5 = MaxDictionaryBytes;
+        DictionarySizeLimits.Ppmd = MaxDictionaryBytes;
+    }
+
     public static ExtractionResult Extract(string archivePath, string destinationDirectory, ExtractionLimits? limits = null, CancellationToken cancellationToken = default)
     {
         try
@@ -39,6 +53,10 @@ public static class SafeArchiveExtractor
         {
             // Corrupt or truncated archives surface from the decoder in many forms; report them as one kind of problem.
             throw new UnsafeArchiveException($"'{Path.GetFileName(archivePath)}' is damaged or not a valid archive: {ex.Message}");
+        }
+        catch (OutOfMemoryException)
+        {
+            throw new UnsafeArchiveException($"'{Path.GetFileName(archivePath)}' needs more memory to unpack than is free. Close some programs and try again.");
         }
     }
 

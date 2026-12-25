@@ -48,6 +48,75 @@ public sealed class ArchiveSafetyTests : IDisposable
     public void Normalize_RejectsUnsafePaths(string input) =>
         Assert.Throws<UnsafeArchiveException>(() => ArchivePathValidator.Normalize(input));
 
+
+    /// <summary>
+    /// Large mods (e.g. big unofficial patches) are packed with a dictionary over 64 MB, the archive library's own limit.
+    /// The file's repeats reach back further than that, so it only comes out right with the whole dictionary.
+    /// </summary>
+    [Fact]
+    public void Extract_A7zNeedingMoreThan64MbOfHistory_Works()
+    {
+        var content = new byte[66 * 1024 * 1024];
+        new Random(7).NextBytes(content);
+        var archive = Path.Combine(_root, "big-dictionary.7z");
+        Write7zLzma2(archive, "Data/big.bin", content, dictionaryProperty: 30); // 128 MB
+        var dest = Path.Combine(_root, "big");
+
+        var result = SafeArchiveExtractor.Extract(archive, dest);
+
+        Assert.Equal(content.Length, Assert.Single(result.Files).Size);
+        Assert.True(content.AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(dest, "Data", "big.bin"))));
+    }
+
+    /// <summary>A minimal .7z holding one file as LZMA2 (stored chunks, which still fill the dictionary).</summary>
+    private static void Write7zLzma2(string path, string name, byte[] content, byte dictionaryProperty)
+    {
+        var packed = new MemoryStream();
+        for (var at = 0; at < content.Length; at += 65536)
+        {
+            var size = Math.Min(65536, content.Length - at);
+            packed.WriteByte((byte)(at == 0 ? 1 : 2)); // a stored chunk; the first resets the dictionary
+            packed.WriteByte((byte)((size - 1) >> 8));
+            packed.WriteByte((byte)(size - 1));
+            packed.Write(content, at, size);
+        }
+
+        packed.WriteByte(0);
+
+        static byte[] Number(long value) => [0xFF, .. BitConverter.GetBytes(value)];
+        var nameBytes = System.Text.Encoding.Unicode.GetBytes(name + "\0");
+        byte[] header =
+        [
+            0x01, 0x04,
+            0x06, 0x00, 0x01, 0x09, .. Number(packed.Length), 0x00, // one packed stream
+            0x07, 0x0B, 0x01, 0x00, 0x01, 0x21, 0x21, 0x01, dictionaryProperty, // one folder: LZMA2
+            0x0C, .. Number(content.Length), 0x0A, 0x01, .. BitConverter.GetBytes(Crc(content)), 0x00, 0x08, 0x00, 0x00,
+            0x05, 0x01, 0x11, .. Number(nameBytes.Length + 1), 0x00, .. nameBytes, 0x00, 0x00, // one file
+        ];
+        byte[] start = [.. BitConverter.GetBytes(packed.Length), .. BitConverter.GetBytes((long)header.Length), .. BitConverter.GetBytes(Crc(header))];
+
+        using var file = File.Create(path);
+        file.Write([0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0x00, 0x04]);
+        file.Write(BitConverter.GetBytes(Crc(start)));
+        file.Write(start);
+        packed.WriteTo(file);
+        file.Write(header);
+    }
+
+    private static uint Crc(byte[] data)
+    {
+        var crc = uint.MaxValue;
+        foreach (var b in data)
+        {
+            crc ^= b;
+            for (var i = 0; i < 8; i++)
+            {
+                crc = (crc >> 1) ^ (0xEDB88320u & (uint)-(int)(crc & 1));
+            }
+        }
+
+        return ~crc;
+    }
     [Fact]
     public void Extract_NormalZip_WritesAllFiles()
     {

@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-25 · Large mod archives
+Version: 0.8.0-alpha
+Summary: Large mods packed with a big dictionary, such as USSEP for Skyrim, now install instead of being called damaged.
+
+### Fixes
+- Large 7z Mods: Archives that need more than 64 MB of memory to unpack now install; the limit is 1.5 GB.
+
 ## 2026-12-24 · Games folder
 Version: 0.8.0-alpha
 Summary: Each game and modlist now has its own folder in ModIt's Games folder, holding only that modlist's files.
