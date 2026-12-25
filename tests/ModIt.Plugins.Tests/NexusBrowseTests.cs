@@ -194,9 +194,9 @@ public sealed class NexusBrowseTests : IAsyncDisposable
 
         // Files, newest main file first; archived files left out; each version names its Nexus file.
         var versions = sources.Versions(Source, Skyrim, "3479", CancellationToken.None);
-        Assert.Equal(["8.1+f300", "8.0+f200", "1.2-hotfix+f400", "8.1+f310", "7.0+f100"], versions.Select(v => v.Version));
+        Assert.Equal(["8.1+f300", "8.0+f200", "7.0+f100"], versions.Select(v => v.Version)); // optional and other extra files are listed with Files
         Assert.Equal("Immersive Armors 8.1 · Main file", versions[0].Label);
-        Assert.Equal("Patch Pack 1.2 hotfix · Optional file", versions[2].Label);
+        Assert.Equal("Immersive Armors 7.0 · Old version", versions[2].Label);
 
         var release = sources.Resolve(Source, Skyrim, "3479", null, CancellationToken.None);
         Assert.Equal("8.1+f300", release.Version); // the file Nexus marks primary
@@ -220,6 +220,62 @@ public sealed class NexusBrowseTests : IAsyncDisposable
         Assert.False(cdn.Headers.ContainsKey("apikey")); // never sent to the download server
         Assert.False(cdn.Headers.ContainsKey("Authorization"));
         Assert.DoesNotContain(requests, r => r.Body.Contains("my-secret-key", StringComparison.Ordinal));
+    }
+
+    /// <summary>Files lists everything on the Files tab but archived files, without a key; extra files get an id of their own.</summary>
+    [Fact]
+    public void Files_ListsMainOptionalMiscAndOldFiles_WithoutAKey()
+    {
+        var (_, sources) = Start();
+        Assert.True(Assert.Single(sources.SourcesFor(Skyrim), s => s.PluginId == Source).ListsFiles);
+        var files = sources.Files(Source, Skyrim, "Immersive-Armors-3479", CancellationToken.None);
+
+        var request = Assert.Single(_web.Requests);
+        Assert.Equal("https://api.nexusmods.com/v2/graphql", request.Url);
+        Assert.False(request.Headers.ContainsKey("apikey"));
+        Assert.Contains("\"game\":\"1704\"", request.Body, StringComparison.Ordinal);
+        Assert.Contains("\"mod\":\"3479\"", request.Body, StringComparison.Ordinal);
+
+        Assert.Equal(
+        [
+            ("Main files", "Immersive Armors", "8.1+f300"), ("Main files", "Immersive Armors", "8.0+f200"), ("Optional files", "Patch Pack", "1.2-hotfix+f400"),
+            ("Miscellaneous files", "Fix & tweaks", "8.1+f310"), ("Old versions", "Immersive Armors", "7.0+f100"),
+        ], files.Select(f => (f.Category, f.Name, f.Version)));
+        Assert.All(files, f => Assert.Equal("Immersive-Armors-3479", f.PackageId));
+        Assert.Equal([false, false, true, true, false], files.Select(f => f.Separate));
+
+        var patch = files[2];
+        Assert.Equal("Patch-Pack-extrafile-3479", patch.SeparateId);
+        Assert.Equal(("1.2 hotfix", 900L), (patch.DisplayVersion, patch.Size));
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1700000000), patch.Uploaded);
+        Assert.Equal("Patches [Skyrim] for more armors.", patch.Description); // the site's markup is left out, other brackets stay
+        Assert.Equal("https://www.nexusmods.com/skyrimspecialedition/mods/3479?tab=files&file_id=400", patch.PageUrl);
+
+        // An adult mod's files are never listed.
+        _web.Answer = (HttpStatusCode.OK, """{"data":{"legacyModsByDomain":{"nodes":[{"name":"X","adultContent":true}]},"modFiles":[{"fileId":1,"name":"x","version":"1","category":"MAIN"}]}}""");
+        Assert.Throws<ModItException>(() => sources.Files(Source, Skyrim, "Other-777", CancellationToken.None));
+    }
+
+    /// <summary>An extra file's id stands for that file only: never for the mod's main file, whose id and version stay its own.</summary>
+    [Fact]
+    public void ExtraFiles_AreModsOfTheirOwn_NextToTheMainFile()
+    {
+        const string Patch = "Patch-Pack-extrafile-3479";
+        var (_, sources) = Start("my-secret-key");
+        var release = sources.Resolve(Source, Skyrim, Patch, null, CancellationToken.None);
+        Assert.Equal((Patch, "1.2-hotfix+f400"), (release.PackageId, release.Version));
+        Assert.Equal(["1.2-hotfix+f400"], sources.Versions(Source, Skyrim, Patch, CancellationToken.None).Select(v => v.Version));
+        Assert.Throws<ModItException>(() => sources.Resolve(Source, Skyrim, "Gone-extrafile-3479", null, CancellationToken.None));
+
+        // The site's button for an optional file adds it next to the main file too.
+        var expires = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds();
+        Assert.Equal(Patch, sources.OpenLink($"nxm://skyrimspecialedition/mods/3479/files/400?key=abc&expires={expires}", CancellationToken.None).PackageId);
+
+        // Both are looked up: the extra file is named after itself, needs its mod, and isn't "updated" to the mod's version.
+        var found = sources.Packages(Source, Morrowind, ["Project-Cyrodiil-44922", "Extra-Music-extrafile-44922"], CancellationToken.None);
+        Assert.Equal(["Project-Cyrodiil-44922", "Extra-Music-extrafile-44922"], found.Select(p => p.PackageId));
+        Assert.Equal(("Project Cyrodiil: Extra Music", ""), (found[1].Name, found[1].LatestVersion));
+        Assert.Equal("Project-Cyrodiil-44922", Assert.Single(found[1].Requirements!).PackageId);
     }
 
     [Fact]
@@ -397,6 +453,11 @@ public sealed class NexusBrowseTests : IAsyncDisposable
                 return Json(Files);
             }
 
+            if (body.Contains("modFiles(", StringComparison.Ordinal) && Answer is null)
+            {
+                return Json(PublicFiles);
+            }
+
             if (body.Contains("legacyModsByDomain", StringComparison.Ordinal) && Answer is null)
             {
                 return Json(ById);
@@ -431,6 +492,18 @@ public sealed class NexusBrowseTests : IAsyncDisposable
         public (HttpStatusCode Status, string Body, Dictionary<string, string>? Headers)? V1Answer { get; set; }
 
         private static HttpResponseMessage Json(string text) => new(HttpStatusCode.OK) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
+
+        /// <summary>The public API's shape for the same files (oldest first, sizes as text).</summary>
+        private const string PublicFiles = """
+            {"data":{"legacyModsByDomain":{"nodes":[{"name":"Immersive Armors","adultContent":false}]},"modFiles":[
+              {"fileId":500,"name":"Very old","version":"1.0","category":"ARCHIVED","sizeInBytes":"5","description":"","primary":0,"date":1400000000},
+              {"fileId":100,"name":"Immersive Armors","version":"7.0","category":"OLD_VERSION","sizeInBytes":"5000","description":"","primary":0,"date":1500000000},
+              {"fileId":200,"name":"Immersive Armors","version":"8.0","category":"MAIN","sizeInBytes":"34","description":"","primary":0,"date":1600000000},
+              {"fileId":300,"name":"Immersive Armors","version":"8.1","category":"MAIN","sizeInBytes":"34","description":"","primary":1,"date":1590000000},
+              {"fileId":310,"name":"Fix &amp; tweaks","version":"8.1","category":"MISCELLANEOUS","sizeInBytes":null,"description":"","primary":0,"date":1590000001},
+              {"fileId":400,"name":"Patch Pack","version":"1.2 hotfix","category":"OPTIONAL","sizeInBytes":"900","description":"[b]Patches[/b] [Skyrim]<br />for [url=https://x.test]more[/url] armors.","primary":0,"date":1700000000}
+            ]}}
+            """;
 
         /// <summary>The v1 files.json shape: main files (one primary), an optional file, an update, an old version, an archived file.</summary>
         private const string Files = """

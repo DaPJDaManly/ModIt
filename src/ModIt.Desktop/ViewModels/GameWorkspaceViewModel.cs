@@ -77,6 +77,11 @@ public sealed partial class BrowseItemViewModel(ModIt.Core.SourcePackage package
 
     public bool CanInstall => !BrowseOnly;
 
+    /// <summary>Its page has several files that can be listed (this replaces Versions).</summary>
+    public bool HasFiles { get; init; }
+
+    public bool HasVersions => CanInstall && !HasFiles;
+
     public bool ShowInstall => !BrowseOnly && !Installed;
 
     /// <summary>The version in the modlist, when it's installed.</summary>
@@ -220,7 +225,7 @@ public sealed partial class ModRowViewModel : ObservableObject
 
     /// <summary>What its mod site says about it (title, summary, icon, pictures), once loaded; null for mods added from a file.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Title), nameof(Summary), nameof(Owner), nameof(HasOwner), nameof(HasIcon), nameof(IconPath), nameof(HasImages), nameof(PicturesText))]
+    [NotifyPropertyChangedFor(nameof(Title), nameof(Summary), nameof(Owner), nameof(HasOwner), nameof(HasIcon), nameof(IconPath), nameof(HasImages), nameof(PicturesText), nameof(HasFiles))]
     public partial BrowseItemViewModel? Info { get; set; }
 
     public string Title => Info?.Name ?? Name;
@@ -240,6 +245,8 @@ public sealed partial class ModRowViewModel : ObservableObject
     public bool HasImages => Info?.HasImages == true;
 
     public string PicturesText => Info?.PicturesText ?? "";
+
+    public bool HasFiles => Info?.HasFiles == true;
 
     /// <summary>It came from a mod site that's available, so other versions can be picked from there.</summary>
     [ObservableProperty]
@@ -1269,9 +1276,11 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     /// <summary>Opens the mod's page on its site in the browser (https pages only).</summary>
     [RelayCommand]
-    private static void OpenBrowsePage(BrowseItemViewModel item)
+    private static void OpenBrowsePage(BrowseItemViewModel item) => OpenHttps(item.WebsiteUrl);
+
+    private static void OpenHttps(string? link)
     {
-        if (item.WebsiteUrl is { } url && url.StartsWith("https://", StringComparison.Ordinal) && Uri.TryCreate(url, UriKind.Absolute, out _))
+        if (link is { } url && url.StartsWith("https://", StringComparison.Ordinal) && Uri.TryCreate(url, UriKind.Absolute, out _))
         {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
         }
@@ -1344,6 +1353,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 BrowseResults.Add(new BrowseItemViewModel(p, !source.BrowseOnly && installed.Contains(p.PackageId))
                 {
                     BrowseOnly = source.BrowseOnly,
+                    HasFiles = source.ListsFiles,
                     InstalledVersion = Mods.FirstOrDefault(m => string.Equals(m.Name, p.PackageId, StringComparison.OrdinalIgnoreCase))?.Version,
                 });
             }
@@ -1474,9 +1484,9 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             shown.Add(current);
         }
 
-        var labels = shown.Select(v => v == current ? $"{v} (current)" : v).ToList();
+        var labels = shown.Select(v => options.LabelOf(v) + (v == current ? " (current)" : "")).ToList();
         var pick = await Services.Dialogs.ChooseAsync($"Version of {name}",
-            (current is null ? "" : $"In the modlist now: {current}.\n") + intro, labels, Math.Max(0, current is null ? 0 : shown.IndexOf(current)));
+            (current is null ? "" : $"In the modlist now: {options.LabelOf(current)}.\n") + intro, labels, Math.Max(0, current is null ? 0 : shown.IndexOf(current)));
         return pick is null ? null : shown[pick.Value];
     }
 
@@ -1510,7 +1520,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 row.FromSite = fromSite.Contains(row.Name);
                 if (_modInfo.TryGetValue(row.Name, out var p))
                 {
-                    var item = new BrowseItemViewModel(p.Package, true) { SourcePluginId = p.Source, DetailsFetched = true };
+                    var item = new BrowseItemViewModel(p.Package, true) { SourcePluginId = p.Source, DetailsFetched = true, HasFiles = ListsFiles(p.Source) };
                     row.Info = item;
                     row.UpdateVersion = ModIt.Core.LooseVersion.Newer(row.Version, p.Package.LatestVersion);
                     if (item.IconUrl is not null)
@@ -1552,36 +1562,41 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     private async Task InstallPackageVersionAsync(BrowseItemViewModel item, string? version)
     {
-        if (_source is not { } source)
+        if (_source is { } source && await InstallFromSiteAsync(item.Name, source, item.PackageId, version, BrowseContent))
         {
-            return;
+            item.Installed = true;
         }
+    }
 
+    /// <summary>Installs a package (or one of its files) into the selected modlist, with what it needs; true when it's in.</summary>
+    private async Task<bool> InstallFromSiteAsync(string name, ModIt.Core.ModSourceInfo source, string packageId, string? version, string? contentType)
+    {
         if (SelectedProfile is null)
         {
             var created = await Services.Jobs.Run("Create profile", (core, progress, ct) => core.CreateProfile(_gameId, "Default", progress: progress, cancellationToken: ct));
             if (!created.Succeeded)
             {
-                return;
+                return false;
             }
 
             await LoadAsync();
         }
 
         var profile = SelectedProfile!.Name;
-        var contentType = BrowseContent;
-        var outcome = await Services.Jobs.Run($"Install {item.Name}", (core, progress, ct) =>
-            core.InstallFromSource(_gameId, source.PluginId, item.PackageId, version, profile, progress, ct, contentType), source: source.DisplayName);
+        var outcome = await Services.Jobs.Run($"Install {name}", (core, progress, ct) =>
+            core.InstallFromSource(_gameId, source.PluginId, packageId, version, profile, progress, ct, contentType), source: source.DisplayName);
         if (outcome.Succeeded && outcome.Value is { } result)
         {
             var deps = result.Steps.Count(s => s.Dependency);
             var downloaded = result.Steps.Count(s => !s.AlreadyInstalled);
             Services.Sounds.Play(UiSound.ModDownloaded); // one mod the user chose (a modlist import plays its own, once)
-            Services.Notifications.Show(NotificationLevel.Success, $"Installed {item.Name}",
+            Services.Notifications.Show(NotificationLevel.Success, $"Installed {name}",
                 $"{downloaded} download(s){(deps > 0 ? $", including {deps} required mod(s)" : "")}. Added to \"{profile}\" — deploy to apply.");
-            item.Installed = true;
             await RefreshProfileAsync();
+            return true;
         }
+
+        return false;
     }
 
     /// <summary>Hides a problem on the Overview for good (it comes back only if it changes).</summary>
@@ -1652,7 +1667,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 shown.Add(confirmed);
             }
 
-            var labels = shown.Select(v => v + (v == confirmed ? " — meets what's needed" : "") + (v == current ? " (current)" : "")).ToList();
+            var labels = shown.Select(v => options.LabelOf(v) + (v == confirmed ? " — meets what's needed" : "") + (v == current ? " (current)" : "")).ToList();
             var preselect = confirmed is not null ? shown.IndexOf(confirmed) : current is not null && shown.Contains(current) ? shown.IndexOf(current) : 0;
             var advice = confirmed is not null
                 ? "The marked version's own file meets what's needed."

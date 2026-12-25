@@ -32,6 +32,13 @@ public sealed partial class NexusSource : SourcePlugin
         ["modit.game.morrowind:morrowind"] = "morrowind",
     };
 
+    /// <summary>Nexus' own number for each game domain (its file list asks for the game by number).</summary>
+    private static readonly IReadOnlyDictionary<string, int> GameIds = new Dictionary<string, int>(StringComparer.Ordinal)
+    {
+        ["skyrimspecialedition"] = 1704,
+        ["morrowind"] = 100,
+    };
+
     /// <summary>Nexus' sort orders (the first is the default): id → (GraphQL sort field, direction).</summary>
     private static readonly (string Id, string Label, string Field, string Direction)[] SortOrders =
     [
@@ -63,6 +70,7 @@ public sealed partial class NexusSource : SourcePlugin
         Task.FromResult(new SourceDescribeResult("Nexus Mods", Games.Keys.Select(k => new SourceGameDto(k, null)).ToList(), "https://help.nexusmods.com/article/114-api-acceptable-use-policy")
         {
             InstallsNeed = "apikey", // browse-only until the user saves a key
+            ListsFiles = true, // main, update, optional, miscellaneous and old files, without a key
             LinkSchemes = ["nxm"], // the site's Mod Manager Download button
             BrowseOptions = new Dictionary<string, BrowseOptionsDto> { ["mod"] = new(Sorts, []) },
         });
@@ -195,10 +203,21 @@ public sealed partial class NexusSource : SourcePlugin
                     continue; // never show adult content
                 }
 
-                // The package id the request named, so ModIt can match it (names on the site may have changed since).
+                // The package ids the request named, so ModIt can match them (names on the site may have changed since). A
+                // mod can be asked about more than once: its main file, and extra files installed next to it.
                 var package = PackageOf(node, modId, domain);
-                var asked = request.PackageIds.FirstOrDefault(p => { try { return ModIdOf(p) == modId; } catch (RpcErrorException) { return false; } });
-                packages.Add(asked is null ? package : package with { PackageId = asked });
+                foreach (var asked in request.PackageIds.Where(p => { try { return ModIdOf(p) == modId; } catch (RpcErrorException) { return false; } }).Distinct())
+                {
+                    packages.Add(ExtraSlugOf(asked) is { } extra
+                        ? package with
+                        {
+                            PackageId = asked,
+                            Name = $"{package.Name}: {extra.Replace('-', ' ')}",
+                            LatestVersion = "", // the page's version is the main file's, not this one's
+                            Requirements = [new RequirementDto(package.Name) { PackageId = package.PackageId, Url = package.WebsiteUrl }],
+                        }
+                        : package with { PackageId = asked });
+                }
             }
         }
 
@@ -350,7 +369,7 @@ public sealed partial class NexusSource : SourcePlugin
                 node["uploaded_timestamp"] is JsonValue t && t.TryGetValue<long>(out var at) ? at : 0));
         }
 
-        return files.OrderBy(f => CategoryRank(f.Category)).ThenByDescending(f => f.Primary).ThenByDescending(f => f.Uploaded).ToList();
+        return InOrder(files, f => f).ToList();
     }
 
     /// <summary>A file Nexus lists for a mod. <see cref="Category"/> is Nexus' category name (MAIN, UPDATE, OPTIONAL, …).</summary>
@@ -406,9 +425,113 @@ public sealed partial class NexusSource : SourcePlugin
     [GeneratedRegex(@"(?:^|\+f)(\d{1,12})$")]
     private static partial Regex FileIdPattern();
 
+    private const string FilesQuery = """
+        query ModItFiles($ids: [CompositeDomainWithIdInput!]!, $game: ID!, $mod: ID!) {
+          legacyModsByDomain(ids: $ids) { nodes { name adultContent } }
+          modFiles(gameId: $game, modId: $mod) { fileId name version category sizeInBytes description primary date }
+        }
+        """;
+
+    /// <summary>
+    /// Every file on the mod's Files tab except archived and removed ones, for looking through: Nexus' public API lists
+    /// them without a key. Main and old files take the mod's place in a modlist; the others go next to it.
+    /// </summary>
+    public override async Task<SourceFilesResult> FilesAsync(SourceFilesParams request, CancellationToken cancellationToken)
+    {
+        var domain = DomainOf(request.GameKey);
+        var modId = ModIdOf(request.PackageId);
+        var variables = new JsonObject
+        {
+            ["ids"] = new JsonArray(new JsonObject { ["gameDomain"] = domain, ["modId"] = modId }),
+            ["game"] = GameIds[domain].ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["mod"] = modId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
+        var data = (await PostAsync(JsonSerializer.Serialize(new JsonObject { ["query"] = FilesQuery, ["variables"] = variables }), cancellationToken))["data"];
+        if (data?["legacyModsByDomain"]?["nodes"]?.AsArray().FirstOrDefault() is not { } mod || mod["adultContent"]?.GetValue<bool>() == true)
+        {
+            throw new RpcErrorException(RpcErrorCodes.ApplicationError, "Nexus Mods couldn't find that mod (it may have been hidden or removed).", "MIT-SOURCE-NOT-FOUND");
+        }
+
+        var files = new List<(NexusFile File, string? Description)>();
+        foreach (var node in data["modFiles"]?.AsArray() ?? [])
+        {
+            if (node?["fileId"]?.GetValue<long>() is not long fileId || fileId <= 0
+                || Text(node["category"])?.ToUpperInvariant() is not { } category || category is "ARCHIVED" or "REMOVED" or "DELETED")
+            {
+                continue;
+            }
+
+            long? size = long.TryParse(node["sizeInBytes"]?.ToString(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var bytes) && bytes > 0 ? bytes : null;
+            var uploaded = node["date"] is JsonValue d && d.TryGetValue<long>(out var at) && at > 0 ? at : 0;
+            files.Add((new NexusFile(fileId, Text(node["name"]) ?? $"File {fileId}", Text(node["version"]) ?? "", category, node["primary"]?.ToString() is "1" or "true", size, "", uploaded),
+                node["description"] is JsonValue v && v.TryGetValue<string>(out var text) && text.Length <= 200_000 ? Text(JsonValue.Create(Markup().Replace(text, " "))) : null));
+        }
+
+        // The mod's own id as asked for, so an installed mod keeps its name; an extra file's page belongs to the mod itself.
+        var package = ExtraSlugOf(request.PackageId) is null ? request.PackageId : PackageIdFor(Text(mod["name"]) ?? "", modId);
+        return new SourceFilesResult(InOrder(files, f => f.File).Take(300).Select(f => new SourceFileDto(package, f.File.Token, f.File.Name, CategoryHeading(f.File.Category))
+        {
+            SeparateId = ExtraIdFor(f.File, modId),
+            Separate = IsExtra(f.File),
+            DisplayVersion = f.File.Version.Length > 0 ? f.File.Version : null,
+            Size = f.File.Size,
+            Uploaded = f.File.Uploaded > 0 ? DateTimeOffset.FromUnixTimeSeconds(f.File.Uploaded) : null,
+            Description = f.Description,
+            PageUrl = $"https://www.nexusmods.com/{domain}/mods/{modId}?tab=files&file_id={f.File.FileId}",
+        }).ToList());
+    }
+
+    [GeneratedRegex(@"<[^<>]{1,300}>|\[(?:/?(?:b|i|u|s|url|img|size|color|font|list|center|left|right|quote|code|spoiler|youtube|line|heading)(?:=[^\[\]]{0,300})?|\*)\]", RegexOptions.IgnoreCase)]
+    private static partial Regex Markup();
+
+    private static IEnumerable<T> InOrder<T>(IEnumerable<T> files, Func<T, NexusFile> of) =>
+        files.OrderBy(f => CategoryRank(of(f).Category)).ThenByDescending(f => of(f).Primary).ThenByDescending(f => of(f).Uploaded);
+
+    private static string CategoryHeading(string category) => category switch
+    {
+        "MAIN" => "Main files",
+        "UPDATE" => "Update files",
+        "OPTIONAL" => "Optional files",
+        "MISCELLANEOUS" => "Miscellaneous files",
+        "OLD_VERSION" => "Old versions",
+        _ => "Other files",
+    };
+
+    /// <summary>A file meant to go next to the mod's main file, not in its place.</summary>
+    private static bool IsExtra(NexusFile file) => file.Category is "UPDATE" or "OPTIONAL" or "MISCELLANEOUS";
+
+    private const string ExtraMark = "-extrafile-";
+
+    /// <summary>
+    /// The package id of a file installed next to its mod's main file: the file's own name, a mark, then the Nexus mod id
+    /// ("Patch-Pack-extrafile-3479"). A newer upload of the same file has the same id, so it takes the older one's place.
+    /// </summary>
+    private static string ExtraIdFor(NexusFile file, int modId) =>
+        $"{ExtraSlug(file)}{ExtraMark}{modId.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+
+    private static string ExtraSlug(NexusFile file) => SlugOf(file.Name) is { Length: > 0 } slug ? slug : $"File-{file.FileId}";
+
+    /// <summary>The file name part of an extra file's package id; null for a mod itself.</summary>
+    private static string? ExtraSlugOf(string packageId) =>
+        packageId.LastIndexOf(ExtraMark, StringComparison.Ordinal) is > 0 and var at ? packageId[..at] : null;
+
+    /// <summary>
+    /// The files a package id stands for: for an extra file, the uploads under its name; for a mod, its main files and
+    /// their old versions (every file when it has no main file).
+    /// </summary>
+    private static List<NexusFile> FilesFor(string packageId, IReadOnlyList<NexusFile> files)
+    {
+        if (ExtraSlugOf(packageId) is { } slug)
+        {
+            return files.Where(f => string.Equals(ExtraSlug(f), slug, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        return files.Any(f => f.Category == "MAIN") ? files.Where(f => !IsExtra(f)).ToList() : files.ToList();
+    }
+
     public override async Task<SourceVersionsResult> VersionsAsync(SourceVersionsParams request, CancellationToken cancellationToken)
     {
-        var files = await FilesAsync(DomainOf(request.GameKey), ModIdOf(request.PackageId), cancellationToken);
+        var files = FilesFor(request.PackageId, await FilesAsync(DomainOf(request.GameKey), ModIdOf(request.PackageId), cancellationToken));
         var shown = files.Take(50).ToList();
         return new SourceVersionsResult(shown.Select(f => f.Token).ToList()) { Labels = shown.Select(f => (string?)f.Label).ToList() };
     }
@@ -459,9 +582,8 @@ public sealed partial class NexusSource : SourcePlugin
                    ?? throw new RpcErrorException(RpcErrorCodes.ApplicationError, "That file is no longer available on Nexus Mods (it may have been archived or removed).", "MIT-SOURCE-NOT-FOUND");
         }
 
-        return files.FirstOrDefault(f => f.Category == "MAIN" && f.Primary)
-               ?? files.FirstOrDefault(f => f.Category == "MAIN")
-               ?? files.FirstOrDefault()
+        var own = FilesFor(packageId, files); // main files first, the primary one on top
+        return own.FirstOrDefault()
                ?? throw new RpcErrorException(RpcErrorCodes.ApplicationError, "This mod has no files to download on Nexus Mods.", "MIT-SOURCE-NOT-FOUND");
     }
 
@@ -475,14 +597,16 @@ public sealed partial class NexusSource : SourcePlugin
     /// </summary>
     public static string PackageIdFor(string name, int modId)
     {
-        var slug = SlugRun().Replace(new string(name.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()), "-").Trim('-');
-        if (slug.Length > 60)
-        {
-            slug = slug[..60].TrimEnd('-');
-        }
-
+        var slug = SlugOf(name);
         var id = modId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return slug.Length == 0 ? id : $"{slug}-{id}";
+    }
+
+    /// <summary>A name as letters, digits and single dashes, at most 60 characters (empty when it has none).</summary>
+    private static string SlugOf(string name)
+    {
+        var slug = SlugRun().Replace(new string(name.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()), "-").Trim('-');
+        return slug.Length > 60 ? slug[..60].TrimEnd('-') : slug;
     }
 
     [GeneratedRegex("-{2,}")]
@@ -531,7 +655,8 @@ public sealed partial class NexusSource : SourcePlugin
             context["nxmExpires"] = until.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        return new SourceLinkDto(gameKey, PackageIdFor(name, link.ModId), file.Token, name) { Label = file.Label, Context = context };
+        // An optional, update or miscellaneous file goes next to the mod's main file, not in its place.
+        return new SourceLinkDto(gameKey, IsExtra(file) ? ExtraIdFor(file, link.ModId) : PackageIdFor(name, link.ModId), file.Token, name) { Label = file.Label, Context = context };
     }
 
     public sealed record NxmLink(string Domain, int ModId, long FileId, string? Key, long? Expires);

@@ -1054,9 +1054,14 @@ public sealed partial class ModItApp
     public VersionOptions PackageVersions(string gameId, string sourcePluginId, string packageId, string? contentType = null, CancellationToken cancellationToken = default)
     {
         var gameKey = GameKey(gameId) ?? throw new ModItException("This game has no mod sources.");
-        var choices = Sources.Versions(sourcePluginId, gameKey, packageId, cancellationToken, SourceContext(gameId, contentType)).Select(v => v.Version).ToList();
-        return choices.Count == 0 ? VersionOptions.None : new VersionOptions(choices, choices[0], Exact: true);
+        var versions = Sources.Versions(sourcePluginId, gameKey, packageId, cancellationToken, SourceContext(gameId, contentType));
+        var choices = versions.Select(v => v.Version).ToList();
+        return choices.Count == 0 ? VersionOptions.None : new VersionOptions(choices, choices[0], Exact: true) { Labels = VersionOptions.LabelsOf(versions) };
     }
+
+    /// <summary>Every file on a mod's page on its site (main, optional, miscellaneous…), for looking through and picking one.</summary>
+    public IReadOnlyList<SiteFile> PackageFiles(string gameId, string sourcePluginId, string packageId, CancellationToken cancellationToken = default) =>
+        Sources.Files(sourcePluginId, GameKey(gameId) ?? throw new ModItException("This game has no mod sources."), packageId, cancellationToken);
 
     /// <summary>
     /// Which of the profile's enabled mods require which: what the game integration read from the mods themselves
@@ -1408,9 +1413,10 @@ public sealed partial class ModItApp
             return VersionOptions.None;
         }
 
+        var labels = VersionOptions.LabelsOf(versions);
         if (action.Range is null)
         {
-            return new VersionOptions(choices, choices[0], Exact: true);
+            return new VersionOptions(choices, choices[0], Exact: true) { Labels = labels };
         }
 
         var game = ResolveGame(gameId);
@@ -1418,7 +1424,7 @@ public sealed partial class ModItApp
         var type = Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType);
         if (type is null || !Integrations.IsAvailable(game.PluginId))
         {
-            return new VersionOptions(choices, null, false);
+            return new VersionOptions(choices, null, false) { Labels = labels };
         }
 
         // Newest first; stop at the first that fits. Each check reads that candidate's own files when possible.
@@ -1431,11 +1437,11 @@ public sealed partial class ModItApp
             var pick = Integrations.PickVersion(game.PluginId, type.GameType, action.Range, action.ModId, [candidate.Version], [metadata], definition.Settings, cancellationToken);
             if (pick is not null && pick.Version == candidate.Version)
             {
-                return new VersionOptions(choices, pick.Version, pick.Exact);
+                return new VersionOptions(choices, pick.Version, pick.Exact) { Labels = labels };
             }
         }
 
-        return new VersionOptions(choices, null, false);
+        return new VersionOptions(choices, null, false) { Labels = labels };
     }
 
     /// <summary>

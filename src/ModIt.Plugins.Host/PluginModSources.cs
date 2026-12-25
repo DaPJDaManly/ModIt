@@ -38,6 +38,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
                         BrowseOptions = described.BrowseOptions.Where(o => described.ContentTypes.Contains(o.Key)).Take(10)
                             .ToDictionary(o => o.Key, o => new BrowseOptions(Choices(o.Value.Sorts), Choices(o.Value.Tags))),
                         BrowseOnly = described.BrowseOnly || missing,
+                        ListsFiles = described.ListsFiles,
                         MissingSetting = missing && !described.BrowseOnly ? needed!.Label : null,
                         LinkSchemes = described.LinkSchemes.Where(IsSafeScheme).Take(4).ToList(),
                     });
@@ -253,6 +254,32 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
         static string? Label(string? text) => text is { Length: > 0 and <= 200 } && !text.Any(char.IsControl) ? text : null;
         return r.Versions.Select((v, i) => new SourceVersion(v, i < r.Files.Count ? HttpsUrl(r.Files[i]) : null) { Label = i < r.Labels.Count ? Label(r.Labels[i]) : null })
             .Where(v => v.Version.Length is > 0 and <= 100).Take(50).ToList();
+    }
+
+    /// <summary>
+    /// Every file on a package's page. Only looks: it works for browse-only sources too, and installing one goes through
+    /// Resolve and Download like any other version.
+    /// </summary>
+    public IReadOnlyList<SiteFile> Files(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken)
+    {
+        var r = Call<SourceFilesResult>(sourcePluginId, Methods.SourceFiles, new SourceFilesParams(gameKey, packageId), SearchTimeout, cancellationToken);
+        static bool Plain(string? text, int max) => text is { Length: > 0 } && text.Length <= max && !text.Any(char.IsControl);
+        return r.Files.Where(f => f is not null && Plain(f.PackageId, 120) && Plain(f.Version, 100) && Plain(f.Name, 200) && Plain(f.Category, 60))
+            .Take(300)
+            .Select(f =>
+            {
+                var separate = Plain(f.SeparateId, 120) ? f.SeparateId : null;
+                return new SiteFile(f.PackageId, f.Version, f.Name, f.Category)
+                {
+                    SeparateId = separate,
+                    Separate = f.Separate && separate is not null,
+                    DisplayVersion = Plain(f.DisplayVersion, 100) ? f.DisplayVersion : null,
+                    Size = f.Size is > 0 ? f.Size : null,
+                    Uploaded = f.Uploaded,
+                    Description = f.Description is { Length: > 0 } d ? (d.Length > 500 ? d[..500] + "…" : d) : null,
+                    PageUrl = HttpsUrl(f.PageUrl),
+                };
+            }).ToList();
     }
 
     /// <summary>

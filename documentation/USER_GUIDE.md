@@ -190,9 +190,15 @@ folder you want as its own mod.
   - **Category** and **Sort by** work like the site's own (most endorsed, most downloaded, recently updated, newest, name
     and more). Nexus sends up to 80 mods at a time, so search or pick a category to narrow a big list.
   - **View page** opens the mod on nexusmods.com.
+  - **Files** lists every file on the mod's Files tab: main, update, optional, miscellaneous and old versions (not
+    archived ones), with size, date and description. Pick one kind at the top right to narrow the list. It works without
+    an API key; **View on site** opens a file's download page. It's also on installed Nexus mods in the **Mods** tab.
+    With a key saved, **Install** adds a file to the modlist: update, optional and miscellaneous files are added as mods
+    of their own next to the main file, and a second main file asks whether to keep both or replace the first. ModIt
+    doesn't flag updates for these extra files; open **Files** to see newer ones.
   - **Installing (testers only):** on the **Plugins** page, open **Nexus Mods** and save your **Personal API key**
-    (nexusmods.com → Site preferences → API Access). **Install** and **Versions** then work as for other sites: Install
-    takes the mod's main file, and Versions lists every file (main, update, optional, miscellaneous and old versions).
+    (nexusmods.com → Site preferences → API Access). **Install** then takes the mod's main file, and **Files**
+    installs any other. **Version…** on an installed mod switches between its main files and old versions.
     The key is kept in Windows Credential Manager, only sent to Nexus Mods' API, and never given to the plugin. Nexus
     allows personal keys only while an app is being tested, so this is for testers until ModIt is registered with Nexus
     Mods and you can sign in instead. Never share your key.

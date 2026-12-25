@@ -133,6 +133,10 @@ public abstract class SourcePlugin : PluginBase
     public virtual Task<SourceVersionsResult> VersionsAsync(SourceVersionsParams request, CancellationToken cancellationToken) =>
         Task.FromResult(new SourceVersionsResult([]));
 
+    /// <summary>Every file on a package's page (optional: set SourceDescribeResult.ListsFiles; none by default).</summary>
+    public virtual Task<SourceFilesResult> FilesAsync(SourceFilesParams request, CancellationToken cancellationToken) =>
+        Task.FromResult(new SourceFilesResult([]));
+
     /// <summary>Details of packages by id (optional; none by default).</summary>
     public virtual Task<SourcePackagesResult> PackagesAsync(SourcePackagesParams request, CancellationToken cancellationToken) =>
         Task.FromResult(new SourcePackagesResult([]));
@@ -230,6 +234,8 @@ public static class PluginRuntime
                 return Serialize(await source.PackagesAsync(Deserialize<SourcePackagesParams>(parameters), ct).ConfigureAwait(false));
             case Methods.SourceVersions when plugin is SourcePlugin source:
                 return Serialize(await source.VersionsAsync(Deserialize<SourceVersionsParams>(parameters), ct).ConfigureAwait(false));
+            case Methods.SourceFiles when plugin is SourcePlugin source:
+                return Serialize(await source.FilesAsync(Deserialize<SourceFilesParams>(parameters), ct).ConfigureAwait(false));
             case Methods.SourceDownload when plugin is SourcePlugin source:
                 return Serialize(await source.DownloadAsync(Deserialize<SourceDownloadParams>(parameters), ct).ConfigureAwait(false));
             case Methods.SourceOpenLink when plugin is SourcePlugin source:

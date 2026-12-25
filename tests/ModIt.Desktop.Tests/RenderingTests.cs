@@ -746,6 +746,15 @@ public sealed class RenderingTests : IDisposable
         ws.SelectedSection = ws.Sections.Single(s => s.Id == "get-mods");
         WaitUntil(() => source.LastContentType is null && ws.BrowseResults.Count == 3);
 
+        // Files: everything on the mod's page, by kind.
+        Ui.Wait(ws.ShowFilesCommand.ExecuteAsync(ws.BrowseResults[0]));
+        ws.FilesPanel!.Mark([("glow-shaders", "2.1")]);
+        Capture(window, "mod-files");
+        AssertInteractiveControlsLabelled(window, "mod files");
+        ws.CloseOverlayCommand.Execute(null);
+        Assert.False(ws.IsViewingFiles);
+        Capture(window, "browse-with-files");
+
         // The Mods tab of a game with a mod site offers Check dependencies; it must fit beside search and Install at the smallest size.
         ws.SelectedSection = ws.Sections.Single(s => s.Title == "Mods");
         Assert.True(ws.CanCheckDependencies);
@@ -972,7 +981,23 @@ public sealed class RenderingTests : IDisposable
         }
 
         public IReadOnlyList<ModIt.Core.ModSourceInfo> SourcesFor(string gameKey) =>
-            [new("test.pictures", "Block Repo", gameKey) { ContentTypes = ["mod", "shader", "resourcepack"] }];
+            [new("test.pictures", "Block Repo", gameKey) { ContentTypes = ["mod", "shader", "resourcepack"], ListsFiles = true }];
+
+        public IReadOnlyList<ModIt.Core.SiteFile> Files(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken)
+        {
+            ModIt.Core.SiteFile F(string version, string name, string kind, long size, string? about = null) => new(packageId, version, name, kind)
+            {
+                DisplayVersion = version, Size = size, Uploaded = new DateTimeOffset(2026, 11, 3, 12, 0, 0, TimeSpan.Zero), Description = about, PageUrl = "https://pictures.test/file",
+            };
+            return
+            [
+                F("2.1", "Glow Shaders", "Main files", 25_400_000, "The full pack. Start here."),
+                F("2.1-lite", "Glow Shaders Lite", "Main files", 8_100_000, "Smaller textures for slower computers. Use this one or the full pack, not both; everything else works with either of them, including the optional files below."),
+                F("1.0", "Warm Lamps", "Optional files", 640_000, "Warmer light from lamps."),
+                F("0.4", "Source textures", "Miscellaneous files", 310_000_000),
+                F("2.0", "Glow Shaders", "Old versions", 25_000_000),
+            ];
+        }
 
         public IReadOnlyList<ModIt.Core.SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken,
             IReadOnlyDictionary<string, string>? context = null)

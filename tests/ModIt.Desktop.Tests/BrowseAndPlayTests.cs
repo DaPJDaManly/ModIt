@@ -196,6 +196,52 @@ public sealed class BrowseAndPlayTests : IDisposable
         Assert.Equal("1.1.0", MainVersion());
     }
 
+    /// <summary>
+    /// Files lists every file by kind. An optional file is added next to the main one; a second main file asks whether to
+    /// keep both or replace; another version of the same file just takes its place.
+    /// </summary>
+    [Fact]
+    public async Task Files_ListsEveryKind_AndInstallsThemNextToTheMainFile()
+    {
+        var ws = new GameWorkspaceViewModel(_services, "tg");
+        await ws.LoadAsync();
+        ws.SelectedSection = Assert.Single(ws.Sections, s => s.Id == "browse");
+        await WaitUntil(() => ws.BrowseResults.Count == 2);
+        var main = ws.BrowseResults.Single(r => r.PackageId == "Test-Main");
+        Assert.True(main.HasFiles);
+        Assert.False(main.HasVersions);
+        IEnumerable<string> InList() => _core.Library.ListProfileMods(_core.ResolveProfile("tg", "Default").Id).Where(m => m.ModName != "Test-Lib").Select(m => $"{m.ModName} {m.Version}").Order();
+
+        await ws.ShowFilesCommand.ExecuteAsync(main);
+        var panel = ws.FilesPanel!;
+        Assert.Equal(["All files", "Main files", "Miscellaneous files"], panel.Kinds);
+        Assert.Equal(["Main files", "Miscellaneous files"], panel.Groups.Select(g => g.Title));
+        panel.SelectedKind = "Miscellaneous files";
+        Assert.Equal("Extra", Assert.Single(Assert.Single(panel.Groups).Files).Name);
+        ModFileViewModel File(string version) => panel.Files.Single(f => f.File.Version == version);
+
+        await ws.InstallFileCommand.ExecuteAsync(File("1.0.0"));
+        await ws.InstallFileCommand.ExecuteAsync(File("0.3"));
+        Assert.Empty(_dialogs.ChooseCalls);
+        Assert.Equal(["Test-Extra 0.3", "Test-Main 1.0.0"], InList());
+        Assert.Equal(["1.0.0", "0.3"], panel.Files.Where(f => f.Installed).Select(f => f.File.Version));
+
+        // Another main file: keep both.
+        _dialogs.Choices.Enqueue(0);
+        await ws.InstallFileCommand.ExecuteAsync(File("1.5"));
+        Assert.Equal("Install Textures", Assert.Single(_dialogs.ChooseCalls).Title);
+        Assert.Equal(["Test-Extra 0.3", "Test-Main 1.0.0", "Test-Textures 1.5"], InList());
+
+        // A newer upload of the same file replaces it without asking.
+        await ws.InstallFileCommand.ExecuteAsync(File("1.1.0"));
+        Assert.Single(_dialogs.ChooseCalls);
+        Assert.Equal(["Test-Extra 0.3", "Test-Main 1.1.0", "Test-Textures 1.5"], InList());
+        Assert.False(File("1.0.0").Installed);
+
+        ws.CloseOverlayCommand.Execute(null);
+        Assert.False(ws.IsViewingFiles);
+    }
+
     /// <summary>"Installed" on Get mods means in this profile: removing a mod makes it installable again.</summary>
     [Fact]
     public async Task Installed_FollowsTheProfile()
@@ -376,7 +422,15 @@ public sealed class BrowseAndPlayTests : IDisposable
             new("Test-Spicy", "Spicy", "Test", "Hidden", "1.0.0", 900, [], false, true, null),
         ];
 
-        public IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey) => gameKey == "test.game:tg" ? [new ModSourceInfo("test.source", "Fake Source", gameKey)] : [];
+        public IReadOnlyList<ModSourceInfo> SourcesFor(string gameKey) => gameKey == "test.game:tg" ? [new ModSourceInfo("test.source", "Fake Source", gameKey) { ListsFiles = true }] : [];
+
+        public IReadOnlyList<SiteFile> Files(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken) =>
+        [
+            new("Test-Main", "1.1.0", "Main", "Main files") { SeparateId = "Test-Main-File" },
+            new("Test-Main", "1.0.0", "Main", "Main files") { SeparateId = "Test-Main-File" },
+            new("Test-Main", "1.5", "Textures", "Main files") { SeparateId = "Test-Textures" },
+            new("Test-Main", "0.3", "Extra", "Miscellaneous files") { SeparateId = "Test-Extra", Separate = true },
+        ];
 
         public IReadOnlyList<SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
             All.Where(p => query.Length == 0 || p.PackageId.Contains(query, StringComparison.OrdinalIgnoreCase)).OrderByDescending(p => p.Downloads).ToList();
@@ -384,6 +438,7 @@ public sealed class BrowseAndPlayTests : IDisposable
         public PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
             packageId == "Test-Main"
                 ? new PackageRelease("Test-Main", version ?? "1.0.0", [new PackageDependency("Test-Lib", "2.0.0")], null)
+                : packageId is "Test-Extra" or "Test-Textures" ? new PackageRelease(packageId, version!, [], null)
                 : new PackageRelease("Test-Lib", "2.0.0", [], null);
 
         public IReadOnlyList<SourceVersion> Versions(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>

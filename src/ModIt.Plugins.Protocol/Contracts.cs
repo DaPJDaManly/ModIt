@@ -36,6 +36,7 @@ public static class Methods
     public const string SourcePackages = "source/packages";
     public const string SourceResolve = "source/resolve";
     public const string SourceVersions = "source/versions";
+    public const string SourceFiles = "source/files";
     public const string SourceDownload = "source/download";
     public const string SourceOpenLink = "source/openLink";
     public const string SourceReadProfile = "source/readProfile";
@@ -546,6 +547,12 @@ public sealed record SourceDescribeResult(string DisplayName, IReadOnlyList<Sour
     public bool BrowseOnly { get; init; }
 
     /// <summary>
+    /// The source implements source/files: a package's page has several files (main, optional, miscellaneous…) that the
+    /// user can look through, also while it's browse-only.
+    /// </summary>
+    public bool ListsFiles { get; init; }
+
+    /// <summary>
     /// One of the plugin's secret settings that installing needs (e.g. an API key): until the user saves it, the host
     /// treats the source as browse-only and says which setting to save.
     /// </summary>
@@ -658,6 +665,36 @@ public sealed record SourceVersionsResult(IReadOnlyList<string> Versions)
 
     /// <summary>Optional, same order as Versions: what to show for each version (e.g. "2.1 · Fabric · 1.21.1"), when the value alone isn't readable.</summary>
     public IReadOnlyList<string?> Labels { get; init; } = [];
+}
+
+/// <summary>Every file on a package's page, in the order to show them.</summary>
+public sealed record SourceFilesParams(string GameKey, string PackageId);
+
+public sealed record SourceFilesResult(IReadOnlyList<SourceFileDto> Files);
+
+/// <summary>
+/// One file on a package's page. PackageId and Version install it as the package itself, in place of the file in the
+/// modlist; SeparateId (with the same Version) installs it as a mod of its own, next to it. Category is what the site
+/// calls its kind (e.g. "Main files").
+/// </summary>
+public sealed record SourceFileDto(string PackageId, string Version, string Name, string Category)
+{
+    public string? SeparateId { get; init; }
+
+    /// <summary>It belongs next to the package's main file (e.g. an optional file or a patch), so it installs under SeparateId.</summary>
+    public bool Separate { get; init; }
+
+    /// <summary>The file's version as the site shows it (Version may carry more, such as a file id).</summary>
+    public string? DisplayVersion { get; init; }
+
+    public long? Size { get; init; }
+
+    public DateTimeOffset? Uploaded { get; init; }
+
+    public string? Description { get; init; }
+
+    /// <summary>An https link to the file on the site.</summary>
+    public string? PageUrl { get; init; }
 }
 
 /// <summary>Version is the pinned/minimum version, or "" when any compatible version will do.</summary>

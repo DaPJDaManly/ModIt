@@ -22,6 +22,9 @@ public sealed record ModSourceInfo(string PluginId, string DisplayName, string G
     /// <summary>Lists mods with a link to their page only; ModIt can't install from it.</summary>
     public bool BrowseOnly { get; init; }
 
+    /// <summary>A mod's page can have several files (main, optional, miscellaneous…) that ModIt can list.</summary>
+    public bool ListsFiles { get; init; }
+
     /// <summary>
     /// Set when the source is browse-only only because a setting it needs to install isn't saved yet: that setting's
     /// label (e.g. "Personal API key"), saved on the Plugins page.
@@ -148,6 +151,9 @@ public interface IModSources
 
     /// <summary>Versions of a package that suit the game (per <paramref name="context"/>), newest first, with their file's link when known; empty when the source can't list them.</summary>
     IReadOnlyList<SourceVersion> Versions(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) => [];
+
+    /// <summary>Every file on a package's page, in the order to show them (sources with <see cref="ModSourceInfo.ListsFiles"/>).</summary>
+    IReadOnlyList<SiteFile> Files(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken) => [];
 
     /// <summary>
     /// Small named files read from inside an archive on the source's site (<paramref name="url"/>, e.g. from
@@ -309,12 +315,41 @@ public sealed record SourceVersion(string Version, string? FileUrl)
 }
 
 /// <summary>
+/// One file on a mod's page. PackageId and Version install it as the mod itself, in place of the file in the modlist;
+/// SeparateId installs it as a mod of its own next to it, which is the normal way when Separate is set (e.g. an optional file).
+/// </summary>
+public sealed record SiteFile(string PackageId, string Version, string Name, string Category)
+{
+    public string? SeparateId { get; init; }
+
+    public bool Separate { get; init; }
+
+    public string? DisplayVersion { get; init; }
+
+    public long? Size { get; init; }
+
+    public DateTimeOffset? Uploaded { get; init; }
+
+    public string? Description { get; init; }
+
+    public string? PageUrl { get; init; }
+}
+
+/// <summary>
 /// Versions a mod can be switched to (newest first) and the recommended one; Exact when it was judged from the
 /// version inside the file itself rather than from its name on the site.
 /// </summary>
 public sealed record VersionOptions(IReadOnlyList<string> Choices, string? Recommended, bool Exact)
 {
     public static VersionOptions None { get; } = new([], null, false);
+
+    /// <summary>What to show for versions whose value alone isn't readable (by version).</summary>
+    public IReadOnlyDictionary<string, string> Labels { get; init; } = new Dictionary<string, string>();
+
+    public string LabelOf(string version) => Labels.GetValueOrDefault(version, version);
+
+    internal static IReadOnlyDictionary<string, string> LabelsOf(IEnumerable<SourceVersion> versions) =>
+        versions.Where(v => v.Label is not null).DistinctBy(v => v.Version).ToDictionary(v => v.Version, v => v.Label!);
 }
 
 /// <summary>What a mod source says about an installed mod, and which source that is.</summary>

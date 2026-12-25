@@ -8,7 +8,7 @@
              x:Class="ModIt.Desktop.Views.GameWorkspaceView"
              x:DataType="vm:GameWorkspaceViewModel">
   <UserControl.KeyBindings>
-    <KeyBinding Gesture="Escape" Command="{Binding ClosePicturesCommand}" />
+    <KeyBinding Gesture="Escape" Command="{Binding CloseOverlayCommand}" />
     <KeyBinding Gesture="Left" Command="{Binding PreviousPictureCommand}" />
     <KeyBinding Gesture="Right" Command="{Binding NextPictureCommand}" />
   </UserControl.KeyBindings>
@@ -303,6 +303,9 @@
                         <Button Padding="10,3" Content="Version…" ToolTip.Tip="{Binding VersionTip}" IsVisible="{Binding FromSite}"
                                 Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ChangeModVersionCommand}" CommandParameter="{Binding}"
                                 AutomationProperties.Name="{Binding Title, StringFormat='Change version of {0}'}" />
+                        <Button Padding="10,3" Content="Files" IsVisible="{Binding HasFiles}" ToolTip.Tip="See all of this mod's files on its site: main, optional, miscellaneous and old versions"
+                                Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ShowModFilesCommand}" CommandParameter="{Binding}"
+                                AutomationProperties.Name="{Binding Title, StringFormat='Files of {0}'}" />
                         <Button Classes="primary" Padding="10,3" IsVisible="{Binding HasUpdate}" ToolTip.Tip="Install the newer version from its mod site in place of this one"
                                 Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).UpdateModCommand}" CommandParameter="{Binding}"
                                 AutomationProperties.Name="{Binding Title, StringFormat='Update {0}'}">
@@ -490,7 +493,10 @@
                       <TextBlock Text="View page" />
                     </StackPanel>
                   </Button>
-                  <Button Content="Versions" IsVisible="{Binding CanInstall}" ToolTip.Tip="Pick which version to install (the newest that suits this game is recommended)"
+                  <Button Content="Files" IsVisible="{Binding HasFiles}" ToolTip.Tip="See all of this mod's files: main, optional, miscellaneous and old versions"
+                          Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ShowFilesCommand}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Name, StringFormat='Files of {0}'}" />
+                  <Button Content="Versions" IsVisible="{Binding HasVersions}" ToolTip.Tip="Pick which version to install (the newest that suits this game is recommended)"
                           Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ChooseBrowseVersionCommand}" CommandParameter="{Binding}"
                           AutomationProperties.Name="{Binding Name, StringFormat='Versions of {0}'}" />
                   <Button Content="Dependencies" ToolTip.Tip="What this mod needs, from its page, and whether the selected modlist has it"
@@ -677,6 +683,77 @@
       </Grid>
     </Panel>
   </DockPanel>
+
+  <!-- ============================================================ Files of a mod (every file on its page, by kind) -->
+  <Panel IsVisible="{Binding IsViewingFiles}" Background="{DynamicResource ScrimBrush}">
+    <Border DataContext="{Binding FilesPanel}" x:DataType="vm:ModFilesPanel" MaxWidth="900" Margin="24"
+            HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="16" ClipToBounds="True"
+            Background="{DynamicResource SurfaceOverlayBrush}" BoxShadow="{DynamicResource DialogShadow}">
+      <Grid RowDefinitions="Auto,*">
+        <Border Padding="28,20,18,16" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <TextBlock Classes="heading" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <ComboBox Grid.Column="1" ItemsSource="{Binding Kinds}" SelectedItem="{Binding SelectedKind}" MinWidth="180" Margin="16,0,8,0"
+                        IsVisible="{Binding !IsEmpty}" AutomationProperties.Name="Kind of file" />
+              <Button Grid.Column="2" Classes="icon" VerticalAlignment="Center" ToolTip.Tip="Close (Esc)" AutomationProperties.Name="Close files"
+                      Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).CloseFilesCommand}">
+                <PathIcon Data="{StaticResource IconClose}" Width="14" Height="14" />
+              </Button>
+            </Grid>
+            <TextBlock Classes="small muted" Text="{Binding Note}" IsVisible="{Binding HasNote}" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+        <TextBlock Grid.Row="1" Classes="muted" Margin="28,24" Text="This mod has no files on its page." IsVisible="{Binding IsEmpty}" />
+        <ScrollViewer Grid.Row="1" IsVisible="{Binding !IsEmpty}">
+          <ItemsControl ItemsSource="{Binding Groups}" Margin="28,18,24,10">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ModFileGroup">
+                <StackPanel Spacing="4" Margin="0,0,0,18">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBlock Classes="subheading" Text="{Binding Title}" />
+                    <TextBlock Classes="caption" Text="{Binding Count}" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <ItemsControl ItemsSource="{Binding Files}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ModFileViewModel">
+                        <Border Padding="0,10" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
+                          <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Spacing="3" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                              <TextBlock Classes="caption" Text="{Binding Details}" />
+                              <TextBlock Classes="small muted" Text="{Binding Description}" IsVisible="{Binding HasDescription}" TextWrapping="Wrap"
+                                         MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Description}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="16,0,0,0">
+                              <Button IsVisible="{Binding HasPage}" ToolTip.Tip="Open this file on its site in your browser"
+                                      Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).OpenFilePageCommand}" CommandParameter="{Binding}"
+                                      AutomationProperties.Name="{Binding Name, StringFormat='Open {0} on its site'}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                  <PathIcon Data="{StaticResource IconExternal}" />
+                                  <TextBlock Text="View on site" />
+                                </StackPanel>
+                              </Button>
+                              <Button Classes="primary" Content="Install" IsVisible="{Binding ShowInstall}" ToolTip.Tip="{Binding InstallTip}"
+                                      Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).InstallFileCommand}" CommandParameter="{Binding}"
+                                      AutomationProperties.Name="{Binding Name, StringFormat='Install {0}'}" />
+                              <Border Classes="chip success" IsVisible="{Binding Installed}" VerticalAlignment="Center">
+                                <TextBlock Text="In modlist" />
+                              </Border>
+                            </StackPanel>
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+  </Panel>
 
   <!-- ============================================================ Picture viewer (a package's screenshots) -->
   <Border Background="#E6101216" IsVisible="{Binding IsViewingPictures}">

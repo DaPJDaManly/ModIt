@@ -3,6 +3,17 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-25 · All files of a Nexus mod
+Version: 0.8.0-alpha
+Summary: See every main, optional, miscellaneous and old file of a Nexus mod in ModIt, and install the ones you want.
+
+### New Features
+- Files [Skyrim, Morrowind]: Files on a Nexus mod lists everything on its Files tab, with sizes, dates and descriptions.
+- Extra Files: Optional, update and miscellaneous files are added next to the mod's main file instead of replacing it.
+
+### Improvements
+- Version Names: Choosing a version shows the file's name and kind where the mod site gives them.
+
 ## 2026-12-25 · Missing SKSE warning
 Version: 0.8.0-alpha
 Summary: ModIt now warns when mods in a Skyrim modlist need SKSE and it isn't there, and can add it before you play.
