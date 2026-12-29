@@ -574,6 +574,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                 Mods = context.Mods.Select(m => new DeployedModDto(m.Name, m.Priority)).ToList(),
                 Files = context.Files.Select(f => new DeployedFileDto(f.RootId, f.RelPath, f.ModName)).ToList(),
                 Kept = context.Kept.Select(k => new GeneratedFileDto(k.RootId, k.RelPath, k.Content)).ToList(),
+                GameFileVersion = context.GameFileVersion,
             };
             var node = manager.RequestAsync(pluginId, Methods.GameGenerateFiles, request, TimeSpan.FromSeconds(60), cancellationToken).GetAwaiter().GetResult();
             var result = ProtocolJson.Read<GenerateFilesResult>(node);

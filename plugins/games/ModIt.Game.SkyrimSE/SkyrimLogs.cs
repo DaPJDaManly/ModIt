@@ -48,7 +48,7 @@ public static partial class SkyrimLogs
         ["OpenAnimationReplacer.dll"] = ("Open Animation Replacer", 92109),
         ["DynamicAnimationReplacer.dll"] = ("Open Animation Replacer (it replaces Dynamic Animation Replacer)", 92109),
         ["MCMHelper.dll"] = ("MCM Helper", 53000),
-        ["BehaviorDataInjector.dll"] = ("Behavior Data Injector", 78146),
+        ["BehaviorDataInjector.dll"] = ("Behavior Data Injector Universal Support", 78159),
         ["ImprovedCameraSE.dll"] = ("Improved Camera SE", 93962),
         [CrashLoggerDll] = ("Crash Logger", 59818),
     };
@@ -136,6 +136,34 @@ public static partial class SkyrimLogs
         return new GameReadLogsResult { CrashLogger = crashLogger, Reports = reports, Diagnostics = diagnostics };
     }
 
+    /// <summary>A .dll SKSE loads: directly in its Plugins folder.</summary>
+    public static bool IsPluginPath(string path) =>
+        path.StartsWith("SKSE/Plugins/", StringComparison.OrdinalIgnoreCase) && path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && path.Count(c => c == '/') == 2;
+
+    /// <summary>The same sentence before the game starts and after SKSE refused it, so it's shown (and dismissed) once.</summary>
+    private static string WrongVersionMessage(string dll, string mod, string version) => $"{dll} from {mod} isn't made for {version}, so it won't load.";
+
+    /// <summary>Plugins whose files say they're for other game versions.</summary>
+    public static IEnumerable<DiagnosticDto> WrongVersion(IReadOnlyList<(string Dll, string Mod)> plugins, string version)
+    {
+        foreach (var (dll, mod) in plugins.Take(MostShown))
+        {
+            yield return new DiagnosticDto("error", "SKY-DLL", WrongVersionMessage(dll, mod, version))
+            {
+                Details = "The file itself says which game versions it supports. Get the mod's file for your game version (its Files tab usually names the versions). If there is none, take the mod out.",
+                Actions = Fixes(dll, mod),
+            };
+        }
+
+        if (plugins.Count > MostShown)
+        {
+            yield return new DiagnosticDto("error", "SKY-DLL", $"{plugins.Count - MostShown} more SKSE plugins aren't made for {version}.")
+            {
+                Details = string.Join("\n", plugins.Skip(MostShown).Select(p => $"{p.Dll} ({p.Mod})")),
+            };
+        }
+    }
+
     private static IEnumerable<DiagnosticDto> PluginProblems(string log, DateTimeOffset logged, Dictionary<string, ModLibraryDto> mods)
     {
         var version = GameVersion(log) is { } v ? $"Skyrim {v}" : "your version of Skyrim";
@@ -157,7 +185,8 @@ public static partial class SkyrimLogs
         {
             var mod = mods[f.Dll].ModName;
             var (cause, fix) = Explain(f, version);
-            yield return new DiagnosticDto("error", "SKY-DLL", $"{f.Dll} from {mod} didn't load: {cause}.")
+            var wrongVersion = f.Error is null && (f.Reason.Contains("no version data", StringComparison.OrdinalIgnoreCase) || f.Reason.Contains("incompatible with current version", StringComparison.OrdinalIgnoreCase));
+            yield return new DiagnosticDto("error", "SKY-DLL", wrongVersion ? WrongVersionMessage(f.Dll, mod, version) : $"{f.Dll} from {mod} didn't load: {cause}.")
             {
                 Details = $"{fix}\nSKSE said: {(f.Error is { } code ? $"couldn't load plugin (error {code})" : f.Reason)}.",
                 Actions = f.Error == 126 ? [.. Fixes(f.Dll, mod), new DiagnosticActionDto("open-page", "Get Visual C++ runtime") { Url = "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist" }] : Fixes(f.Dll, mod),

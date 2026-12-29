@@ -370,13 +370,43 @@ public sealed partial class ModItApp
     /// </summary>
     public IReadOnlyDictionary<string, string> SourceContext(string gameId, string? contentType = null)
     {
-        var settings = SettingsOf(gameId);
-        if (contentType is null or "mod")
+        var context = new Dictionary<string, string>(SettingsOf(gameId));
+        if (GameFileVersion(gameId) is { } version)
         {
-            return settings;
+            context[ModSourcesExtensions.GameFileVersionKey] = version;
         }
 
-        return new Dictionary<string, string>(settings) { ["contentType"] = contentType };
+        if (contentType is not (null or "mod"))
+        {
+            context["contentType"] = contentType;
+        }
+
+        return context;
+    }
+
+    /// <summary>Reads a program's version ("1.6.1170"); null when it has none. Tests replace it.</summary>
+    public Func<string, string?> ReadFileVersion { get; set; } = path =>
+        System.Diagnostics.FileVersionInfo.GetVersionInfo(path) is { FileMajorPart: var major, FileMinorPart: var minor, FileBuildPart: var build } && (major, minor, build) != (0, 0, 0)
+            ? $"{major}.{minor}.{build}" : null;
+
+    /// <summary>The version of the game's own program where it's played from, for games that have one; null otherwise.</summary>
+    private string? GameFileVersion(string gameId)
+    {
+        if (TypeOf(gameId)?.RequiredFiles.FirstOrDefault(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) is not { } program)
+        {
+            return null;
+        }
+
+        var installation = ResolveInstallation(gameId);
+        try
+        {
+            return new[] { RootsOf(installation).GetValueOrDefault("game"), installation.RootPath }.OfType<string>()
+                .Select(folder => Path.Combine(folder, program)).FirstOrDefault(File.Exists) is { } path ? ReadFileVersion(path) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Changes the game's settings. Already-installed mods aren't re-checked; new installs and searches use the new values.</summary>
@@ -1247,8 +1277,6 @@ public sealed partial class ModItApp
         }
     }
 
-    // ---------------------------------------------------------------- dismissed problems
-
     // ================================================================ shared modlists
 
     private string SharedFile => Path.Combine(Paths.Home, "shared-modlists.json");
@@ -1280,48 +1308,6 @@ public sealed partial class ModItApp
         File.WriteAllText(temp, JsonSerializer.Serialize(all));
         File.Move(temp, SharedFile, overwrite: true);
     }
-
-    private string DismissedFile => Path.Combine(Paths.Home, "dismissed-problems.json");
-
-    private static string ProblemKey(GameDiagnostic d) => d.Code + "\n" + d.Message;
-
-    private Dictionary<string, HashSet<string>> ReadDismissed()
-    {
-        try
-        {
-            return File.Exists(DismissedFile)
-                ? (JsonSerializer.Deserialize<Dictionary<string, List<string>>>(File.ReadAllText(DismissedFile)) ?? [])
-                    .ToDictionary(e => e.Key, e => e.Value.ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal)
-                : new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        }
-        catch (Exception ex) when (ex is JsonException or IOException)
-        {
-            return new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        }
-    }
-
-    /// <summary>
-    /// Hides a problem for this game from now on. It comes back only if it changes (a different sentence, e.g. other
-    /// versions), since that's a different problem.
-    /// </summary>
-    public void DismissProblem(string gameId, GameDiagnostic problem)
-    {
-        var game = ResolveGame(gameId);
-        var all = ReadDismissed();
-        if (!all.TryGetValue(game.GameId, out var keys))
-        {
-            all[game.GameId] = keys = new HashSet<string>(StringComparer.Ordinal);
-        }
-
-        keys.Add(ProblemKey(problem));
-        var temp = DismissedFile + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(all.ToDictionary(e => e.Key, e => e.Value.Order(StringComparer.Ordinal).ToList())));
-        File.Move(temp, DismissedFile, overwrite: true);
-    }
-
-    /// <summary>Whether the user dismissed this problem for this game.</summary>
-    public bool IsDismissed(string gameId, GameDiagnostic problem) =>
-        ReadDismissed().TryGetValue(ResolveGame(gameId).GameId, out var keys) && keys.Contains(ProblemKey(problem));
 
     /// <summary>The mod came from a mod source that's available, so its version can be changed from there.</summary>
     public bool CanChangeVersion(string gameId, string profileName, string modName) => SourceOf(gameId, profileName, modName) is not null;
@@ -2009,6 +1995,7 @@ public sealed partial class ModItApp
             Originals = Library.GetBaselines(installation.Id).Where(b => removed.Contains((b.RootId, b.PathKey)))
                 .Select(b => new GenerationOriginal(b.RootId, b.PathKey, Paths.BaselineBlob(installation.Uid, Hashing.Hex(b.Sha256)))).ToList(),
             Kept = KeptProfileFiles(game, installation, profile),
+            GameFileVersion = GameFileVersion(gameId),
         };
 
         var generated = Integrations.GenerateFiles(game.PluginId, definition.GameType!, context, cancellationToken);

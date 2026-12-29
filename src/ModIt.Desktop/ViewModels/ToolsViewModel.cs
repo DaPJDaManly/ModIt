@@ -407,13 +407,35 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
     [RelayCommand]
     private async Task Remove(ToolRowViewModel row)
     {
-        if (Type is not { } type || !await Services.Dialogs.ConfirmAsync($"Remove {row.Name}?", "Its folder in ModIt is deleted. You can download it again any time.", "Remove"))
+        var modlist = SelectedModlist;
+        var mod = modlist is null ? null : row.ModCopy?.Mod;
+        var what = mod is null ? "Its folder in ModIt is deleted. You can download it again any time."
+            : (row.HasOwnCopy ? "Its folder in ModIt is deleted, and " : "") + $"the mod \"{mod}\" is taken out of \"{modlist}\". The mod stays in your library, and other modlists keep it. Deploy afterwards to take its files out of the game folder.";
+        if (Type is not { } type || !await Services.Dialogs.ConfirmAsync($"Remove {row.Name}?", char.ToUpperInvariant(what[0]) + what[1..], "Remove"))
         {
             return;
         }
 
-        Services.Core.Tools.Remove(type, row.Tool);
-        row.Installed = null;
-        row.Latest = null;
+        var done = await Services.Jobs.Run($"Remove {row.Name}", (core, _, _) =>
+        {
+            if (row.HasOwnCopy)
+            {
+                core.Tools.Remove(type, row.Tool);
+            }
+
+            if (mod is not null)
+            {
+                core.RemoveModFromProfile(GameId, modlist!, mod);
+            }
+
+            return true;
+        });
+        row.Installed = Services.Core.Tools.Installed(type, row.Tool);
+        if (done.Succeeded)
+        {
+            row.Latest = null;
+        }
+
+        await FindModCopiesAsync();
     }
 }

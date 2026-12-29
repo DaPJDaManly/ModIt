@@ -3,6 +3,23 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-29 · Dismissals and the right Skyrim files
+Version: 0.8.0-alpha
+Summary: Dismiss any notice for good and bring it back in Settings, and get Nexus files made for your Skyrim version.
+
+### New Features
+- Dismissals: Dismiss a problem, warning or update notice in a modlist for good. The modlist's Settings can show it again.
+- Version Check [Skyrim]: The Overview names SKSE plugins made for another Skyrim version before you start the game.
+
+### Improvements
+- Fewer Notices: ModIt no longer warns about required downloads from other sites, such as Visual C++.
+- Matching Files [Skyrim]: Install picks the Nexus file made for your Skyrim version when the page says which one that is.
+
+### Fixes
+- Behavior Data Injector [Skyrim]: Installing it also gets Universal Support, the build for Skyrim 1.6 and later.
+- Removing Tools: Remove on the Tools page also takes the tool's mod out of the modlist.
+- Required Mod Order: Required mods are now placed below the mod that needs them, so its files win.
+
 ## 2026-12-29 · Chernobylite and smarter modlists
 Version: 0.8.0-alpha
 Summary: ModIt now supports Chernobylite, gets the mods a mod needs, filters Nexus Mods and explains crashes and broken DLLs.

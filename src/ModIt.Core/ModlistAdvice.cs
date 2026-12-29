@@ -72,7 +72,7 @@ public sealed partial class ModItApp
     private static string ModAt(ProfileModRow row) => $"{row.ModName}@{row.Version}";
 
     /// <summary>
-    /// Remembers that a tool now covers the modlist's mods: it was started with them, or the user hid the reminder. The
+    /// Remembers that a tool now covers the modlist's mods: it was started with them, or nothing changed since. The
     /// reminder comes back when other mods it's for are added.
     /// </summary>
     public void MarkToolRun(string gameId, string profileName, GameTool tool)
@@ -92,16 +92,6 @@ public sealed partial class ModItApp
 
         runs[rerun.Group] = new JsonArray(mods.Select(m => (JsonNode)JsonValue.Create(ModAt(m))!).ToArray());
         WriteJson(ToolRunsFile, all);
-    }
-
-    /// <summary>Hides a tool reminder until other mods the tool is for are added.</summary>
-    public void DismissToolReminder(string gameId, string profileName, GameDiagnostic reminder)
-    {
-        var group = reminder.Code[ToolRerunCode.Length..];
-        if (TypeOf(gameId)?.Tools.FirstOrDefault(t => t.Rerun?.Group == group) is { } tool)
-        {
-            MarkToolRun(gameId, profileName, tool);
-        }
     }
 
     /// <summary>The enabled mods a group of tools works on, without the mods that are those tools.</summary>
@@ -203,12 +193,16 @@ public sealed partial class ModItApp
                 && (rows.Any(r => Library.HasStagingFile(r.StagingId, p.Root, p.Exe)) || (roots.TryGetValue(p.Root, out var root) && File.Exists(Path.Combine(root, p.Exe))))) == true;
     }
 
+    /// <summary>
+    /// Required mods on the mods' own site that the modlist lacks. Downloads from elsewhere (runtimes, other sites) are
+    /// left out: ModIt can't tell whether the PC has them, so it would only nag.
+    /// </summary>
     private List<(PageNeed Need, List<string> By)> MissingNeeds(string gameId, string profileName, IReadOnlyList<ProfileModRow> rows)
     {
         var present = RequirementCheck(gameId, profileName, rows);
         return rows.Where(r => r.Enabled).SelectMany(r => PageNeeds(r).Select(n => (Need: n, Mod: r.ModName)))
-            .Where(x => !present(x.Need))
-            .GroupBy(x => x.Need.PackageId ?? LinkName(x.Need.Name), StringComparer.OrdinalIgnoreCase)
+            .Where(x => x.Need.PackageId is not null && !present(x.Need))
+            .GroupBy(x => x.Need.PackageId!, StringComparer.OrdinalIgnoreCase)
             .Select(g => (g.First().Need, g.Select(x => x.Mod).Distinct(StringComparer.OrdinalIgnoreCase).ToList()))
             .OrderByDescending(x => x.Item2.Count).ThenBy(x => x.Need.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
@@ -289,17 +283,11 @@ public sealed partial class ModItApp
                 RememberPageRequires(row, sourcePluginId, requirements);
             }
 
-            foreach (var r in requirements.Where(r => r.Notes is null || !Optional().IsMatch(r.Notes)))
+            foreach (var r in requirements.Where(r => r.PackageId is not null && (r.Notes is null || !Optional().IsMatch(r.Notes))))
             {
                 var need = new PageNeed(r.Name, r.PackageId, r.Url, sourcePluginId);
-                if (!seen.Add(r.PackageId ?? r.Name) || RequirementCheck(gameId, profileName, Library.ListProfileMods(ResolveProfile(gameId, profileName).Id))(need))
+                if (!seen.Add(r.PackageId!) || RequirementCheck(gameId, profileName, Library.ListProfileMods(ResolveProfile(gameId, profileName).Id))(need))
                 {
-                    continue;
-                }
-
-                if (r.PackageId is null)
-                {
-                    failed.Add(new RequirementNotInstalled(need, "It's on another site."));
                     continue;
                 }
 
@@ -312,9 +300,14 @@ public sealed partial class ModItApp
                 try
                 {
                     progress?.Report(new JobProgress("install", installed.Count, installed.Count + queue.Count + 1, r.Name));
-                    InstallFromSource(gameId, sourcePluginId, r.PackageId, null, profileName, progress, cancellationToken);
+                    var added = InstallFromSource(gameId, sourcePluginId, r.PackageId!, null, profileName, progress, cancellationToken).Steps[^1].PackageId;
+                    if (!r.Over)
+                    {
+                        PlaceBelow(gameId, profileName, added, id); // so the mod that needs it wins where both have a file
+                    }
+
                     installed.Add(r.Name);
-                    queue.Enqueue(r.PackageId);
+                    queue.Enqueue(r.PackageId!);
                 }
                 catch (ModItException ex)
                 {
@@ -325,6 +318,16 @@ public sealed partial class ModItApp
         }
 
         return new RequirementsResult(installed, failed);
+    }
+
+    private void PlaceBelow(string gameId, string profileName, string mod, string above)
+    {
+        var names = Library.ListProfileMods(ResolveProfile(gameId, profileName).Id).Select(r => r.ModName).ToList();
+        int At(string name) => names.FindIndex(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+        if (At(above) is >= 0 and var target && At(mod) > target)
+        {
+            MoveMod(gameId, profileName, mod, target);
+        }
     }
 
     // ------------------------------------------------------------------ the game's logs

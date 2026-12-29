@@ -50,7 +50,7 @@
                   <Button Classes="subtle" Content="Folder" Margin="0,4,8,4" IsVisible="{Binding HasOwnCopy}"
                           Command="{Binding $parent[UserControl].((vm:ToolsViewModel)DataContext).OpenFolderCommand}" CommandParameter="{Binding}"
                           AutomationProperties.Name="{Binding Name, StringFormat='Open the folder of {0}'}" />
-                  <Button Classes="subtle" Content="Remove" Margin="0,4,8,4" IsVisible="{Binding HasOwnCopy}"
+                  <Button Classes="subtle" Content="Remove" Margin="0,4,8,4" IsVisible="{Binding IsInstalled}"
                           Command="{Binding $parent[UserControl].((vm:ToolsViewModel)DataContext).RemoveCommand}" CommandParameter="{Binding}"
                           AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}" />
                   <Button Content="{Binding DownloadText}" Margin="0,4,8,4" IsVisible="{Binding HasUpdate}"

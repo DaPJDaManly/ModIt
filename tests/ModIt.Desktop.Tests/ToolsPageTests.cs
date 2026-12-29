@@ -88,9 +88,43 @@ public sealed class ToolsPageTests
         Assert.Null(env.Core.Tools.Installed(Type, sorter.Tool));
     });
 
+    /// <summary>Removing a tool takes ModIt's copy and the modlist's mod with it; other modlists keep the mod.</summary>
+    [Fact]
+    public Task Remove_TakesTheModOutOfTheModlistToo() => Ui.Run(() =>
+    {
+        var type = Type with { Tools = [Type.Tools[0] with { ModExe = ("data", "Sorter.exe") }] };
+        using var env = new DesktopTestEnv(gameTypes: new TypesOnly { GameTypes = [type] }, sources: new ToolSource());
+        Directory.CreateDirectory(Path.Combine(env.GameDir, "Data"));
+        env.Core.AddGame(type, "Test Game", env.GameDir, "tg");
+        env.Core.InstallMod("tg", env.MakeZip("sorter-mod", ("Sorter.exe", "exe"), ("readme.txt", "x")), "Sorter Mod", "1", ModIt.Installation.InstallPlan.Everything("data"));
+        foreach (var modlist in new[] { "Main", "Other" })
+        {
+            env.Core.CreateProfile("tg", modlist);
+            env.Core.AddModToProfile("tg", modlist, "Sorter Mod");
+        }
+
+        var page = new ToolsViewModel(env.Services, "tg", "Main");
+        Ui.Wait(page.LoadAsync());
+        var row = page.Tools[0];
+        env.Core.Tools.Install(type, row.Tool);
+        Ui.Wait(page.LoadAsync());
+        row = page.Tools[0];
+        Assert.True(row is { HasOwnCopy: true, ModCopy: not null });
+
+        env.Dialogs.Confirms.Enqueue(false);
+        Ui.Wait(page.RemoveCommand.ExecuteAsync(row));
+        Assert.True(row is { HasOwnCopy: true, ModCopy: not null }); // cancelled
+        env.Dialogs.Confirms.Enqueue(true);
+        Ui.Wait(page.RemoveCommand.ExecuteAsync(row));
+        Assert.False(row.IsInstalled);
+        List<string> Mods(string modlist) => env.Core.Library.ListProfileMods(env.Core.ResolveProfile("tg", modlist).Id).Select(m => m.ModName).ToList();
+        Assert.Empty(Mods("Main"));
+        Assert.Equal(["Sorter Mod"], Mods("Other"));
+    });
+
     private sealed class TypesOnly : IGameIntegrations
     {
-        public IReadOnlyList<GameTypeDescriptor> GameTypes => [Type];
+        public IReadOnlyList<GameTypeDescriptor> GameTypes { get; init; } = [Type];
 
         public bool IsAvailable(string pluginId) => true;
 

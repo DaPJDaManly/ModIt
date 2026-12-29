@@ -381,6 +381,9 @@ public sealed record GenerateFilesParams
     /// sorted load order).
     /// </summary>
     public IReadOnlyList<GeneratedFileDto> Kept { get; init; } = [];
+
+    /// <summary>The version of the game's own program (the first .exe in RequiredFiles), e.g. "1.6.1170"; null when unknown.</summary>
+    public string? GameFileVersion { get; init; }
 }
 
 public sealed record GeneratedFileDto(string RootId, string RelPath, string Content);
@@ -706,6 +709,9 @@ public sealed record RequirementDto(string Name)
     public string? Url { get; init; }
 
     public string? Notes { get; init; }
+
+    /// <summary>It replaces files of the package, so ModIt puts it above it (e.g. the build for other game versions).</summary>
+    public bool Over { get; init; }
 }
 
 public sealed record SourceSearchResult(IReadOnlyList<SourcePackageDto> Packages)

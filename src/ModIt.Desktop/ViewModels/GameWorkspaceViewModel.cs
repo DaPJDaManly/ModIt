@@ -1629,32 +1629,25 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         return false;
     }
 
-    /// <summary>Hides a problem on the Overview for good (it comes back only if it changes).</summary>
+    /// <summary>Hides a problem on the Overview for good, in this modlist (its Settings bring it back).</summary>
     [RelayCommand]
     private async Task DismissProblem(DiagnosticItemViewModel item)
     {
-        if (item.Problem is not { } problem)
+        if (item.Problem is not { } problem || SelectedProfile is not { } selected)
         {
             return;
         }
 
         var outcome = await Services.Jobs.Run("Dismiss problem", (core, _, _) =>
         {
-            if (SelectedProfile is { } selected && problem.Code.StartsWith(ModIt.Core.ModItApp.ToolRerunCode, StringComparison.Ordinal))
-            {
-                core.DismissToolReminder(_gameId, selected.Name, problem); // back when more such mods are added
-            }
-            else
-            {
-                core.DismissProblem(_gameId, problem);
-            }
-
+            core.DismissProblem(_gameId, selected.Name, problem);
             return true;
         });
         if (outcome.Succeeded)
         {
             Diagnostics.Remove(item);
             OnPropertyChanged(nameof(HasDiagnostics));
+            ShowDismissals();
         }
     }
 
@@ -1796,7 +1789,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
 
         var profile = selected.Name;
-        var updates = Mods.Where(m => m.HasUpdate).ToList();
+        var updates = Mods.Where(m => m.HasUpdate && (askedByUser || !Services.Core.AreModUpdatesDismissed(_gameId, profile, m.Name))).ToList();
         var fresh = updates.Where(m => UpdatePrompts.FirstTime($"mod|{_gameId}|{profile}|{m.Name}|{m.UpdateVersion}")).ToList();
         if (updates.Count == 0 || (!askedByUser && fresh.Count == 0))
         {
@@ -1810,12 +1803,21 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                       + (installable.Count > 0 ? "\n\nUpdate them now? Deploy afterwards to apply them to the game." : "");
         if (installable.Count == 0)
         {
-            await Services.Dialogs.ShowInfoAsync("Updates available", message, "Close");
+            if (await Services.Dialogs.ChooseAsync("Updates available", message, ["Close", UpdatePrompts.DontNotify]) == 1)
+            {
+                await DismissUpdatesAsync(profile, updates);
+            }
+
             return;
         }
 
         var choice = await Services.Dialogs.ChooseAsync("Updates available", message,
-            [installable.Count == 1 ? $"Update {installable[0].Title}" : $"Update all {installable.Count}", "Not now"]);
+            [installable.Count == 1 ? $"Update {installable[0].Title}" : $"Update all {installable.Count}", "Not now", UpdatePrompts.DontNotify]);
+        if (choice == 2)
+        {
+            await DismissUpdatesAsync(profile, updates);
+        }
+
         if (choice != 0)
         {
             return;
@@ -1835,6 +1837,18 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             Services.Notifications.Show(NotificationLevel.Success, done == 1 ? "1 mod updated" : $"{done} mods updated", "Deploy to apply.");
             await RefreshProfileAsync();
         }
+    }
+
+    /// <summary>No more update notices for these mods in this modlist. Their cards still say when a version is out.</summary>
+    private async Task DismissUpdatesAsync(string profile, IReadOnlyList<ModRowViewModel> mods)
+    {
+        var hidden = mods.Select(m => (m.Name, m.Title)).ToList();
+        await Services.Jobs.Run("Dismiss update notices", (core, _, _) =>
+        {
+            hidden.ForEach(m => core.DismissModUpdates(_gameId, profile, m.Name, m.Title));
+            return true;
+        });
+        ShowDismissals();
     }
 
     /// <summary>The cards' site details, then (when a newer version of a mod is out that wasn't offered yet) the update question.</summary>
@@ -1887,7 +1901,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     /// <summary>The launch program warning for a modlist (unless dismissed), and the fixes ModIt can do for it.</summary>
     private (GameDiagnostic? Problem, IReadOnlyList<GameDiagnosticAction> Fixes) LaunchProblem(string profile, GeneratedFiles? generated) =>
-        Services.Core.LaunchProgramProblem(_gameId, profile, generated) is { } p && !Services.Core.IsDismissed(_gameId, p)
+        Services.Core.LaunchProgramProblem(_gameId, profile, generated) is { } p && !Services.Core.IsDismissed(_gameId, profile, p)
             ? (p, p.Actions.Where(a => Services.Core.CanApply(_gameId, profile, a)).ToList())
             : (null, []);
 
@@ -2388,7 +2402,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             var doable = profile is null
                 ? []
                 : problems.SelectMany(d => d.Actions).Distinct().Where(a => core.CanApply(_gameId, profile.Name, a)).ToHashSet();
-            var dismissed = problems.Where(d => core.IsDismissed(_gameId, d)).ToHashSet();
+            var dismissed = profile is null ? [] : problems.Where(d => core.IsDismissed(_gameId, profile.Name, d)).ToHashSet();
             var deployedFiles = core.Library.GetDeployedFiles(inst.Id).Count;
             var originals = core.Library.GetBaselines(inst.Id).Count;
             var names = rows.ToDictionary(r => r.StagingUid, r => r.ModName);
@@ -2475,6 +2489,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             LoadOrder.Add($"{index:X2}  {plugin}");
         }
 
+        ShowDismissals();
         _generated = data.preview?.Generated;
         foreach (var d in data.problems.Where(d => !data.dismissed.Contains(d)))
         {

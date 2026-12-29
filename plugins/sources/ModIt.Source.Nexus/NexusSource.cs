@@ -174,17 +174,38 @@ public sealed partial class NexusSource : SourcePlugin
             WebsiteUrl = $"https://www.nexusmods.com/{domain}/mods/{modId}",
             IconUrl = Https(node["thumbnailUrl"]),
             Images = PicturesOf(node),
-            Requirements = node["modRequirements"] is JsonObject requirements ? RequirementsOf(requirements, node["game"]?["id"]?.ToString(), domain) : null,
+            Requirements = node["modRequirements"] is JsonObject requirements ? RequirementsOf(requirements, node["game"]?["id"]?.ToString(), domain, OtherBuildOf(domain, node["modId"]?.ToString())) : null,
         };
     }
+
+    /// <summary>
+    /// Skyrim mods whose own file is only for 1.5.97 (as it says), and the mod that has the build for every other version,
+    /// which goes over it. Checked on their pages.
+    /// </summary>
+    private static readonly Dictionary<string, (int Id, string Name)> OtherBuilds = new()
+    {
+        ["78146"] = (78159, "Behavior Data Injector Universal Support"),
+        ["72014"] = (77285, "SCAR AE Support"),
+        ["63057"] = (77350, "Detection Meter - AE Support"),
+    };
+
+    private static RequirementDto? OtherBuildOf(string domain, string? modId) =>
+        domain == "skyrimspecialedition" && modId is not null && OtherBuilds.TryGetValue(modId, out var build)
+            ? new RequirementDto(build.Name) { PackageId = PackageIdFor(build.Name, build.Id), Url = $"https://www.nexusmods.com/{domain}/mods/{build.Id}", Over = true }
+            : null;
 
     /// <summary>
     /// The requirements a mod's page lists: mods on Nexus for the same game by package id (so ModIt can tell whether they're
     /// installed), and the rest (another game's page, or a site outside Nexus) by link. Adult-only pages aren't named.
     /// </summary>
-    private static List<RequirementDto> RequirementsOf(JsonObject requirements, string? gameId, string domain)
+    private static List<RequirementDto> RequirementsOf(JsonObject requirements, string? gameId, string domain, RequirementDto? otherBuild)
     {
         var result = new List<RequirementDto>();
+        if (otherBuild is not null)
+        {
+            result.Add(otherBuild);
+        }
+
         foreach (var r in requirements["nexusRequirements"]?["nodes"]?.AsArray() ?? [])
         {
             if (r is null || Text(r["modName"]) is not { } name)
@@ -469,7 +490,10 @@ public sealed partial class NexusSource : SourcePlugin
                 node["size_in_bytes"] is JsonValue s && s.TryGetValue<long>(out var bytes) && bytes > 0 ? bytes
                     : node["size_kb"] is JsonValue k && k.TryGetValue<long>(out var kb) && kb > 0 ? kb * 1024 : null,
                 FileName(node["file_name"]) ?? $"{modId}-{fileId}.zip",
-                node["uploaded_timestamp"] is JsonValue t && t.TryGetValue<long>(out var at) ? at : 0));
+                node["uploaded_timestamp"] is JsonValue t && t.TryGetValue<long>(out var at) ? at : 0)
+            {
+                Description = node["description"] is JsonValue d && d.TryGetValue<string>(out var about) && about.Length <= 200_000 ? about : null,
+            });
         }
 
         return InOrder(files, f => f).ToList();
@@ -483,6 +507,8 @@ public sealed partial class NexusSource : SourcePlugin
         /// of one mod can share a version (a main file and its optional files).
         /// </summary>
         public string Token => $"{SafeVersion(Version)}+f{FileId.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+
+        public string? Description { get; init; }
 
         public string Label => $"{Name}{(Version.Length > 0 ? $" {Version}" : "")} · {CategoryLabel(Category)}";
     }
@@ -622,26 +648,52 @@ public sealed partial class NexusSource : SourcePlugin
     /// The files a package id stands for: for an extra file, the uploads under its name; for a mod, its main files and
     /// their old versions (every file when it has no main file).
     /// </summary>
-    private static List<NexusFile> FilesFor(string packageId, IReadOnlyList<NexusFile> files)
+    private static List<NexusFile> FilesFor(string packageId, IReadOnlyList<NexusFile> files, string? gameVersion)
     {
+        if (OtherBuilds.ContainsKey(ModIdOf(packageId).ToString(System.Globalization.CultureInfo.InvariantCulture)))
+        {
+            gameVersion = null; // its main file, with the other build over it
+        }
+
+        // Main files for the user's game version first, then ones that don't say, then old versions made for it.
+        int Rank(NexusFile f) => (f.Category == "MAIN", GameVersionFit.Of(f.Name, f.Description, gameVersion)) switch
+        {
+            (true, GameVersionFit.Fit.Yes) => 0,
+            (true, GameVersionFit.Fit.Unknown) => 1,
+            (false, GameVersionFit.Fit.Yes) => 2,
+            (true, _) => 3,
+            (_, GameVersionFit.Fit.Unknown) => 4,
+            _ => 5,
+        };
+
         if (ExtraSlugOf(packageId) is { } slug)
         {
             return files.Where(f => string.Equals(ExtraSlug(f), slug, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
-        return files.Any(f => f.Category == "MAIN") ? files.Where(f => !IsExtra(f)).ToList() : files.ToList();
+        return files.Any(f => f.Category == "MAIN") ? files.Where(f => !IsExtra(f)).OrderBy(Rank).ToList() : files.ToList();
     }
 
     public override async Task<SourceVersionsResult> VersionsAsync(SourceVersionsParams request, CancellationToken cancellationToken)
     {
-        var files = FilesFor(request.PackageId, await FilesAsync(DomainOf(request.GameKey), ModIdOf(request.PackageId), cancellationToken));
+        var version = GameVersionIn(request.GameKey, request.Context);
+        var files = FilesFor(request.PackageId, await FilesAsync(DomainOf(request.GameKey), ModIdOf(request.PackageId), cancellationToken), version);
         var shown = files.Take(50).ToList();
-        return new SourceVersionsResult(shown.Select(f => f.Token).ToList()) { Labels = shown.Select(f => (string?)f.Label).ToList() };
+        return new SourceVersionsResult(shown.Select(f => f.Token).ToList()) { Labels = shown.Select(f => (string?)(GameVersionFit.Of(f.Name, f.Description, version) switch
+        {
+            GameVersionFit.Fit.Yes => $"{f.Label} · for your game version",
+            GameVersionFit.Fit.No => $"{f.Label} · for another game version",
+            _ => f.Label,
+        })).ToList() };
     }
+
+    /// <summary>The user's game version, for the game whose files are made for particular ones.</summary>
+    private static string? GameVersionIn(string gameKey, IReadOnlyDictionary<string, string>? context) =>
+        DomainOf(gameKey) == "skyrimspecialedition" ? context?.GetValueOrDefault("gameFileVersion") : null;
 
     public override async Task<SourceReleaseDto> ResolveAsync(SourceResolveParams request, CancellationToken cancellationToken)
     {
-        var file = await PickAsync(request.GameKey, request.PackageId, request.Version, cancellationToken);
+        var file = await PickAsync(request.GameKey, request.PackageId, request.Version, request.Context, cancellationToken);
         return new SourceReleaseDto(request.PackageId, file.Token, [], file.Size); // Nexus doesn't list requirements in a form ModIt can install
     }
 
@@ -649,7 +701,7 @@ public sealed partial class NexusSource : SourcePlugin
     {
         var domain = DomainOf(request.GameKey);
         var modId = ModIdOf(request.PackageId);
-        var file = await PickAsync(request.GameKey, request.PackageId, request.Version, cancellationToken);
+        var file = await PickAsync(request.GameKey, request.PackageId, request.Version, request.Context, cancellationToken);
 
         // Premium members get a link straight away; anyone else needs the one-time key from the site's
         // "Mod Manager Download" button (an nxm:// link), passed in the context.
@@ -675,8 +727,8 @@ public sealed partial class NexusSource : SourcePlugin
     [GeneratedRegex(@"^[A-Za-z0-9_-]{1,100}$")]
     private static partial Regex NxmValue();
 
-    /// <summary>The file a version names, or with none, the mod's main file (the one Nexus marks primary, else the newest).</summary>
-    private async Task<NexusFile> PickAsync(string gameKey, string packageId, string? version, CancellationToken cancellationToken)
+    /// <summary>The file a version names, or with none, the mod's main file: one made for the user's game version, else the one Nexus marks primary, else the newest.</summary>
+    private async Task<NexusFile> PickAsync(string gameKey, string packageId, string? version, IReadOnlyDictionary<string, string>? context, CancellationToken cancellationToken)
     {
         var files = await FilesAsync(DomainOf(gameKey), ModIdOf(packageId), cancellationToken);
         if (FileIdOf(version) is long wanted)
@@ -685,7 +737,7 @@ public sealed partial class NexusSource : SourcePlugin
                    ?? throw new RpcErrorException(RpcErrorCodes.ApplicationError, "That file is no longer available on Nexus Mods (it may have been archived or removed).", "MIT-SOURCE-NOT-FOUND");
         }
 
-        var own = FilesFor(packageId, files); // main files first, the primary one on top
+        var own = FilesFor(packageId, files, GameVersionIn(gameKey, context));
         return own.FirstOrDefault()
                ?? throw new RpcErrorException(RpcErrorCodes.ApplicationError, "This mod has no files to download on Nexus Mods.", "MIT-SOURCE-NOT-FOUND");
     }

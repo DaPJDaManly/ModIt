@@ -77,7 +77,7 @@ public sealed partial class GameWorkspaceViewModel
             doable.Select((a, i) => new DiagnosticActionViewModel(a, i == 0)).ToList()) { Problem = d };
 
     private List<DiagnosticItemViewModel> Items(string profile, IEnumerable<GameDiagnostic> problems) =>
-        problems.Where(p => !Services.Core.IsDismissed(_gameId, p))
+        problems.Where(p => !Services.Core.IsDismissed(_gameId, profile, p))
             .Select(p => Item(p, p.Actions.Where(a => Services.Core.CanApply(_gameId, profile, a)).ToList())).ToList();
 
     /// <summary>
@@ -131,6 +131,34 @@ public sealed partial class GameWorkspaceViewModel
         }
 
         _toolReminders = (profile, now);
+    }
+
+    // ------------------------------------------------------------------ dismissed notices
+
+    /// <summary>What the user hid in this modlist (Settings lists it, to bring back).</summary>
+    public ObservableCollection<DismissedNotice> Dismissals { get; } = [];
+
+    public bool HasDismissals => Dismissals.Count > 0;
+
+    private void ShowDismissals()
+    {
+        Dismissals.Clear();
+        foreach (var notice in SelectedProfile is { } p ? Services.Core.Dismissed(_gameId, p.Name) : [])
+        {
+            Dismissals.Add(notice);
+        }
+
+        OnPropertyChanged(nameof(HasDismissals));
+    }
+
+    [RelayCommand]
+    private async Task RestoreDismissal(DismissedNotice notice)
+    {
+        if (SelectedProfile is { } selected
+            && (await Services.Jobs.Run("Show notice again", (core, _, _) => { core.RestoreDismissed(_gameId, selected.Name, notice); return true; })).Succeeded)
+        {
+            await RefreshProfileAsync();
+        }
     }
 
     // ------------------------------------------------------------------ required mods that couldn't be added
@@ -273,9 +301,12 @@ public sealed partial class GameWorkspaceViewModel
         CrashLogger = logs.CrashLogger;
         OnPropertyChanged(nameof(HasCrashLogs));
         OnPropertyChanged(nameof(CrashText));
-        for (var i = 0; i < items.Count; i++)
+        // What the mods' files already say (a plugin for another game version) isn't repeated from the log.
+        var shown = Diagnostics.Select(d => d.Message).ToHashSet(StringComparer.Ordinal);
+        var at = 0;
+        foreach (var item in items.Where(i => !shown.Contains(i.Message)))
         {
-            Diagnostics.Insert(i, items[i]);
+            Diagnostics.Insert(at++, item);
         }
 
         OnPropertyChanged(nameof(HasDiagnostics));

@@ -172,7 +172,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
         Updated = p.Updated,
         Requirements = p.Requirements?
             .Where(r => r is not null && r.Name is { Length: > 0 and <= 200 })
-            .Select(r => new ModRequirement(r.Name, r.PackageId is { Length: > 0 and <= 200 } id ? id : null, HttpsUrl(r.Url), r.Notes is { Length: > 0 } n ? (n.Length > 500 ? n[..500] + "…" : n) : null))
+            .Select(r => new ModRequirement(r.Name, r.PackageId is { Length: > 0 and <= 200 } id ? id : null, HttpsUrl(r.Url), r.Notes is { Length: > 0 } n ? (n.Length > 500 ? n[..500] + "…" : n) : null) { Over = r.Over })
             .Take(50).ToList(),
     };
 

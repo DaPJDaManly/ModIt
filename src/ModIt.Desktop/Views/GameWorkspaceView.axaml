@@ -159,12 +159,10 @@
                 <Border Classes="callout" Classes.danger="{Binding IsError}" Classes.warning="{Binding IsWarning}" Margin="0,0,0,8">
                   <StackPanel Spacing="10">
                     <Grid ColumnDefinitions="Auto,*,Auto">
-                      <Button Grid.Column="2" Classes="icon" VerticalAlignment="Top" Margin="8,-6,-8,0"
-                              ToolTip.Tip="Dismiss: hide this problem from now on (it comes back only if it changes)"
+                      <Button Grid.Column="2" Classes="subtle" Content="Dismiss" VerticalAlignment="Top" Margin="8,-4,-8,0"
+                              ToolTip.Tip="Don't show or notify about this again in this modlist. Settings → Dismissals brings it back."
                               AutomationProperties.Name="Dismiss this problem"
-                              Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).DismissProblemCommand}" CommandParameter="{Binding}">
-                        <PathIcon Data="{StaticResource IconClose}" Width="12" Height="12" />
-                      </Button>
+                              Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).DismissProblemCommand}" CommandParameter="{Binding}" />
                       <PathIcon Data="{StaticResource IconWarning}" Width="18" Height="18" Margin="0,1,12,0" VerticalAlignment="Top"
                                 Foreground="{DynamicResource DangerBrush}" IsVisible="{Binding IsError}" />
                       <PathIcon Data="{StaticResource IconWarning}" Width="18" Height="18" Margin="0,1,12,0" VerticalAlignment="Top"
@@ -659,6 +657,28 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+
+          <!-- Notices the user hid in this modlist, to bring back. -->
+          <StackPanel Spacing="12">
+            <StackPanel Spacing="3">
+              <TextBlock Classes="heading" Text="Dismissals" />
+              <TextBlock Classes="caption" TextWrapping="Wrap" Text="Problems, warnings and update notices you dismissed in this modlist. They stay hidden until you show them again." />
+            </StackPanel>
+            <TextBlock Classes="muted" Text="Nothing dismissed." IsVisible="{Binding !HasDismissals}" />
+            <Border Classes="surface" Padding="20,8" IsVisible="{Binding HasDismissals}">
+              <ItemsControl ItemsSource="{Binding Dismissals}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="core:DismissedNotice">
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,4">
+                      <TextBlock Text="{Binding Message}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                      <Button Grid.Column="1" Classes="subtle" Content="Show again" Margin="16,0,-8,0" AutomationProperties.Name="{Binding Message, StringFormat='Show again: {0}'}"
+                              Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).RestoreDismissalCommand}" CommandParameter="{Binding}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Border>
+          </StackPanel>
 
           <!-- Modlist folders: each modlist plays from its own copy of the game folder, so the store's stays unmodded. -->
           <Border Classes="card" IsVisible="{Binding SupportsModlistFolders}">

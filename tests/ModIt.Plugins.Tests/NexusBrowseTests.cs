@@ -109,6 +109,49 @@ public sealed class NexusBrowseTests : IAsyncDisposable
         Assert.Equal(request.Body, _web.Requests.Last().Body);
     }
 
+    /// <summary>
+    /// Of several main files, the one made for the user's game version is installed, not the one Nexus marks primary; an old
+    /// version is taken when the main file is for another version. Without a known game version, Nexus' order stays.
+    /// </summary>
+    [Theory]
+    [InlineData("1.6.1170", "4.6+f2")]
+    [InlineData("1.5.97", "3.9+f1")]
+    [InlineData("1.7.104", "4.8+f4")]
+    [InlineData("1.6.1179", "4.6+f3")]
+    [InlineData("1.6.640", "4.3+f5")]
+    [InlineData(null, "4.8+f4")]
+    public void TheFileForTheGameVersion_IsChosen(string? game, string expected)
+    {
+        var (_, sources) = Start("my-secret-key");
+        static string F(int id, string category, string name, string version, string about, bool primary = false) =>
+            $$"""{"file_id":{{id}},"name":"{{name}}","version":"{{version}}","category_name":"{{category}}","is_primary":{{(primary ? "true" : "false")}},"size_in_bytes":5,"file_name":"f{{id}}.7z","uploaded_timestamp":{{1600000000 + id}},"description":"{{about}}"}""";
+        _web.V1Answer = (HttpStatusCode.OK, $$"""{"files":[{{string.Join(",",
+            F(1, "MAIN", "Util SE", "3.9", "Version 3.9 for SKSE64 2.0.20 &amp; Skyrim 1.5.97"),
+            F(2, "MAIN", "Util AE SE", "4.6", "Version 4.6 for SKSE 2.2.6, Skyrim 1.6.1170, &amp; Address Library AE<br />"),
+            F(3, "MAIN", "Util GOG", "4.6", "Skyrim 1.6.1179(GOG)"),
+            F(4, "MAIN", "Util AE SE", "4.8", "Version 4.8 for SKSE 2.3.1, Skyrim 1.7.104.<br />Get the 1.6.640 one here: https://example.test/", primary: true),
+            F(5, "OLD_VERSION", "Util AE", "4.3", "From 1.6.317 to 1.6.640"),
+            F(6, "OLD_VERSION", "Util", "4.0", "Not for 1.6.640"))}}]}""", null);
+        var context = game is null ? null : new Dictionary<string, string> { [ModSourcesExtensions.GameFileVersionKey] = game };
+        Assert.Equal(expected, sources.Resolve(Source, Skyrim, "13048", null, CancellationToken.None, context).Version);
+        var versions = sources.Versions(Source, Skyrim, "13048", CancellationToken.None, context);
+        Assert.Equal(expected, versions[0].Version);
+        Assert.Equal(game is not null, versions[0].Label!.EndsWith(" · for your game version", StringComparison.Ordinal));
+    }
+
+    /// <summary>A mod whose file is only for 1.5.97 lists the mod with the build for other versions, which goes over it.</summary>
+    [Fact]
+    public void ABuildInAnotherMod_IsRequired_OverTheMod()
+    {
+        var (_, sources) = Start();
+        _web.Answer = (HttpStatusCode.OK, """
+            {"data":{"legacyModsByDomain":{"nodes":[{"modId":78146,"name":"Behavior Data Injector","category":"x","version":"v0.13","adultContent":false,"game":{"id":1704,"domainName":"skyrimspecialedition"},
+             "modRequirements":{"nexusRequirements":{"nodes":[{"modId":"32444","modName":"Address Library","notes":"","url":"","gameId":"1704","externalRequirement":false}]}}}]}}}
+            """);
+        var needs = Assert.Single(sources.Packages(Source, Skyrim, ["Behavior-Data-Injector-78146"], CancellationToken.None)).Requirements!;
+        Assert.Equal([("Behavior-Data-Injector-Universal-Support-78159", true), ("Address-Library-32444", false)], needs.Select(n => (n.PackageId!, n.Over)));
+    }
+
     /// <summary>Every filter reaches Nexus the way its API wants it, and adult mods only come when the user allows them.</summary>
     [Fact]
     public void Filters_BecomeNexusFilters_AndAdultModsNeedTheSetting()

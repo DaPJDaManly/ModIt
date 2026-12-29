@@ -98,12 +98,19 @@ public sealed record SourcePackage(
 }
 
 /// <summary>A requirement a package's page lists: by package id on the same source, or a link (https) to elsewhere.</summary>
-public sealed record ModRequirement(string Name, string? PackageId, string? Url, string? Notes);
+public sealed record ModRequirement(string Name, string? PackageId, string? Url, string? Notes)
+{
+    /// <summary>It replaces files of the package, so it goes above it (e.g. the build for other game versions).</summary>
+    public bool Over { get; init; }
+}
 
 public static class ModSourcesExtensions
 {
     /// <summary>Context key for a search the user asked to refresh: the source answers from the site, not from its cache.</summary>
     public const string FreshKey = "modit.fresh";
+
+    /// <summary>Context key: the version of the game's program ("1.6.1170"), to choose files made for it.</summary>
+    public const string GameFileVersionKey = "gameFileVersion";
 
     /// <summary>Context key set to "1" when the user allows adult mods; without it, sources leave them out.</summary>
     public const string AdultKey = "adult";

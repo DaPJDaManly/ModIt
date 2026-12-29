@@ -392,6 +392,15 @@ public sealed class SkyrimSEGame : GamePlugin
             diagnostics.Add(new DiagnosticDto("info", "SKY-SKSE-LAUNCH", "SKSE is installed: Play starts the game through skse64_loader.exe, so SKSE plugins load."));
         }
 
+        // SKSE plugins made for another game version: SKSE would refuse them at the next start.
+        if (Version.TryParse(request.GameFileVersion, out var gameVersion))
+        {
+            var dlls = request.Files.Where(f => f.RootId == "data" && SkyrimLogs.IsPluginPath(f.RelPath)).DistinctBy(f => f.RelPath, StringComparer.OrdinalIgnoreCase).ToList();
+            var plugins = await SksePlugin.ReadAllAsync(Host, data, dlls.Select(d => d.RelPath).ToList(), cancellationToken);
+            diagnostics.AddRange(SkyrimLogs.WrongVersion(dlls.Where(d => plugins.TryGetValue(d.RelPath, out var p) && SksePlugin.IsForAnotherVersion(p, gameVersion))
+                .Select(d => (d.RelPath[(d.RelPath.LastIndexOf('/') + 1)..], d.ModName)).ToList(), $"Skyrim {gameVersion}"));
+        }
+
         // Written the way the sorting tool does (no comment), so its order is still known next time.
         var newLine = sorted is null ? "\r\n" : "\n";
         var text = new StringBuilder(sorted is null ? "# This file is used by Skyrim to keep track of your downloaded content.\r\n# Please do not modify this file.\r\n" : "");

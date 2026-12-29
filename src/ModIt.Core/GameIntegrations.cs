@@ -131,6 +131,9 @@ public sealed record GenerationContext(
 
     /// <summary>The layout's profile files as this modlist last had them, with changes tools made since.</summary>
     public IReadOnlyList<GeneratedFile> Kept { get; init; } = [];
+
+    /// <summary>The version of the game's own program, e.g. "1.6.1170"; null when it isn't known.</summary>
+    public string? GameFileVersion { get; init; }
 }
 
 /// <summary>An original file ModIt backed up (BlobPath) that returns to RootId/PathKey when the deployed file there goes.</summary>

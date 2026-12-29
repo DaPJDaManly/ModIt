@@ -8,6 +8,9 @@ namespace ModIt.Desktop.Services;
 /// </summary>
 public static class UpdatePrompts
 {
+    /// <summary>The choice that hides an update notice for good (Settings on the modlist brings it back).</summary>
+    public const string DontNotify = "Don't notify me again";
+
     private static readonly HashSet<string> Offered = new(StringComparer.Ordinal);
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
@@ -44,12 +47,17 @@ public static class UpdatePrompts
             }
 
             var updated = 0;
-            foreach (var update in updates.Where(u => FirstTime($"modlist|{u.GameId}|{u.ProfileName}|{u.NewVersion}")))
+            foreach (var update in updates.Where(u => !services.Core.AreModlistUpdatesDismissed(u.GameId, u.ProfileName) && FirstTime($"modlist|{u.GameId}|{u.ProfileName}|{u.NewVersion}")))
             {
                 var choice = await services.Dialogs.ChooseAsync($"\"{update.Followed.Name}\" was updated",
                     $"Version {update.NewVersion} of the shared modlist \"{update.Followed.Name}\" is out (yours, \"{update.ProfileName}\", is version {update.Followed.Version}).\n\n" +
                     "Update it now? Its mods are installed, updated or taken out to match, in its order. Deploy afterwards to apply it to the game.",
-                    ["Update now", "Not now"]);
+                    ["Update now", "Not now", DontNotify]);
+                if (choice == 2)
+                {
+                    await Task.Run(() => services.Core.DismissModlistUpdates(update.GameId, update.ProfileName, update.Followed.Name));
+                }
+
                 if (choice != 0)
                 {
                     continue;

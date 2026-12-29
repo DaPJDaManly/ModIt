@@ -122,6 +122,76 @@ public sealed class SkyrimTests : IAsyncDisposable
         core.AddModToProfile("skyrimse", "Main", name);
     }
 
+    /// <summary>A .dll with the exports SKSE looks for; versions: what its version data says it's for (null: none).</summary>
+    private static byte[] SkseDll(bool query, uint[]? versions, uint independence = 0)
+    {
+        var file = new byte[0x200 + 0x600];
+        void U32(int at, uint v) => BitConverter.GetBytes(v).CopyTo(file, at);
+        void U16(int at, ushort v) => BitConverter.GetBytes(v).CopyTo(file, at);
+        U16(0, 0x5A4D);
+        U32(0x3C, 0x80);
+        U32(0x80, 0x4550);
+        U16(0x86, 1); // one section
+        U16(0x94, 240);
+        U16(0x98, 0x20B);
+        U32(0x98 + 112, 0x1000);
+        U32(0x98 + 116, 0x200);
+        const int Section = 0x98 + 240;
+        U32(Section + 12, 0x1000);
+        U32(Section + 16, 0x600);
+        U32(Section + 20, 0x200);
+        var names = new List<(string Name, uint Rva)> { ("Other", 0x1300) };
+        if (query)
+        {
+            names.Add(("SKSEPlugin_Query", 0x1300));
+        }
+
+        if (versions is not null)
+        {
+            names.Add(("SKSEPlugin_Version", 0x1200));
+            U32(0x400, 1);
+            U32(0x400 + 776, independence);
+            for (var i = 0; i < versions.Length; i++)
+            {
+                U32(0x400 + 780 + i * 4, versions[i]);
+            }
+        }
+
+        U32(0x200 + 24, (uint)names.Count);
+        U32(0x200 + 28, 0x1040);
+        U32(0x200 + 32, 0x1060);
+        U32(0x200 + 36, 0x1080);
+        for (var i = 0; i < names.Count; i++)
+        {
+            U32(0x240 + i * 4, names[i].Rva);
+            U32(0x260 + i * 4, (uint)(0x1100 + i * 32));
+            U16(0x280 + i * 2, (ushort)i);
+            Encoding.ASCII.GetBytes(names[i].Name).CopyTo(file, 0x300 + i * 32);
+        }
+
+        return file;
+    }
+
+    /// <summary>SKSE plugins for another game version are named before the game is started, from the files themselves.</summary>
+    [Fact]
+    public void SksePlugins_ForAnotherGameVersion_AreNamedBeforePlaying()
+    {
+        var (core, _, _) = Start(modlistFolders: true);
+        const uint V1170 = 1u << 24 | 6u << 16 | 1170u << 4, V640 = 1u << 24 | 6u << 16 | 640u << 4;
+        var a = Path.Combine(_root, "a");
+        Directory.CreateDirectory(a);
+        Add(core, "Mods", ZipTo(Path.Combine(a, "m.zip"),
+            ("SKSE/Plugins/Old.dll", SkseDll(query: true, null)), ("SKSE/Plugins/Exact.dll", SkseDll(false, [V640, V1170])), ("SKSE/Plugins/Other.dll", SkseDll(true, [V640])),
+            ("SKSE/Plugins/AnyVersion.dll", SkseDll(true, [], independence: 5)), ("SKSE/Plugins/NotAPlugin.dll", Text("MZ")), ("SKSE/Plugins/sub/Old.dll", SkseDll(true, null))));
+        List<string> Wrong() => core.PreviewDeploy("skyrimse", "Main").Generated!.Diagnostics.Where(d => d.Code == "SKY-DLL").Select(d => d.Message).Order(StringComparer.Ordinal).ToList();
+        Assert.Empty(Wrong()); // the test's SkyrimSE.exe has no version: nothing is claimed
+
+        core.ReadFileVersion = _ => "1.6.1170";
+        Assert.Equal(["Old.dll from Mods isn't made for Skyrim 1.6.1170, so it won't load.", "Other.dll from Mods isn't made for Skyrim 1.6.1170, so it won't load."], Wrong());
+        core.ReadFileVersion = _ => "1.5.97";
+        Assert.Equal(["Exact.dll from Mods isn't made for Skyrim 1.5.97, so it won't load."], Wrong());
+    }
+
     /// <summary>
     /// SKSE's log and crash logs, through the sandboxed plugin: each .dll that didn't load is matched to its mod with why
     /// and what to do; helper libraries and mods installed since are left alone; the crash names the mod it happened in.
@@ -161,8 +231,8 @@ public sealed class SkyrimTests : IAsyncDisposable
         Assert.Equal(
         [
             "Needs.dll needs Address Library for Skyrim 1.6.1170.",
-            "JContainers64.dll from JContainers didn't load: it's made for another game version than Skyrim 1.6.1170.",
-            "OldMod.dll from Old Mod didn't load: it isn't made for Skyrim 1.6.1170.",
+            "JContainers64.dll from JContainers isn't made for Skyrim 1.6.1170, so it won't load.",
+            "OldMod.dll from Old Mod isn't made for Skyrim 1.6.1170, so it won't load.",
             "Runtime.dll from Old Mod didn't load: a file it needs is missing.",
         ], read.Diagnostics.Select(d => d.Message));
         Assert.Equal(["install", "open-page"], read.Diagnostics[0].Actions.Select(x => x.Kind));

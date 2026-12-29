@@ -161,12 +161,15 @@ the tool: the tool sees exactly that modlist's mods and no other modlist's.
   BodySlide added on **Get mods** shows here too, and **Run** starts it from the modlist's own game folder.
 - **DynDOLOD/TexGen:** **Page** opens its page to get it yourself.
 - **When to run them again:** the **Overview** recommends LOOT when mods with plugins were added, and Pandora or Nemesis
-  when animation mods that need one were added, changed or removed. Running the tool from ModIt or closing the message
-  clears it until the next change.
+  when animation mods that need one were added, changed or removed. Running the tool from ModIt
+  clears it until the next change; **Dismiss** stops the reminders in that modlist.
+- **Remove** deletes ModIt's copy of a tool, and takes it out of the chosen modlist if it's there as a mod.
 - **LOOT's order is kept:** after you apply an order in LOOT, ModIt deploys that order, with newer plugins after it.
   Each modlist keeps its own.
 
 ### Skyrim: crash logs and DLLs that don't load
+
+- **Before you play:** the **Overview** names SKSE plugins whose files say they're for another version of Skyrim.
 
 - **Crash logs:** with a crash logger mod in the modlist, the **Overview** has a **Crash logs** card. It opens the latest
   logs, says which mod each crash seems to come from, and copies the text. It's a clue, not proof: the mod named isn't
@@ -212,6 +215,9 @@ folder you want as its own mod.
     words in the description, author, uploader, and smallest and largest file size, downloads and endorsements.
   - **Required mods:** **Install** also gets the mods the page lists as required (not the optional ones). Any that can't
     be downloaded in ModIt are listed with **Open page**, and stay on the **Overview** until the modlist has them.
+    Downloads from other sites (such as Visual C++) aren't mentioned; the mod's page lists them.
+  - **Skyrim versions:** when a mod has files for several versions of Skyrim, **Install** takes the one its page says is
+    for yours, and **Version…** marks which are for your version. If the page doesn't say, it takes the main file.
   - **View page** opens the mod on nexusmods.com.
   - **Files** lists every file on the mod's Files tab: main, update, optional, miscellaneous and old versions (not
     archived ones), with size, date and description. Pick one kind at the top right to narrow the list. It works without
@@ -276,6 +282,9 @@ sometimes called its profile.)
 **Deploy** makes the game folder match the modlist:
 - Files are hard-linked when possible (instant, no extra disk space), otherwise copied.
 - Before deploying, the **Overview** shows what will change and any problems the game's plugin found. For Skyrim, that includes missing masters, too many plugins, and SKSE notes.
+
+**Dismiss** on a problem or warning, or **Don't notify me again** on an update question, hides it in that modlist for
+good. The modlist's **Settings** tab lists them under **Dismissals**; **Show again** brings one back.
 
 If ModIt or your PC stops mid-operation, ModIt finds the interrupted operation at the next start and offers to undo
 it or finish it. Nothing is left half-done.

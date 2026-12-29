@@ -83,7 +83,7 @@ public sealed class WorkspaceAdviceTests
         Assert.Equal(Path.Combine(env.GameDir, "Data", "Engine", "Engine.exe"), Assert.Single(env.Dialogs.Started).ExePath);
         Assert.Empty(Reminders(env));
 
-        // More, changed or removed animation mods bring it back; dismissing it lasts until the next one.
+        // More, changed or removed animation mods bring it back, until it's dismissed; Settings lists it to show again.
         var ws = Open(env);
         Until(() => ws.Diagnostics.Count == 0, "nothing to say");
         Ui.Pump(TimeSpan.FromMilliseconds(200));
@@ -94,9 +94,16 @@ public sealed class WorkspaceAdviceTests
         Assert.Equal("Run Motion Engine again before you play: Roll needs it.", item.Message);
         Assert.Equal("Open Tools", Assert.Single(item.Actions).Label);
         Ui.Wait(ws.DismissProblemCommand.ExecuteAsync(item));
-        Assert.Empty(Reminders(env));
+        Assert.Empty(ws.Diagnostics);
         env.Core.RemoveModFromProfile("tg", "Main", "Dodge");
-        Assert.Equal(["Run Motion Engine again before you play: animation mods it was run with have changed."], Reminders(env));
+        Ui.Wait(ws.RefreshProfileAsync());
+        Ui.Pump(TimeSpan.FromMilliseconds(200));
+        Assert.Empty(ws.Diagnostics); // dismissed: not mentioned again, whatever changes
+        Assert.Single(env.Services.Notifications.History, n => n.Title == "Run a tool before you play");
+        Ui.Wait(ws.RestoreDismissalCommand.ExecuteAsync(Assert.Single(ws.Dismissals)));
+        Assert.False(ws.HasDismissals);
+        Assert.Equal("Run Motion Engine again before you play: Roll needs it.", Assert.Single(ws.Diagnostics).Message);
+        env.Core.MarkToolRun("tg", "Main", Type.Tools[1]);
 
         // The sorter, once ModIt has it: a tip when plugins came, again when more do.
         env.Core.Tools.Install(Type, Type.Tools[0]);
@@ -117,14 +124,11 @@ public sealed class WorkspaceAdviceTests
 
         // Everything can be downloaded: the mod, what it needs, and what that needs. The optional one is left out.
         Ui.Wait(ws.InstallPackageCommand.ExecuteAsync(ws.BrowseResults.Single(r => r.PackageId == "Big-Mod-10")));
-        Assert.Equal(["Base-12", "Big-Mod-10", "Lib-11"], ws.Mods.Select(m => m.Name).Order(StringComparer.Ordinal));
-        var panel = ws.Requirements!;
-        Assert.Equal(["Outside Tool"], panel.Rows.Select(r => r.Name)); // on another site: only its page
-        Assert.False(panel.Rows[0].CanGet);
-        ws.OpenRequirementPageCommand.Execute(panel.Rows[0]);
-        Assert.Equal(["https://elsewhere.example.test/tool"], env.Dialogs.OpenedPages);
-        ws.CloseOverlayCommand.Execute(null);
-        Assert.False(ws.IsShowingRequirements);
+        // What a mod needs goes below it (the mod wins shared files); a build for other game versions goes over it.
+        Assert.Equal(["Base-12", "Lib-11", "Big-Mod-10", "Big-Mod-New-Build-14"], ws.Mods.Select(m => m.Name));
+        Assert.False(ws.IsShowingRequirements); // the download on another site isn't nagged about
+        Assert.DoesNotContain(ws.Diagnostics, d => d.Message.Contains("Outside Tool", StringComparison.Ordinal));
+        Assert.Empty(env.Core.CheckDependencies("tg", "Main").Problems);
 
     });
 
@@ -138,7 +142,7 @@ public sealed class WorkspaceAdviceTests
         ws.SelectedSection = ws.Sections.Single(s => s.Kind == "browse");
         Until(() => ws.BrowseResults.Count > 0 && !ws.IsSearching, "results");
         Ui.Wait(ws.InstallPackageCommand.ExecuteAsync(ws.BrowseResults.Single(r => r.PackageId == "Big-Mod-10")));
-        Assert.Equal(["Lib", "Outside Tool"], ws.Requirements!.Rows.Select(r => r.Name));
+        Assert.Equal(["Lib", "Big Mod New Build"], ws.Requirements!.Rows.Select(r => r.Name));
         Assert.Contains("only lets your account download from its own pages", ws.Requirements.Note, StringComparison.Ordinal);
         Until(() => ws.Diagnostics.Count(d => d.Problem?.Code == ModItApp.RequirementMissing) == 2, "the Overview lists them");
         var lib = ws.Diagnostics.Single(d => d.Message == "A required mod is missing: Lib.");
@@ -160,6 +164,59 @@ public sealed class WorkspaceAdviceTests
         Ui.Wait(ws.ApplyFixCommand.ExecuteAsync(lib.Actions[0]));
         Assert.Contains(ws.Mods, m => m.Name == "Base-12"); // with what it needs in turn
         Until(() => ws.Diagnostics.All(d => d.Message != "A required mod is missing: Lib."), "got it");
+    });
+
+    /// <summary>Dismissals are each modlist's own, survive a restart, and those made for the whole game before still count.</summary>
+    [Fact]
+    public Task Dismissals_AreKeptForEachModlist_AndListedInItsSettings() => Ui.Run(() =>
+    {
+        using var env = Env(new Site());
+        env.Core.CreateProfile("tg", "Other");
+        GameDiagnostic Problem(string message, string code = "x") => new("warning", code, message);
+        File.WriteAllText(Path.Combine(env.Core.Paths.Home, "dismissed-problems.json"), """{"tg":["x\nOld problem."]}""");
+        Assert.True(env.Core.IsDismissed("tg", "Main", Problem("Old problem.")));
+
+        env.Core.DismissProblem("tg", "Main", Problem("3 more required mods are missing."));
+        env.Core.DismissModUpdates("tg", "Main", "Roll", "Roll");
+        env.Core.DismissModlistUpdates("tg", "Main", "Friends");
+        Assert.True(env.Core.IsDismissed("tg", "Main", Problem("5 more required mods are missing."))); // only the count changed
+        Assert.False(env.Core.IsDismissed("tg", "Main", Problem("Something else.")));
+        Assert.True(env.Core.AreModUpdatesDismissed("tg", "Main", "Roll") && env.Core.AreModlistUpdatesDismissed("tg", "Main"));
+        Assert.False(env.Core.AreModUpdatesDismissed("tg", "Other", "Roll") || env.Core.AreModlistUpdatesDismissed("tg", "Other"));
+        Assert.Equal(["Old problem."], env.Core.Dismissed("tg", "Other").Select(d => d.Message));
+
+        var ws = Open(env);
+        ws.SelectedSection = ws.Sections.Single(s => s.Kind == "game-settings");
+        Assert.Equal(["Updates of the shared modlist \"Friends\"", "Updates for Roll", "3 more required mods are missing.", "Old problem."], ws.Dismissals.Select(d => d.Message));
+        var window = new Avalonia.Controls.Window { Content = new Views.GameWorkspaceView { DataContext = ws }, Width = 1280, Height = 860 };
+        window.Show();
+        RenderingTests.Capture(window, "settings-dismissals");
+        RenderingTests.AssertInteractiveControlsLabelled(window, "dismissals");
+        window.Close();
+        Ui.Wait(ws.RestoreDismissalCommand.ExecuteAsync(ws.Dismissals[^1]));
+        Assert.Equal(3, ws.Dismissals.Count);
+        Assert.False(env.Core.IsDismissed("tg", "Main", Problem("Old problem.")));
+        Assert.True(env.Core.IsDismissed("tg", "Other", Problem("Old problem.")));
+    });
+
+    /// <summary>"Don't notify me again" on an update question: not asked about that mod in this modlist any more.</summary>
+    [Fact]
+    public Task UpdateNotices_CanBeDismissed() => Ui.Run(() =>
+    {
+        var site = new Site();
+        using var env = Env(site);
+        env.Core.InstallFromSource("tg", "test.site", "Base-12", null, "Main");
+        site.Latest = "2.0";
+        env.Dialogs.Choices.Enqueue(2);
+        var ws = Open(env);
+        Until(() => ws.HasDismissals, "dismissed from the question");
+        Assert.Equal("Updates for Base", Assert.Single(ws.Dismissals).Message);
+        var asked = env.Dialogs.ChooseMessages.Count;
+        site.Latest = "3.0";
+        ws = Open(env);
+        Until(() => ws.Mods.Any(m => m.HasUpdate), "the card still says so");
+        Ui.Pump(TimeSpan.FromMilliseconds(200));
+        Assert.Equal(asked, env.Dialogs.ChooseMessages.Count);
     });
 
     [Fact]
@@ -264,6 +321,8 @@ public sealed class WorkspaceAdviceTests
     {
         public List<IReadOnlyDictionary<string, string>> Contexts { get; } = [];
 
+        public string Latest { get; set; } = "1.0";
+
         public Func<string, bool> PageOnly { get; set; } = _ => false;
 
         private static SourcePackage Page(string id, string name, params ModRequirement[] needs) =>
@@ -271,7 +330,9 @@ public sealed class WorkspaceAdviceTests
 
         private static readonly SourcePackage[] All =
         [
-            Page("Big-Mod-10", "Big Mod", new("Lib", "Lib-11", "https://mods.example.test/11", null), new("Extra", "Extra-13", "https://mods.example.test/13", "Optional"), new("Outside Tool", null, "https://elsewhere.example.test/tool", null)),
+            Page("Big-Mod-10", "Big Mod", new("Lib", "Lib-11", "https://mods.example.test/11", null), new("Extra", "Extra-13", "https://mods.example.test/13", "Optional"), new("Outside Tool", null, "https://elsewhere.example.test/tool", null),
+                new("Big Mod New Build", "Big-Mod-New-Build-14", "https://mods.example.test/14", null) { Over = true }),
+            Page("Big-Mod-New-Build-14", "Big Mod New Build", new ModRequirement("Big Mod", "Big-Mod-10", "https://mods.example.test/10", null)),
             Page("Lib-11", "Lib", new ModRequirement("Base", "Base-12", "https://mods.example.test/12", null)),
             Page("Base-12", "Base"),
             Page("Adult-Mod-18", "Adult Mod") with { Nsfw = true },
@@ -317,7 +378,7 @@ public sealed class WorkspaceAdviceTests
 
         public IReadOnlyList<SourceVersion> Versions(string sourcePluginId, string gameKey, string packageId, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) => [new("1.0", null)];
 
-        public IReadOnlyList<SourcePackage> Packages(string sourcePluginId, string gameKey, IReadOnlyList<string> packageIds, CancellationToken cancellationToken) => All.Where(p => packageIds.Contains(p.PackageId)).ToList();
+        public IReadOnlyList<SourcePackage> Packages(string sourcePluginId, string gameKey, IReadOnlyList<string> packageIds, CancellationToken cancellationToken) => All.Where(p => packageIds.Contains(p.PackageId)).Select(p => p with { LatestVersion = Latest }).ToList();
 
         public ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken) => throw new NotSupportedException();
 
