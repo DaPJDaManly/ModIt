@@ -196,6 +196,7 @@ public sealed partial class ModItApp
             wanted[name] = m;
         }
 
+        var putBack = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var dir in new DirectoryInfo(mods).EnumerateDirectories())
         {
             if (dir.Name.EndsWith(Partial, StringComparison.Ordinal))
@@ -212,6 +213,12 @@ public sealed partial class ModItApp
 
             if (!wanted.TryGetValue(dir.Name, out var keep) || keep.StagingUid != marker.StagingUid)
             {
+                var kept = KeepAddedFiles(folder, dir, marker);
+                if (kept is not null && wanted.ContainsKey(dir.Name))
+                {
+                    putBack[dir.Name] = kept; // only its version changed
+                }
+
                 DeleteTree(dir.FullName); // removing links and private copies; the stored copy stays
             }
         }
@@ -263,6 +270,15 @@ public sealed partial class ModItApp
 
             WriteMarker(partial, ModMarker, new ModMarkerData(mod.ModName, mod.StagingUid, modLinked, modCopied));
             Directory.Move(partial, target);
+            if (putBack.TryGetValue(name, out var kept))
+            {
+                MoveFiles(FilesAddedTo(kept, null), target);
+                if (!Directory.EnumerateFiles(kept, "*", SearchOption.AllDirectories).Any())
+                {
+                    DeleteTree(kept);
+                }
+            }
+
             linked += modLinked;
             copied += modCopied;
         }
@@ -583,14 +599,15 @@ public sealed partial class ModItApp
 
     /// <summary>
     /// A file pattern from a game's plugin: without "/", it matches the file's name anywhere ("*.ini"); with "/", the whole
-    /// relative path ("Data/*.bsa"). "*" stays within a name.
+    /// relative path ("Data/*.bsa"). "*" stays within a name; "**" stands for any folders.
     /// </summary>
     private static FilePattern Pattern(string pattern) => new(pattern);
 
     private sealed class FilePattern(string pattern)
     {
         private readonly bool _byName = !pattern.Contains('/', StringComparison.Ordinal);
-        private readonly Regex _regex = new("^" + string.Join("/", pattern.Split('/').Select(s => Regex.Escape(s).Replace(@"\*", "[^/]*", StringComparison.Ordinal))) + "$",
+        private readonly Regex _regex = new("^" + Regex.Escape(pattern).Replace(@"\*\*/", "(?:[^/]+/)*", StringComparison.Ordinal)
+            .Replace(@"\*\*", ".*", StringComparison.Ordinal).Replace(@"\*", "[^/]*", StringComparison.Ordinal) + "$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         public bool Matches(string relPath) => _regex.IsMatch(_byName ? relPath[(relPath.LastIndexOf('/') + 1)..] : relPath);

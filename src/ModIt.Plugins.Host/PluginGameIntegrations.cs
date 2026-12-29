@@ -143,7 +143,12 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                 Rerun = t.Rerun is { } again && System.Text.RegularExpressions.Regex.IsMatch(again.Group, "^[a-z][a-z0-9-]{0,39}$") && again.Label.Length is > 0 and <= 40
                     ? new ToolRerun(again.Group, again.Label, again.Files.Where(f => f.Length is > 0 and <= 200).Take(20).ToList(),
                         again.RequiredAs.Where(n => n.Trim().Length is >= 3 and <= 80).Take(8).ToList(), again.WhenRemoved, again.Needed)
+                    {
+                        Makes = again.Makes.Select(Clean).Where(m => m.Length is > 0 and <= 200 && m.IndexOf('/') is > 0 and var at && rootIds.Contains(m[..at]) &&
+                            SafeRelative(m[(at + 1)..].Replace("*", "x", StringComparison.Ordinal)) && !m[..m.LastIndexOf('/')].Contains('*')).Take(12).ToList(),
+                    }
                     : null,
+                WorkFolders = t.WorkFolders.Where(w => w.StartsWith("${known:", StringComparison.Ordinal) && GameDefinition.RootTemplateProblem(w) is null).Take(4).ToList(),
             });
         }
 

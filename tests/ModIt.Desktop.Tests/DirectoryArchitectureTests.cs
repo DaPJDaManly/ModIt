@@ -195,6 +195,65 @@ public sealed class DirectoryArchitectureTests : IDisposable
         Assert.Equal("big archive", Read(CopyDir, "Data/Base.big"));
     }
 
+    // ------------------------------------------------------------------ files tools and people put in the mods folder
+
+    [Fact]
+    public void FilesSavedIntoTheModsFolder_AreOffered_AddedAsAMod_AndNeverLost()
+    {
+        var (a, _) = TwoModlists();
+        List<GameDiagnostic> Found() => _core.ModlistAdvice("copy", "Vanilla Plus").Where(d => d.Code == ModItApp.AddedFilesCode).ToList();
+        string Fix(GameDiagnostic d) => _core.ApplyDiagnosticAction("copy", "Vanilla Plus", Assert.Single(d.Actions));
+        Assert.Empty(Found());
+
+        // A tool saves into a mod's folder, as if that were the mod; its log isn't a mod file.
+        Write(a, "mods/Shared/Faces.esp", "faces 1");
+        Write(a, "mods/Shared/data/meshes/tree2.nif", "tree 2");
+        Write(a, "mods/Shared/data/Tool log.txt", "log");
+        var found = Assert.Single(Found());
+        Assert.Equal("The mods folder \"Shared\" has files that aren't in this modlist yet.", found.Message);
+        Assert.StartsWith("data/meshes/tree2.nif, Faces.esp.", found.Details, StringComparison.Ordinal);
+        Fix(found);
+        Assert.Empty(Found());
+        _core.Deploy("copy", "Vanilla Plus");
+        Assert.Equal("faces 1", Read(a, "root/Data/Faces.esp"));
+        Assert.Equal("tree 2", Read(a, "root/Data/meshes/tree2.nif"));
+
+        // Saved again: brought up to date as the same mod.
+        Write(a, "mods/Shared/Faces.esp", "faces number 2");
+        found = Assert.Single(Found());
+        Assert.Equal("Files in the mods folder \"Shared\" have changed since you added them.", found.Message);
+        Fix(found);
+        _core.Deploy("copy", "Vanilla Plus");
+        Assert.Equal("faces number 2", Read(a, "root/Data/Faces.esp"));
+        Assert.Single(_core.Library.ListProfileMods(_core.ResolveProfile("copy", "Vanilla Plus").Id), m => m.ModName == "Shared (added files)");
+
+        // A whole folder of the user's own is a mod too, and stays theirs.
+        Write(a, "mods/My Output/Mine.esp", "mine");
+        Fix(Assert.Single(Found()));
+        Assert.Empty(Found());
+        _core.Deploy("copy", "Vanilla Plus");
+        Assert.Equal("mine", Read(a, "root/Data/Mine.esp"));
+        Assert.Equal("mine", Read(a, "mods/My Output/Mine.esp"));
+
+        // A new version of the mod keeps the saves in its folder; taking the mod out keeps them in overwrite.
+        var zip = Path.Combine(_root, "shared2.zip");
+        using (var z = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            using var s = new StreamWriter(z.CreateEntry("Shared.ini").Open());
+            s.Write("setting=2");
+        }
+
+        _core.InstallMod("copy", zip, "Shared", "2", InstallPlan.Everything("data"));
+        _core.AddModToProfile("copy", "Vanilla Plus", "Shared", "2");
+        Assert.Equal("setting=2", Read(a, "mods/Shared/data/Shared.ini"));
+        Assert.False(File.Exists(Path.Combine(a, "mods", "Shared", "data", "meshes", "tree.nif")));
+        Assert.Equal("faces number 2", Read(a, "mods/Shared/Faces.esp"));
+        Assert.Empty(Folders(Path.Combine(a, "overwrite")));
+        _core.RemoveModFromProfile("copy", "Vanilla Plus", "Shared");
+        Assert.Equal("faces number 2", Read(a, "overwrite/Shared/Faces.esp"));
+        Assert.False(Directory.Exists(Path.Combine(a, "mods", "Shared")));
+    }
+
     // ------------------------------------------------------------------ rename, duplicate
 
     [Fact]
@@ -474,7 +533,7 @@ public sealed class DirectoryArchitectureTests : IDisposable
         public bool IsAvailable(string pluginId) => true;
 
         public InstallPlanProposal PlanInstall(string pluginId, string gameType, string extractedRoot, IReadOnlyList<string> files, string archiveFileName, string? packageHint,
-            IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) => throw new NotSupportedException();
+            IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken) => new(InstallPlan.Everything("data"), null, null, []);
     }
 
     /// <summary>The real platform, with hard links that can be made to fail, and one folder that is "on another drive".</summary>

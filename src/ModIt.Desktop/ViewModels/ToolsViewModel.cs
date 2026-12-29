@@ -465,7 +465,7 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
             }
         }
 
-        if (!await PrepareModlistAsync(row.Name))
+        if (!await PrepareModlistAsync(row.Name) || !(await Services.Jobs.Run($"Prepare {row.Name}", (core, _, _) => core.PrepareForTool(GameId, row.Tool))).Succeeded)
         {
             return;
         }

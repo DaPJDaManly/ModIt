@@ -3,6 +3,21 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-29 · Mods that work in the game
+Version: 0.8.0-alpha
+Summary: Nemesis can finish its work again, and files that tools save in the mods folder can be added to the modlist.
+
+### New Features
+- Files In Mods Folder: The Overview offers to add files that you or a tool put in a modlist's mods folder.
+
+### Improvements
+- Mods Without Plugins [Skyrim, Morrowind]: The Plugins tab says how many mods have no plugin file, and which ones.
+- Failed Tool Runs [Skyrim]: The Overview tells you when Nemesis or Pandora was started but made no animation files.
+
+### Fixes
+- Nemesis Behaviors [Skyrim]: Nemesis no longer fails on read-only files. Deploy, then run it again for your animation mods.
+- Saved Tool Files: Updating or removing a mod no longer deletes files that a tool saved in the mod's folder.
+
 ## 2026-12-29 · A proper plugin list
 Version: 0.8.0-alpha
 Summary: See every plugin in load order, what's wrong with it, and turn single plugins off without removing their mod.

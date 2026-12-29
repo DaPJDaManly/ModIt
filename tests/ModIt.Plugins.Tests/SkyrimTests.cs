@@ -122,6 +122,55 @@ public sealed class SkyrimTests : IAsyncDisposable
         core.AddModToProfile("skyrimse", "Main", name);
     }
 
+    [Fact]
+    public void BehaviourEngines_CanReplaceTheirFiles_AndAFailedRunIsNoticed()
+    {
+        var (core, _, _) = Start(modlistFolders: true);
+        const string Engine = "Nemesis_Engine/Nemesis Unlimited Behavior Engine.exe";
+        Add(core, "Engine", ZipTo(Path.Combine(_root, "n.zip"), (Engine, Text("exe")), ("Nemesis_Engine/alternate animation/FNBE.pex", Text("template")),
+            ("Nemesis_Engine/Papyrus Compiler/scripts/Actor.psc", Text("s")), ("scripts/Nemesis_AA.pex", Text("s")), ("scripts/Other.pex", Text("s"))));
+        Add(core, "Dodge", ZipTo(Path.Combine(_root, "d.zip"), ("Nemesis_Engine/mod/dodge/info.ini", Text("i")),
+            ("meshes/actors/character/_1stperson/behaviors/dodge.hkx", Text("b")), ("meshes/actors/character/animations/dodge.hkx", Text("a"))));
+        core.Deploy("skyrimse", "Main");
+        var data = Path.Combine(core.ModlistFolderOf("skyrimse", "Main").Path, "Data");
+        bool ReadOnly(string file) => File.GetAttributes(Path.Combine(data, file)).HasFlag(FileAttributes.ReadOnly);
+        Assert.All(new[] { Engine, "Nemesis_Engine/alternate animation/FNBE.pex", "Nemesis_Engine/Papyrus Compiler/scripts/Actor.psc", "scripts/Nemesis_AA.pex",
+            "meshes/actors/character/_1stperson/behaviors/dodge.hkx" }, f => Assert.False(ReadOnly(f), f));
+        Assert.True(ReadOnly("meshes/actors/character/animations/dodge.hkx")); // the rest stay links to the stored copy
+        Assert.True(ReadOnly("scripts/Other.pex"));
+
+        // What earlier runs left read-only is freed: in the game folder only the engine's kinds of files, and its work folder.
+        var work = Path.Combine(_root, "LocalAppData", "Nemesis", "Nemesis_AA_Core.psc");
+        Directory.CreateDirectory(Path.GetDirectoryName(work)!);
+        foreach (var left in new[] { work, Path.Combine(data, "scripts", "FNIS.pex"), Path.Combine(data, "scripts", "Mine.pex") })
+        {
+            File.WriteAllText(left, "left");
+            File.SetAttributes(left, FileAttributes.ReadOnly);
+        }
+
+        var tool = core.Integrations.GameTypes.Single(t => t.PluginId == "modit.game.skyrimse").Tools.Single(t => t.Id == "nemesis");
+        core.PrepareForTool("skyrimse", tool);
+        Assert.False(File.GetAttributes(work).HasFlag(FileAttributes.ReadOnly));
+        Assert.False(ReadOnly("scripts/FNIS.pex"));
+        Assert.True(ReadOnly("scripts/Mine.pex"));
+        Assert.True(ReadOnly("scripts/Other.pex"));
+        File.SetAttributes(Path.Combine(data, "scripts", "Mine.pex"), FileAttributes.Normal);
+
+        // Started, but it made nothing: said until it does.
+        List<string> Said() => core.ModlistAdvice("skyrimse", "Main").Select(d => d.Message).ToList();
+        core.MarkToolRun("skyrimse", "Main", tool);
+        Assert.Equal(["Nemesis Unlimited Behavior Engine was started but didn't make its files. Run it again before you play and check that it ends without an error."], Said());
+        File.WriteAllText(Path.Combine(data, "meshes", "animationdatasinglefile.txt"), "made");
+        Assert.Empty(Said());
+
+        // A run remembered by an older ModIt, without its time, counts when there are files no mod brought.
+        var runs = Path.Combine(core.Paths.Home, "tool-runs.json");
+        File.WriteAllText(runs, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(runs), @",\s*""behaviours"":\s*\d+", ""));
+        Assert.Empty(Said());
+        File.Delete(Path.Combine(data, "meshes", "animationdatasinglefile.txt"));
+        Assert.Single(Said());
+    }
+
     /// <summary>A .dll with the exports SKSE looks for; versions: what its version data says it's for (null: none).</summary>
     private static byte[] SkseDll(bool query, uint[]? versions, uint independence = 0)
     {

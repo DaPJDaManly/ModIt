@@ -48,14 +48,14 @@ public sealed partial class ModItApp
 
     // ------------------------------------------------------------------ advice
 
-    public static bool IsAdvice(string code) => code == RequirementMissing || code.StartsWith(ToolRerunCode, StringComparison.Ordinal);
+    public static bool IsAdvice(string code) => code is RequirementMissing or AddedFilesCode || code.StartsWith(ToolRerunCode, StringComparison.Ordinal);
 
     /// <summary>Tools to run again and required mods to get, for a modlist. Works offline, from what mods' pages last said.</summary>
     public IReadOnlyList<GameDiagnostic> ModlistAdvice(string gameId, string profileName)
     {
         var profile = ResolveProfile(gameId, profileName);
         var rows = Library.ListProfileMods(profile.Id);
-        return [.. ToolAdvice(gameId, profile, rows), .. MissingRequirements(gameId, profileName, rows)];
+        return [.. ToolAdvice(gameId, profile, rows), .. AddedFilesAdvice(ResolveGame(gameId), profile, rows), .. MissingRequirements(gameId, profileName, rows)];
     }
 
     private GameTypeDescriptor? TypeOf(string gameId)
@@ -68,6 +68,9 @@ public sealed partial class ModItApp
     // ------------------------------------------------------------------ tools to run again
 
     private string ToolRunsFile => Path.Combine(Paths.Home, "tool-runs.json");
+
+    /// <summary>After a group's name in the file: when its tool was last started (group names never have an "@").</summary>
+    private const string StartedAt = "@started";
 
     private static string ModAt(ProfileModRow row) => $"{row.ModName}@{row.Version}";
 
@@ -91,6 +94,7 @@ public sealed partial class ModItApp
         }
 
         runs[rerun.Group] = new JsonArray(mods.Select(m => (JsonNode)JsonValue.Create(ModAt(m))!).ToArray());
+        runs[rerun.Group + StartedAt] = DateTimeOffset.UtcNow.AddSeconds(-10).ToUnixTimeMilliseconds(); // it's running by now
         WriteJson(ToolRunsFile, all);
     }
 
@@ -126,11 +130,27 @@ public sealed partial class ModItApp
 
             var mods = ToolMods(type, tools.Key, profile, rows);
             var before = (runs?[tools.Key] as JsonArray)?.Select(n => n?.ToString() ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var failed = before is not null && mods.Count > 0 && !HasMadeItsFiles(rerun, profile, (runs![tools.Key + StartedAt] as JsonValue)?.GetValue<long>());
+            if (failed && have is null)
+            {
+                before = null; // the tool is gone too: the mods simply need one
+            }
+
             var added = mods.Where(m => before?.Contains(ModAt(m)) != true).Select(m => m.ModName).ToList();
             var now = mods.Select(ModAt).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var gone = rerun.WhenRemoved && before is not null && added.Count == 0 && before.Any(b => !now.Contains(b));
             if (added.Count == 0 && !gone)
             {
+                if (failed && have is not null)
+                {
+                    yield return new GameDiagnostic(rerun.Needed ? "warning" : "info", ToolRerunCode + tools.Key,
+                        $"{have.Name} was started but didn't make its files. Run it again before you play and check that it ends without an error.")
+                    {
+                        Details = $"Without them these don't work: {string.Join(", ", mods.Select(m => m.ModName))}.",
+                        Actions = [new GameDiagnosticAction("tools", "Open Tools", [], null, null)],
+                    };
+                }
+
                 continue;
             }
 

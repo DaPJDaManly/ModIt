@@ -15,6 +15,10 @@ public sealed class LoadOrderTests
         env.Core.CreateProfile("tg", "Main");
         env.Core.InstallMod("tg", env.MakeZip("quest", ("quest.txt", "x")), "Quest", "1", ModIt.Installation.InstallPlan.Everything("data"));
         env.Core.AddModToProfile("tg", "Main", "Quest");
+        env.Core.InstallMod("tg", env.MakeZip("rocks", ("rocks.txt", "x")), "Rocks", "1", ModIt.Installation.InstallPlan.Everything("data"));
+        env.Core.AddModToProfile("tg", "Main", "Rocks");
+        env.Core.InstallMod("tg", env.MakeZip("copy", ("Replaced.esp", "x")), "Quest Copy", "1", ModIt.Installation.InstallPlan.Everything("data")); // has one, though not in the list
+        env.Core.AddModToProfile("tg", "Main", "Quest Copy");
         var ws = new GameWorkspaceViewModel(env.Services, "tg", "Main");
         Ui.Wait(ws.LoadAsync());
         ws.SelectedSection = ws.Sections.Single(s => s.Kind == "order");
@@ -25,6 +29,7 @@ public sealed class LoadOrderTests
         Assert.False(Row("Base.esm").CanToggle);
         Assert.False(Row("Bad.esp").CanToggle);
         Assert.Equal("From Quest", Row("Quest.esp").ModText);
+        Assert.Equal(("Rocks", true), (ws.ModsWithoutPluginsNames, ws.ModsWithoutPluginsText.StartsWith("1 enabled mod has no plugin file", StringComparison.Ordinal)));
 
         // Turned off: the row stays where it is and open, and what needs it says so.
         var lib = Row("Lib.esm");

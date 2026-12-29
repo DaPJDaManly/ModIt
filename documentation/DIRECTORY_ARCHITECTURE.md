@@ -82,7 +82,8 @@ its copy, what the game integration generates for it, and its metadata. No links
   in place is refused rather than changing every modlist (ModIt can't intercept other programs' writes; true
   copy-on-write would need a file-system driver). **Verify files** finds and repairs any that changed anyway.
 - Files that are meant to change get **private copies**, never links: what the game's plugin lists as mutable (plugins
-  and configs, e.g. `*.esp`, `*.ini`, `*.json`, `*.toml`, `*.cfg`), every generated file, and the game copy's own
+  and configs, e.g. `*.esp`, `*.ini`, `*.json`, `*.toml`, `*.cfg`; also behaviour engines' folders and the files they
+  write, since a copy of a read-only file is read-only too), every generated file, and the game copy's own
   program, masters and settings (only its never-changing archives and videos are linked).
 - Different drive, no hard-link support, a permissions problem: a **full copy**, and the report counts it as a copy
   (and lists why). The game copy says how much it copied.

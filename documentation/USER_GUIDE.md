@@ -166,6 +166,13 @@ the tool: the tool sees exactly that modlist's mods and no other modlist's.
 - **Nemesis and BodySlide** are published on Nexus Mods and work as mods: **Download** adds one to the modlist chosen
   under **Run with modlist** (or offers its page, if your Nexus account can't download in ModIt). Pandora, Nemesis or
   BodySlide added on **Get mods** shows here too, and **Run** starts it from the modlist's own game folder.
+- **Tools can change their own files:** the behaviour engines' folders, scripts and behaviour files are the modlist's own
+  copies, and before each run ModIt frees files an earlier run left read-only. If Nemesis or Pandora is started but
+  makes no files (it failed, or was closed too early), the **Overview** says so until a run works.
+- **Tools that save their own mod** (such as NPC Studio): let them save into the modlist's **mods** folder
+  (**⋯ → Open mods folder**), in a new folder there. The **Overview** then offers **Add to modlist**, and
+  **Update them** after you save again. Your own mod folders put there are offered the same way. If a tool saved inside
+  a mod's folder, updating that mod keeps those files, and removing it moves them to the modlist's **overwrite** folder.
 - **DynDOLOD/TexGen:** **Page** opens its page to get it yourself.
 - **When to run them again:** the **Overview** recommends LOOT when mods with plugins were added, and Pandora or Nemesis
   when animation mods that need one were added, changed or removed. Running the tool from ModIt

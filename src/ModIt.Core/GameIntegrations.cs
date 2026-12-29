@@ -367,11 +367,18 @@ public sealed record GameTool(string Id, string Name, string Description)
 
     public ToolRerun? Rerun { get; init; }
 
+    /// <summary>Folders of its own outside the game (known-folder templates) whose files it must be able to replace.</summary>
+    public IReadOnlyList<string> WorkFolders { get; init; } = [];
+
     public bool CanDownload => Package is not null && Asset is not null && Exe is not null;
 }
 
 /// <summary>When to recommend running a tool again (see ToolRerunDto). Files are "root/path" patterns with * for any text.</summary>
-public sealed record ToolRerun(string Group, string Label, IReadOnlyList<string> Files, IReadOnlyList<string> RequiredAs, bool WhenRemoved, bool Needed);
+public sealed record ToolRerun(string Group, string Label, IReadOnlyList<string> Files, IReadOnlyList<string> RequiredAs, bool WhenRemoved, bool Needed)
+{
+    /// <summary>Files a run that worked writes ("root/path", * within a name); none: a run always counts.</summary>
+    public IReadOnlyList<string> Makes { get; init; } = [];
+}
 
 /// <summary>A crash log the game's plugin found: its file name in the logs folder, when, and what it says in short.</summary>
 public sealed record CrashReport(string File, DateTimeOffset Time, string Title, string? Summary);

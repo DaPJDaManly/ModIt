@@ -1090,6 +1090,12 @@ public sealed record GameToolDto(string Id, string Name, string Description)
 
     /// <summary>When to run it again: after mods with certain files change.</summary>
     public ToolRerunDto? Rerun { get; init; }
+
+    /// <summary>
+    /// Folders the tool keeps its own work files in, as "${known:LocalAppData}/Name" (by the rules for deploy roots). ModIt
+    /// clears a leftover read-only flag from files there before each run, so the tool can replace them.
+    /// </summary>
+    public IReadOnlyList<string> WorkFolders { get; init; } = [];
 }
 
 /// <summary>
@@ -1107,6 +1113,12 @@ public sealed record ToolRerunDto(string Group, string Label)
     public bool WhenRemoved { get; init; }
 
     public bool Needed { get; init; }
+
+    /// <summary>
+    /// Files a run that worked always writes ("root/path", * within a file name). With these, a run only counts once one of
+    /// them was written after it began, so ModIt keeps reminding when the tool failed or was closed too early.
+    /// </summary>
+    public IReadOnlyList<string> Makes { get; init; } = [];
 }
 
 /// <summary>

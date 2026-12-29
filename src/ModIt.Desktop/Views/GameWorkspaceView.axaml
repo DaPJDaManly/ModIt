@@ -436,6 +436,8 @@
             <Border Classes="chip danger" Margin="0,0,8,8" VerticalAlignment="Center" IsVisible="{Binding PluginErrorCount}"><TextBlock Text="{Binding PluginErrorCount, StringFormat='{}{0} with errors'}" /></Border>
             <Border Classes="chip warning" Margin="0,0,8,8" VerticalAlignment="Center" IsVisible="{Binding PluginWarningCount}"><TextBlock Text="{Binding PluginWarningCount, StringFormat='{}{0} with warnings'}" /></Border>
           </WrapPanel>
+          <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasModsWithoutPlugins}"
+                     Text="{Binding ModsWithoutPluginsText}" ToolTip.Tip="{Binding ModsWithoutPluginsNames}" />
         </StackPanel>
         <Border Classes="surface" Padding="6">
           <Panel>

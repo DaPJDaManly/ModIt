@@ -1382,6 +1382,7 @@ public sealed partial class ModItApp
             "install" => action.ModId is not null && GameKey(gameId) is { } key && Sources.InstallableFor(key).Count > 0,
             "settings" or "tools" => true, // opens the game's settings (e.g. to pick another mod loader version) or its Tools page
             "open-page" => action.Url is not null,
+            "add-files" => action.Mods.Count == 1,
             "get" => action.ModId is not null && action.Range is { } source && GameKey(gameId) is { } site && Sources.InstallableFor(site).Any(s => s.PluginId == source),
             "add" => action.Mods.Count > 0 && Library.FindMod(ResolveGame(gameId).Id, action.Mods[0]) is not null,
             _ => false,
@@ -1487,6 +1488,9 @@ public sealed partial class ModItApp
                 var result = InstallFromSource(gameId, found.Source, found.PackageId, null, profileName, progress, cancellationToken);
                 return $"Added {found.PackageId}{(result.Steps.Count > 1 ? $" and {result.Steps.Count - 1} mod(s) it needs" : "")} to \"{profileName}\".";
             }
+
+            case "add-files":
+                return AddFolderFiles(gameId, profileName, action.Mods[0], cancellationToken);
 
             case "add":
                 return AddFromLibrary(gameId, profileName, action);

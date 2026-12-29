@@ -68,6 +68,7 @@ public sealed class SkyrimSEGame : GamePlugin
         {
             PageUrl = "https://www.nexusmods.com/skyrimspecialedition/mods/60033", ModExe = "data/Nemesis_Engine/Nemesis Unlimited Behavior Engine.exe",
             ModSource = "modit.source.nexus", ModPackage = "Project-New-Reign-Nemesis-Unlimited-Behavior-Engine-60033", Rerun = Behaviours,
+            WorkFolders = ["${known:LocalAppData}/Nemesis"], // where it compiles its scripts
         },
         new("bodyslide", "BodySlide and Outfit Studio", "Builds body and outfit meshes for body mods. Installed into the modlist from Nexus Mods.")
         {
@@ -90,6 +91,11 @@ public sealed class SkyrimSEGame : GamePlugin
         RequiredAs = ["Nemesis", "Pandora Behaviour", "Pandora Behavior"],
         WhenRemoved = true,
         Needed = true,
+        Makes = // both engines write these when they succeed
+        [
+            "data/meshes/animationdatasinglefile.txt", "data/meshes/animationsetdatasinglefile.txt",
+            "data/meshes/actors/character/behaviors/*.hkx", "data/meshes/actors/character/characters/*.hkx",
+        ],
     };
 
     public override Task<GameReadLogsResult> ReadLogsAsync(GameReadLogsParams request, CancellationToken cancellationToken) =>
@@ -156,13 +162,17 @@ public sealed class SkyrimSEGame : GamePlugin
                 ModlistFolder = new ModlistFolderDto("SkyrimSE.exe") { Link = ["Data/*.bsa", "Data/Video/*"] },
                 // Games\Skyrim Special Edition\<Modlist>\: root\ (its game copy), mods\<Mod>\, profiles\ (its plugins.txt),
                 // overwrite\ (files ModIt took out after something changed them). Plugins and configs are private copies:
-                // tools (xEdit cleaning, configurators) change them in place.
+                // tools (xEdit cleaning, configurators) change them in place. So are the behaviour engines' own folders,
+                // scripts and behaviour files: Nemesis copies its templates and then writes to the copies, which fails
+                // ("Failed to generate behavior") when they inherit the read-only flag of ModIt's links.
                 ModlistLayout = new ModlistLayoutDto
                 {
                     Folders = ["profiles", "overwrite"],
                     ModsFolder = "mods",
                     ProfileFiles = [new ProfileFileDto("local", "Plugins.txt", "profiles/plugins.txt")],
-                    CopyPatterns = ["*.esp", "*.esm", "*.esl", "*.ini", "*.json", "*.toml", "*.yaml", "*.yml", "*.cfg", "*.txt"],
+                    CopyPatterns = ["*.esp", "*.esm", "*.esl", "*.ini", "*.json", "*.toml", "*.yaml", "*.yml", "*.cfg", "*.txt",
+                        "Nemesis_Engine/**", "Pandora_Engine/**", "scripts/Nemesis*.pex", "scripts/FNIS*.pex", "scripts/source/Nemesis*.psc", "scripts/source/FNIS*.psc",
+                        "meshes/**/behaviors*/*", "meshes/**/characters*/*"],
                 },
                 ManagerImport = new ManagerImportDto("Mod Organizer 2 or Vortex", "Choose the Mod Organizer 2 instance folder (the one with ModOrganizer.ini), or Vortex's Mod Staging Folder"),
             },

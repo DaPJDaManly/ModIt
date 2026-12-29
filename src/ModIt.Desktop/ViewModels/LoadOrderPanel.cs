@@ -116,6 +116,17 @@ public sealed partial class GameWorkspaceViewModel
 
     public string NoPluginsText => HasLoadOrder ? "No plugins match." : "No plugins in this modlist yet.";
 
+    /// <summary>The enabled mods that bring no plugin, so nobody looks for them in this list.</summary>
+    private IReadOnlyList<string> _modsWithoutPlugins = [];
+
+    public bool HasModsWithoutPlugins => _modsWithoutPlugins.Count > 0;
+
+    public string ModsWithoutPluginsText => _modsWithoutPlugins.Count == 1
+        ? "1 enabled mod has no plugin file, so it isn't listed here. Its other files still go into the game. Point here for its name."
+        : $"{_modsWithoutPlugins.Count} enabled mods have no plugin file, so they aren't listed here. Their other files still go into the game. Point here for their names.";
+
+    public string ModsWithoutPluginsNames => string.Join("\n", _modsWithoutPlugins);
+
     public IReadOnlyList<string> PluginFilters { get; } = [AllPlugins, EnabledPlugins, DisabledPlugins, ProblemPlugins];
 
     [ObservableProperty]
@@ -136,7 +147,7 @@ public sealed partial class GameWorkspaceViewModel
 
     public int PluginWarningCount => _plugins.Count(p => p.HasWarnings);
 
-    private void ShowLoadOrder(GeneratedFiles? generated)
+    private void ShowLoadOrder(GeneratedFiles? generated, IReadOnlyList<string> modsWithoutPlugins)
     {
         // A game plugin that only gives the names in order: they're listed, without switches.
         var plugins = generated is { Plugins.Count: > 0 } ? generated.Plugins
@@ -155,8 +166,9 @@ public sealed partial class GameWorkspaceViewModel
             _plugins.AddRange(plugins.Select(p => new PluginRowViewModel(this, p) { IsExpanded = open.Contains(p.Name) }));
         }
 
+        _modsWithoutPlugins = modsWithoutPlugins;
         ApplyPluginFilter();
-        foreach (var name in new[] { nameof(HasLoadOrder), nameof(EnabledPluginCount), nameof(DisabledPluginCount), nameof(PluginErrorCount), nameof(PluginWarningCount) })
+        foreach (var name in new[] { nameof(HasModsWithoutPlugins), nameof(ModsWithoutPluginsText), nameof(ModsWithoutPluginsNames), nameof(HasLoadOrder), nameof(EnabledPluginCount), nameof(DisabledPluginCount), nameof(PluginErrorCount), nameof(PluginWarningCount) })
         {
             OnPropertyChanged(name);
         }

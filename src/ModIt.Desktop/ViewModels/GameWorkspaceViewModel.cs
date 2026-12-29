@@ -202,6 +202,7 @@ public sealed class DiagnosticActionViewModel(GameDiagnosticAction action, bool 
         "get" => "Download it from the mod site and add it to this modlist, with anything it needs",
         "open-page" => $"Open {(Uri.TryCreate(Action.Url, UriKind.Absolute, out var page) ? page.Host : "its page")} in your browser",
         "tools" => "Open this game's Tools page",
+        "add-files" => "Add these files to this modlist as a mod of their own, so the game gets them",
         "install" => "Find it on the mod site and add it to this modlist, with anything it needs",
         _ => Action.Range is { } r ? $"Pick another version from the mod site (needed: {r})" : "Pick another version from the mod site",
     };
@@ -2408,7 +2409,8 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 ? []
                 : Sections.Where(s => s.PathPrefix is not null).Select(s => s.PathPrefix!).Distinct()
                     .ToDictionary(p => p, p => core.Library.StagingsWithPathPrefix(profile.Id, p));
-            return (rows, available, preview, deployedFiles, originals, names, byPrefix, doable, dismissed, problems);
+            var pluginless = profile is null ? [] : core.ModsWithoutPlugins(_gameId, profile.Name, preview?.Generated);
+            return (rows, available, preview, deployedFiles, originals, names, byPrefix, doable, dismissed, problems, pluginless);
         });
 
         if (!ReferenceEquals(profile, SelectedProfile))
@@ -2480,7 +2482,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
 
         // Game-plugin output: load order (as its own section) and diagnostics (on the overview).
-        ShowLoadOrder(data.preview?.Generated);
+        ShowLoadOrder(data.preview?.Generated, data.pluginless);
         Diagnostics.Clear();
 
         ShowDismissals();
