@@ -163,7 +163,7 @@ public sealed class SkyrimSEGame : GamePlugin
                 // Games\Skyrim Special Edition\<Modlist>\: root\ (its game copy), mods\<Mod>\, profiles\ (its plugins.txt),
                 // overwrite\ (files ModIt took out after something changed them). Plugins and configs are private copies:
                 // tools (xEdit cleaning, configurators) change them in place. So are the behaviour engines' own folders,
-                // scripts and behaviour files: Nemesis copies its templates and then writes to the copies, which fails
+                // scripts, behaviour files and skeletons: Nemesis rewrites them, and writes to copies of its templates, which fails
                 // ("Failed to generate behavior") when they inherit the read-only flag of ModIt's links.
                 ModlistLayout = new ModlistLayoutDto
                 {
@@ -172,7 +172,8 @@ public sealed class SkyrimSEGame : GamePlugin
                     ProfileFiles = [new ProfileFileDto("local", "Plugins.txt", "profiles/plugins.txt")],
                     CopyPatterns = ["*.esp", "*.esm", "*.esl", "*.ini", "*.json", "*.toml", "*.yaml", "*.yml", "*.cfg", "*.txt",
                         "Nemesis_Engine/**", "Pandora_Engine/**", "scripts/Nemesis*.pex", "scripts/FNIS*.pex", "scripts/source/Nemesis*.psc", "scripts/source/FNIS*.psc",
-                        "meshes/**/behaviors*/*", "meshes/**/characters*/*"],
+                        "meshes/**/behaviors*/*", "meshes/**/characters*/*", "meshes/**/character*assets*/*.hkx", "meshes/**/character*assets*/*.xml"],
+                    RemovedByTools = ["meshes/**/character*assets*/skeleton*.xml"], // Nemesis deletes the skeletons' .xml versions; the game never reads them
                 },
                 ManagerImport = new ManagerImportDto("Mod Organizer 2 or Vortex", "Choose the Mod Organizer 2 instance folder (the one with ModOrganizer.ini), or Vortex's Mod Staging Folder"),
             },

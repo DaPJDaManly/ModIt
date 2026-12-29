@@ -408,6 +408,9 @@ public sealed record ModlistLayoutSpec(IReadOnlyList<string> Folders, string? Mo
 {
     /// <summary>For games whose plugin doesn't say: the modlist's mods (one folder each) and an overwrite folder.</summary>
     public static ModlistLayoutSpec Default { get; } = new(["overwrite"], "mods", [], []);
+
+    /// <summary>Mod files the game's tools delete as they work: not missing when they're gone.</summary>
+    public IReadOnlyList<string> RemovedByTools { get; init; } = [];
 }
 
 /// <summary>A generated file the modlist keeps its own copy of.</summary>

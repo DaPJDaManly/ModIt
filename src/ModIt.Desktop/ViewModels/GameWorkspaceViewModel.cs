@@ -966,7 +966,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
             if (choice == 0)
             {
-                var repaired = await Services.Jobs.Run("Put back missing files", (core, progress, ct) => core.Verify(_gameId, repair: true, progress, ct));
+                var repaired = await Services.Jobs.Run("Put back missing files", (core, progress, ct) => core.Verify(_gameId, repair: true, progress, ct, keepChanged: true));
                 if (!repaired.Succeeded)
                 {
                     return; // its error is already shown

@@ -1131,6 +1131,8 @@ public sealed record ToolRerunDto(string Group, string Label)
 /// null: none (e.g. when the modlist folder is the game's instance, its mods already in place). <see cref="ProfileFiles"/>:
 /// generated files the modlist keeps its own copy of after each deploy (e.g. its load order). <see cref="CopyPatterns"/>:
 /// mod files games or tools change in place (plugins, configs), deployed as the modlist's private copies, never links.
+/// <see cref="RemovedByTools"/>: mod files the game's tools delete as they work and nothing needs afterwards, so ModIt
+/// doesn't report them as missing.
 /// </summary>
 public sealed record ModlistLayoutDto
 {
@@ -1141,6 +1143,8 @@ public sealed record ModlistLayoutDto
     public IReadOnlyList<ProfileFileDto> ProfileFiles { get; init; } = [];
 
     public IReadOnlyList<string> CopyPatterns { get; init; } = [];
+
+    public IReadOnlyList<string> RemovedByTools { get; init; } = [];
 }
 
 /// <summary>A generated file (<paramref name="Path"/> in root <paramref name="Root"/>) kept in the modlist folder at <paramref name="To"/>.</summary>

@@ -3,6 +3,14 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-29 · Nemesis finishes its work
+Version: 0.8.0-alpha
+Summary: Nemesis can replace skeleton files too, and pressing Play no longer undoes the animation files it made.
+
+### Fixes
+- Nemesis And Skeletons [Skyrim]: Nemesis no longer stops at skeleton.hkx. Deploy, then run it again.
+- Missing Files Check: Putting missing files back before you play keeps the files that your tools have changed.
+
 ## 2026-12-29 · Mods that work in the game
 Version: 0.8.0-alpha
 Summary: Nemesis can finish its work again, and files that tools save in the mods folder can be added to the modlist.

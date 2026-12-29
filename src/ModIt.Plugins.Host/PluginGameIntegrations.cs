@@ -71,7 +71,10 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                                 ml.ModsFolder is { } mods && Clean(mods) is { Length: > 0 and <= 40 } m && !m.Contains('/') && SafeRelative(m) ? m : null,
                                 ml.ProfileFiles.Where(p => g.Roots.ContainsKey(p.Root) && SafeRelative(Clean(p.Path)) && SafeRelative(Clean(p.To))).Take(8)
                                     .Select(p => new ProfileFileSpec(p.Root, Clean(p.Path), Clean(p.To))).ToList(),
-                                ml.CopyPatterns.Select(Clean).Where(p => p.Length is > 0 and <= 120 && SafeRelative(p.Replace("*", "x", StringComparison.Ordinal))).Distinct().Take(32).ToList())
+                                SafePatterns(ml.CopyPatterns))
+                            {
+                                RemovedByTools = SafePatterns(ml.RemovedByTools),
+                            }
                             : null,
                         ModlistFolder = g.ModlistFolder is { } mf && g.Roots.Values.Contains("") && // the game folder itself is one of its roots
                                         System.Text.RegularExpressions.Regex.IsMatch(mf.Executable, @"^[A-Za-z0-9 _.()+-]{1,80}\.exe$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
@@ -170,6 +173,10 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
 
     /// <summary>A plugin's relative path with "/" between folders and none at either end.</summary>
     private static string Clean(string path) => path.Replace('\\', '/').Trim('/');
+
+    /// <summary>A plugin's file patterns: simple relative ones only.</summary>
+    private static List<string> SafePatterns(IReadOnlyList<string> patterns) =>
+        patterns.Select(Clean).Where(p => p.Length is > 0 and <= 120 && SafeRelative(p.Replace("*", "x", StringComparison.Ordinal))).Distinct().Take(32).ToList();
 
     private static bool SafeRelative(string path) =>
         path.Length is > 0 and <= 200 && !Path.IsPathRooted(path) && !path.Contains(':', StringComparison.Ordinal) &&

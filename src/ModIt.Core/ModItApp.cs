@@ -2158,20 +2158,27 @@ public sealed partial class ModItApp
 
     /// <summary>
     /// Deployed files that are no longer in the game folder (removed outside ModIt). Only checks that each file exists,
-    /// so it's quick enough to run before every start; <see cref="Verify"/> with repair puts them back.
+    /// so it's quick enough to run before every start; <see cref="Verify"/> with repair puts them back. Files the game's
+    /// tools delete as they work don't count.
     /// </summary>
     public IReadOnlyList<string> MissingDeployedFiles(string gameId)
     {
         var installation = ResolveInstallation(gameId);
         var roots = RootsOf(installation);
+        var removedByTools = LayoutOf(ResolveGame(gameId)).RemovedByTools.Select(Pattern).ToList();
         return Library.GetDeployedFiles(installation.Id)
-            .Where(f => roots.TryGetValue(f.RootId, out var root) && !File.Exists(Path.Combine(root, ModItPaths.ToOs(f.RelPath))))
+            .Where(f => roots.TryGetValue(f.RootId, out var root) && !File.Exists(Path.Combine(root, ModItPaths.ToOs(f.RelPath))) && !removedByTools.Any(p => p.Matches(f.RelPath)))
             .Select(f => f.RelPath)
             .ToList();
     }
 
-    public VerifyReport Verify(string gameId, bool repair, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Checks the deployed and stored files; with <paramref name="repair"/>, puts them right. <paramref name="keepChanged"/>:
+    /// only puts back missing files, so what tools made of the others stays.
+    /// </summary>
+    public VerifyReport Verify(string gameId, bool repair, IProgress<JobProgress>? progress = null, CancellationToken cancellationToken = default, bool keepChanged = false)
     {
+        var removedByTools = LayoutOf(ResolveGame(gameId)).RemovedByTools.Select(Pattern).ToList();
         var installation = ResolveInstallation(gameId);
         var interrupted = _recovery.FindInterrupted(installation.Uid);
         var roots = RootsOf(installation);
@@ -2185,13 +2192,21 @@ public sealed partial class ModItApp
             var path = Path.Combine(roots[f.RootId], ModItPaths.ToOs(f.RelPath));
             if (!File.Exists(path))
             {
+                if (removedByTools.Any(p => p.Matches(f.RelPath)))
+                {
+                    continue;
+                }
+
                 missing.Add($"{f.RootId}/{f.RelPath}");
                 force.Add((f.RootId, f.PathKey));
             }
             else if (!Hashing.Equal(Hashing.Xxh128File(path), f.Xxh128))
             {
                 modified.Add($"{f.RootId}/{f.RelPath}");
-                force.Add((f.RootId, f.PathKey));
+                if (!keepChanged)
+                {
+                    force.Add((f.RootId, f.PathKey));
+                }
             }
         }
 

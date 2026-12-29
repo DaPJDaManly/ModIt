@@ -130,14 +130,17 @@ public sealed class SkyrimTests : IAsyncDisposable
         Add(core, "Engine", ZipTo(Path.Combine(_root, "n.zip"), (Engine, Text("exe")), ("Nemesis_Engine/alternate animation/FNBE.pex", Text("template")),
             ("Nemesis_Engine/Papyrus Compiler/scripts/Actor.psc", Text("s")), ("scripts/Nemesis_AA.pex", Text("s")), ("scripts/Other.pex", Text("s"))));
         Add(core, "Dodge", ZipTo(Path.Combine(_root, "d.zip"), ("Nemesis_Engine/mod/dodge/info.ini", Text("i")),
-            ("meshes/actors/character/_1stperson/behaviors/dodge.hkx", Text("b")), ("meshes/actors/character/animations/dodge.hkx", Text("a"))));
+            ("meshes/actors/character/_1stperson/behaviors/dodge.hkx", Text("b")), ("meshes/actors/character/character assets/skeleton.hkx", Text("k")), ("meshes/actors/character/character assets/skeleton.xml", Text("x")),
+            ("meshes/actors/character/character assets/skeleton.nif", Text("n")), ("meshes/actors/character/animations/dodge.hkx", Text("a"))));
         core.Deploy("skyrimse", "Main");
         var data = Path.Combine(core.ModlistFolderOf("skyrimse", "Main").Path, "Data");
         bool ReadOnly(string file) => File.GetAttributes(Path.Combine(data, file)).HasFlag(FileAttributes.ReadOnly);
         Assert.All(new[] { Engine, "Nemesis_Engine/alternate animation/FNBE.pex", "Nemesis_Engine/Papyrus Compiler/scripts/Actor.psc", "scripts/Nemesis_AA.pex",
-            "meshes/actors/character/_1stperson/behaviors/dodge.hkx" }, f => Assert.False(ReadOnly(f), f));
+            "meshes/actors/character/_1stperson/behaviors/dodge.hkx", "meshes/actors/character/character assets/skeleton.hkx",
+            "meshes/actors/character/character assets/skeleton.xml" }, f => Assert.False(ReadOnly(f), f));
         Assert.True(ReadOnly("meshes/actors/character/animations/dodge.hkx")); // the rest stay links to the stored copy
         Assert.True(ReadOnly("scripts/Other.pex"));
+        Assert.True(ReadOnly("meshes/actors/character/character assets/skeleton.nif"));
 
         // What earlier runs left read-only is freed: in the game folder only the engine's kinds of files, and its work folder.
         var work = Path.Combine(_root, "LocalAppData", "Nemesis", "Nemesis_AA_Core.psc");
@@ -162,6 +165,18 @@ public sealed class SkyrimTests : IAsyncDisposable
         Assert.Equal(["Nemesis Unlimited Behavior Engine was started but didn't make its files. Run it again before you play and check that it ends without an error."], Said());
         File.WriteAllText(Path.Combine(data, "meshes", "animationdatasinglefile.txt"), "made");
         Assert.Empty(Said());
+
+        // Play's check: the skeleton's .xml the engine deleted isn't missed, and putting back another file keeps the engine's work.
+        var behaviour = Path.Combine(data, "meshes", "actors", "character", "_1stperson", "behaviors", "dodge.hkx");
+        File.WriteAllText(behaviour, "generated");
+        File.Delete(Path.Combine(data, "meshes", "actors", "character", "character assets", "skeleton.xml"));
+        Assert.Empty(core.MissingDeployedFiles("skyrimse"));
+        File.SetAttributes(Path.Combine(data, "scripts", "Other.pex"), FileAttributes.Normal);
+        File.Delete(Path.Combine(data, "scripts", "Other.pex"));
+        Assert.Equal(["scripts/Other.pex"], core.MissingDeployedFiles("skyrimse"));
+        core.Verify("skyrimse", repair: true, keepChanged: true);
+        Assert.Empty(core.MissingDeployedFiles("skyrimse"));
+        Assert.Equal("generated", File.ReadAllText(behaviour));
 
         // A run remembered by an older ModIt, without its time, counts when there are files no mod brought.
         var runs = Path.Combine(core.Paths.Home, "tool-runs.json");
