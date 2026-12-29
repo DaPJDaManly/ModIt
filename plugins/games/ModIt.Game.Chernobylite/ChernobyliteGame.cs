@@ -35,7 +35,7 @@ public sealed class ChernobyliteGame : GamePlugin
                 LaunchUri = $"steam://rungameid/{SteamAppId}",
                 // Each modlist plays from its own copy of the game folder. The game's own paks and videos are by far its
                 // largest files and never change, so they're hard links to Steam's.
-                ModlistFolder = new ModlistFolderDto("ChernobylGame.exe") { Link = [Paks + "/*", Project + "/Content/Movies/*"] },
+                ModlistFolder = new ModlistFolderDto("ChernobylGame.exe") { Link = [Paks + "/*", Project + "/Content/Movies/*"], ProgramFolder = Binaries },
                 ModlistLayout = new ModlistLayoutDto
                 {
                     Folders = ["overwrite"],

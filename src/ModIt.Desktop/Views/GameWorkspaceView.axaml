@@ -556,6 +556,14 @@
                   <Button Content="Dependencies" ToolTip.Tip="What this mod needs, from its page, and whether the selected modlist has it"
                           Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ShowBrowseDependenciesCommand}" CommandParameter="{Binding}"
                           AutomationProperties.Name="{Binding Name, StringFormat='Dependencies of {0}'}" />
+                  <Button IsVisible="{Binding HasPage}" ToolTip.Tip="Open its page on the site in your browser"
+                          Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).OpenBrowsePageCommand}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Name, StringFormat='View the page of {0}'}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <PathIcon Data="{StaticResource IconExternal}" />
+                      <TextBlock Text="View page" />
+                    </StackPanel>
+                  </Button>
                   </StackPanel>
                   <Button Classes="primary" IsVisible="{Binding BrowseOnly}" ToolTip.Tip="Open this mod's page in your browser, to download it from the site"
                           Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).OpenBrowsePageCommand}" CommandParameter="{Binding}"

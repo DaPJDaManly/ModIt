@@ -13,11 +13,20 @@
         </StackPanel>
       </Button>
 
-      <StackPanel Spacing="4">
-        <TextBlock Classes="title" Text="Tools" />
-        <TextBlock Classes="muted" TextWrapping="Wrap"
-                   Text="Programs for this game. ModIt downloads and updates them, and runs them with one modlist's mods." />
-      </StackPanel>
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="title" Text="Tools" />
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Programs for this game. ModIt downloads and updates them, and runs them with one modlist's mods." />
+        </StackPanel>
+        <Button Grid.Column="1" Command="{Binding AddFromFileCommand}" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="Add tool from file"
+                ToolTip.Tip="Use a program (.exe) you already have, or choose the right one from an archive">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <PathIcon Data="{StaticResource IconPlus}" />
+            <TextBlock Text="Add tool from file…" />
+          </StackPanel>
+        </Button>
+      </Grid>
 
       <!-- Which modlist a tool runs with: tools read the game folder, so that modlist is deployed first if needed. -->
       <Border Classes="card" Padding="18,14">

@@ -112,6 +112,9 @@ public sealed partial class BrowseItemViewModel(ModIt.Core.SourcePackage package
 
     public string? WebsiteUrl => package.WebsiteUrl;
 
+    /// <summary>View page next to Install; when the site only lists it, that button is the main one instead.</summary>
+    public bool HasPage => !BrowseOnly && WebsiteUrl?.StartsWith("https://", StringComparison.Ordinal) == true;
+
     public string? IconUrl => package.IconUrl;
 
     public IReadOnlyList<string> Images { get; private set; } = package.Images;
@@ -1288,7 +1291,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     /// <summary>Opens the mod's page on its site in the browser (https pages only).</summary>
     [RelayCommand]
-    private static void OpenBrowsePage(BrowseItemViewModel item) => OpenHttps(item.WebsiteUrl);
+    private void OpenBrowsePage(BrowseItemViewModel item) => OpenPage(item.WebsiteUrl);
 
     private static void OpenHttps(string? link)
     {

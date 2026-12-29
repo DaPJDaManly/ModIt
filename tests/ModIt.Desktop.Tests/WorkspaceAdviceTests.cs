@@ -122,6 +122,17 @@ public sealed class WorkspaceAdviceTests
         ws.SelectedSection = ws.Sections.Single(s => s.Kind == "browse");
         Until(() => ws.BrowseResults.Count > 0 && !ws.IsSearching, "results");
 
+        // View page is in the opened row, next to Install.
+        var page = ws.BrowseResults.Single(r => r.PackageId == "Big-Mod-10");
+        Assert.True(page.HasPage);
+        page.ToggleDetailsCommand.Execute(null);
+        var view = new Avalonia.Controls.Window { Content = new Views.GameWorkspaceView { DataContext = ws }, Width = 1280, Height = 860 };
+        view.Show();
+        RenderingTests.Capture(view, "browse-view-page");
+        view.Close();
+        ws.OpenBrowsePageCommand.Execute(page);
+        Assert.Equal("https://mods.example.test/10", Assert.Single(env.Dialogs.OpenedPages));
+
         // Everything can be downloaded: the mod, what it needs, and what that needs. The optional one is left out.
         Ui.Wait(ws.InstallPackageCommand.ExecuteAsync(ws.BrowseResults.Single(r => r.PackageId == "Big-Mod-10")));
         // What a mod needs goes below it (the mod wins shared files); a build for other game versions goes over it.

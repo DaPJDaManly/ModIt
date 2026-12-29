@@ -362,7 +362,11 @@ public sealed record ModLibrary(string RootId, string RelPath, string ModName, D
 /// extender's loader), or, with Tool set, next to that downloaded tool's program (e.g. a replacement engine).
 /// </summary>
 /// <summary>A modlist's own copy of the game folder: the game's program, and the files shared with the store's copy as hard links.</summary>
-public sealed record ModlistFolderSpec(string Executable, IReadOnlyList<string> Link);
+public sealed record ModlistFolderSpec(string Executable, IReadOnlyList<string> Link)
+{
+    /// <summary>The folder the game's real program runs in, when Executable only starts it.</summary>
+    public string? ProgramFolder { get; init; }
+}
 
 /// <summary>A modlist folder's layout: its folders, its mods folder, the generated files it keeps, and mutable file patterns.</summary>
 public sealed record ModlistLayoutSpec(IReadOnlyList<string> Folders, string? ModsFolder, IReadOnlyList<ProfileFileSpec> ProfileFiles, IReadOnlyList<string> CopyPatterns)

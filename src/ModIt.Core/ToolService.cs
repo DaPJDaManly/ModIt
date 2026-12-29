@@ -9,6 +9,9 @@ public sealed record InstalledTool(string Version, string ExePath)
 {
     /// <summary>The person agreed to start it (asked once: it runs as a normal program, outside the plugin sandbox).</summary>
     public bool Trusted { get; init; }
+
+    /// <summary>The user chose this program themselves; ModIt doesn't offer updates for it.</summary>
+    public bool FromFile { get; init; }
 }
 
 /// <summary>How to start a tool: the program, its arguments (with the game's folders filled in) and its folder.</summary>
@@ -20,7 +23,7 @@ public sealed record ToolCommand(string ExePath, IReadOnlyList<string> Arguments
 /// archive checks into its own tools folder (one folder per tool, the previous version replaced), and remembers where
 /// the program is. Starting it is up to the app (and the person, who is asked once).
 /// </summary>
-public sealed class ToolService(ModItApp app)
+public sealed partial class ToolService(ModItApp app)
 {
     public const string Content = "tool";
     private const string StateFile = "modit-tool.json";
@@ -38,7 +41,8 @@ public sealed class ToolService(ModItApp app)
         var state = Path.Combine(FolderOf(type, tool), StateFile);
         try
         {
-            if (File.Exists(state) && JsonSerializer.Deserialize<InstalledTool>(File.ReadAllText(state)) is { } t && File.Exists(t.ExePath))
+            if (File.Exists(state) && JsonSerializer.Deserialize<InstalledTool>(File.ReadAllText(state)) is { } t &&
+                (t.FromFile || File.Exists(t.ExePath))) // a file the user chose can be away for now (e.g. in a modlist that isn't deployed)
             {
                 return t.Trusted || !IsTrusted(type, tool) ? t : t with { Trusted = true };
             }
@@ -194,8 +198,15 @@ public sealed class ToolService(ModItApp app)
         File.WriteAllText(Path.Combine(FolderOf(type, tool), ModTrustFile), "yes");
     }
 
-    /// <summary>Removes the tool's folder.</summary>
-    public void Remove(GameTypeDescriptor type, GameTool tool) => ContentStore.DeleteDirectoryPublic(FolderOf(type, tool));
+    /// <summary>Removes the tool's folder in ModIt (a program picked where it was stays there), and a tool of the user's own from the list.</summary>
+    public void Remove(GameTypeDescriptor type, GameTool tool)
+    {
+        ContentStore.DeleteDirectoryPublic(FolderOf(type, tool));
+        if (IsOwn(tool))
+        {
+            WriteOwn(type, ReadOwn(type).Where(t => t.Id != tool.Id).ToList());
+        }
+    }
 
     /// <summary>
     /// Whether the game folder holds exactly this modlist: it's the one deployed, with no change waiting. Tools look at
@@ -217,7 +228,8 @@ public sealed class ToolService(ModItApp app)
                    ?? throw new ModItException("This game's plugin isn't turned on.");
         var roots = ModItApp.RootsOf(app.ResolveInstallation(gameId));
         // The copy ModIt downloaded, else the one a mod put in the modlist's game folder (deployed by now).
-        var program = Installed(type, tool)?.ExePath;
+        var own = Installed(type, tool);
+        var program = own is { FromFile: true } ? InDeployedFolder(gameId, own.ExePath, roots.GetValueOrDefault("game")) : own?.ExePath;
         if (program is null && tool.ModExe is { } mod && roots.TryGetValue(mod.Root, out var modRoot) &&
             Path.Combine(modRoot, mod.Path.Replace('/', Path.DirectorySeparatorChar)) is var inGame && File.Exists(inGame))
         {
@@ -227,6 +239,11 @@ public sealed class ToolService(ModItApp app)
         if (program is null)
         {
             throw new ModItException($"{tool.Name} isn't downloaded yet.");
+        }
+
+        if (!File.Exists(program))
+        {
+            throw new ModItException($"{tool.Name}'s program isn't at {program} any more. Add it from its file again.");
         }
 
         var args = tool.Arguments.Select(a => Regex.Replace(a, @"\$\{root:([^}]+)\}", m => roots.TryGetValue(m.Groups[1].Value, out var path) ? path.TrimEnd('\\') : m.Value)).ToList();

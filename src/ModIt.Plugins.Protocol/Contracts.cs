@@ -1112,6 +1112,12 @@ public sealed record ProfileFileDto(string Root, string Path, string To);
 public sealed record ModlistFolderDto(string Executable)
 {
     public IReadOnlyList<string> Link { get; init; } = [];
+
+    /// <summary>
+    /// The folder the game's real program runs in, when Executable only starts it (e.g. "Project/Binaries/Win64"). The file
+    /// with the game's store app id goes there too, which the game needs when its store didn't start it.
+    /// </summary>
+    public string? ProgramFolder { get; init; }
 }
 
 public sealed record LaunchProgramDto(string Root, string Exe, string Name)

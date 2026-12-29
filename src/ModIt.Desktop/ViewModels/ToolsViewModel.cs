@@ -19,12 +19,12 @@ public sealed partial class ToolRowViewModel(GameTool tool) : ObservableObject
     public bool CanDownload => Tool.CanDownload || Tool.Mod is not null;
 
     /// <summary>Only on another site for now: people get it from its page.</summary>
-    public bool IsManual => !CanDownload && ModCopy is null;
+    public bool IsManual => !CanDownload && !IsInstalled;
 
     public bool HasPage => Tool.PageUrl is not null;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsInstalled), nameof(HasOwnCopy), nameof(IsNotInstalled), nameof(StatusText), nameof(DownloadText))]
+    [NotifyPropertyChangedFor(nameof(IsInstalled), nameof(HasOwnCopy), nameof(IsNotInstalled), nameof(IsManual), nameof(HasUpdate), nameof(StatusText), nameof(DownloadText))]
     public partial InstalledTool? Installed { get; set; }
 
     /// <summary>The mod in the chosen modlist that brings this tool, e.g. added on Get mods.</summary>
@@ -44,11 +44,12 @@ public sealed partial class ToolRowViewModel(GameTool tool) : ObservableObject
 
     public bool IsNotInstalled => CanDownload && !IsInstalled;
 
-    public bool HasUpdate => Installed is { } i && Latest is { } l && l != i.Version;
+    public bool HasUpdate => Installed is { FromFile: false } i && Latest is { } l && l != i.Version;
 
     public string DownloadText => HasUpdate ? $"Update to {Latest}" : "Download";
 
     public string StatusText => IsManual ? "Get it from its page: ModIt can't download this one itself yet."
+        : Installed is { FromFile: true } file ? $"{(file.Version.Length > 0 ? $"Version {file.Version} · " : "")}Added from a file: {file.ExePath}"
         : Installed is { } i ? (HasUpdate ? $"Version {i.Version} · {Latest} is out" : $"Version {i.Version}")
         : ModCopy is { } mod ? $"In this modlist as a mod ({mod.Version[..(mod.Version.IndexOf('+') is > 0 and var at ? at : mod.Version.Length)]})"
         : Tool.Mod is not null ? "Not in this modlist yet"
@@ -137,11 +138,7 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
             return;
         }
 
-        Tools.Clear();
-        foreach (var tool in type.Tools)
-        {
-            Tools.Add(new ToolRowViewModel(tool) { Installed = Services.Core.Tools.Installed(type, tool) });
-        }
+        ShowTools(type);
 
         // The modlists: the one the page was opened from, else the one deployed, else the first.
         var (names, deployed) = await Task.Run(() =>
@@ -169,10 +166,110 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
         await CheckUpdatesAsync(type);
     }
 
+    private void ShowTools(GameTypeDescriptor type)
+    {
+        Tools.Clear();
+        foreach (var tool in Services.Core.Tools.All(type))
+        {
+            Tools.Add(new ToolRowViewModel(tool) { Installed = Services.Core.Tools.Installed(type, tool) });
+        }
+    }
+
+    /// <summary>
+    /// Adds a tool from a file the user has: its program, or an archive to choose the program from. They also say which
+    /// tool it is, so ModIt starts it the way that tool needs, or name one that isn't in the list.
+    /// </summary>
+    [RelayCommand]
+    private async Task AddFromFile()
+    {
+        if (Type is not { } type || await Services.Dialogs.PickFileAsync("Add a tool from a file", "Programs and archives", ["*.exe", "*.zip", "*.7z", "*.rar"]) is not { } file)
+        {
+            return;
+        }
+
+        UnpackedTool? unpacked = null;
+        var used = false;
+        try
+        {
+            var program = file;
+            if (ToolService.IsArchive(file))
+            {
+                var opened = await Services.Jobs.Run($"Unpack {Path.GetFileName(file)}", (core, _, ct) => core.Tools.Unpack(file, ct), source: "Tools");
+                if (!opened.Succeeded || (unpacked = opened.Value) is null)
+                {
+                    return;
+                }
+
+                var expected = type.Tools.Select(ProgramOf).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var likely = unpacked.Programs.ToList().FindIndex(p => expected.Contains(Path.GetFileName(p)));
+                if (await Services.Dialogs.ChooseAsync("Which program starts the tool?", $"{Path.GetFileName(file)} has these programs. Choose the one you normally open.", unpacked.Programs, Math.Max(0, likely)) is not int picked
+                    || picked < 0 || picked >= unpacked.Programs.Count)
+                {
+                    return;
+                }
+
+                program = Path.Combine(unpacked.Folder, unpacked.Programs[picked]);
+            }
+
+            var name = Path.GetFileName(program);
+            var match = type.Tools.ToList().FindIndex(t => name.Equals(ProgramOf(t), StringComparison.OrdinalIgnoreCase));
+            var place = unpacked is null ? $"Program: {program}\n\nThe file stays where it is." : $"Program: {name}, from {Path.GetFileName(file)}.";
+            if (await Services.Dialogs.ChooseAsync("Which tool is this?", $"{place} Choosing a tool from the list starts it with that tool's settings and replaces the copy ModIt has of it.",
+                    [.. type.Tools.Select(t => t.Name), "Another tool"], match < 0 ? type.Tools.Count : match) is not int which || which < 0 || which > type.Tools.Count)
+            {
+                return;
+            }
+
+            var tool = which < type.Tools.Count ? type.Tools[which] : null;
+            if (tool is null && await Services.Dialogs.PromptAsync("Name the tool", "Name", Path.GetFileNameWithoutExtension(name)) is { } title)
+            {
+                var added = await Services.Jobs.Run($"Add {title}", (core, _, _) => core.Tools.AddOwn(type, title), source: "Tools");
+                tool = added.Value;
+            }
+
+            if (tool is null)
+            {
+                return;
+            }
+
+            var done = await Services.Jobs.Run($"Add {tool.Name}", (core, _, _) =>
+            {
+                try
+                {
+                    return core.Tools.AddFromFile(type, tool, program, unpacked);
+                }
+                catch when (ToolService.IsOwn(tool) && core.Tools.Installed(type, tool) is null)
+                {
+                    core.Tools.Remove(type, tool); // no tool without a program in the list
+                    throw;
+                }
+            }, source: "Tools");
+            used = done.Succeeded;
+            if (used)
+            {
+                Services.Notifications.Show(NotificationLevel.Success, $"{tool.Name} is ready", "Click Run to start it.");
+            }
+        }
+        finally
+        {
+            if (unpacked is not null && !used)
+            {
+                await Task.Run(() => ToolService.Discard(unpacked));
+            }
+        }
+
+        ShowTools(type);
+        await FindModCopiesAsync();
+        await CheckUpdatesAsync(type);
+    }
+
+    /// <summary>The file name of a tool's program, where the game's plugin gives it.</summary>
+    private static string? ProgramOf(GameTool tool) => tool.Exe ?? (tool.ModExe is { } mod ? mod.Path[(mod.Path.LastIndexOf('/') + 1)..] : null);
+
     /// <summary>The newest version of each tool ModIt has, to offer an update (quietly skipped when offline).</summary>
     private async Task CheckUpdatesAsync(GameTypeDescriptor type)
     {
-        foreach (var row in Tools.Where(r => r.HasOwnCopy).ToList())
+        foreach (var row in Tools.Where(r => r.Installed is { FromFile: false }).ToList())
         {
             try
             {
@@ -347,6 +444,7 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
         if (row.Installed is { } own ? !own.Trusted : !Services.Core.Tools.IsModCopyTrusted(type, row.Tool))
         {
             var from = row.Installed is null ? $" It comes from the mod {row.ModCopy?.Mod} in this modlist."
+                : row.Installed.FromFile ? $" You added it from a file: {row.Installed.ExePath}. Only run it if you trust where it came from."
                 : row.Tool.Package is { } p ? $" It was downloaded from the {p} project's releases." : "";
             if (!await Services.Dialogs.ConfirmAsync($"Run {row.Name}?",
                     $"{row.Name} is a program that runs on your PC like any other, outside ModIt's plugin sandbox.{from} " +
@@ -409,8 +507,10 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
     {
         var modlist = SelectedModlist;
         var mod = modlist is null ? null : row.ModCopy?.Mod;
-        var what = mod is null ? "Its folder in ModIt is deleted. You can download it again any time."
-            : (row.HasOwnCopy ? "Its folder in ModIt is deleted, and " : "") + $"the mod \"{mod}\" is taken out of \"{modlist}\". The mod stays in your library, and other modlists keep it. Deploy afterwards to take its files out of the game folder.";
+        var picked = row.Installed is { FromFile: true } file && !file.ExePath.StartsWith(Path.Combine(Services.Core.Paths.Home, "tools") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        var what = mod is null ? (picked ? "ModIt forgets this program. The file itself stays where it is."
+                : row.Installed is { FromFile: true } ? "Its folder in ModIt is deleted. You can add it from its file again." : "Its folder in ModIt is deleted. You can download it again any time.")
+            : (picked ? "ModIt forgets the program you added (the file stays where it is), and " : row.HasOwnCopy ? "Its folder in ModIt is deleted, and " : "") + $"the mod \"{mod}\" is taken out of \"{modlist}\". The mod stays in your library, and other modlists keep it. Deploy afterwards to take its files out of the game folder.";
         if (Type is not { } type || !await Services.Dialogs.ConfirmAsync($"Remove {row.Name}?", char.ToUpperInvariant(what[0]) + what[1..], "Remove"))
         {
             return;
@@ -434,6 +534,10 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
         if (done.Succeeded)
         {
             row.Latest = null;
+            if (ToolService.IsOwn(row.Tool))
+            {
+                Tools.Remove(row);
+            }
         }
 
         await FindModCopiesAsync();

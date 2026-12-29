@@ -11,6 +11,16 @@ public sealed class ChernobyliteTests : IAsyncDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "modit-tests", "chernobylite-" + Guid.NewGuid().ToString("N")[..10]);
     private PluginManager? _manager;
+    private readonly RecordingLauncher _launcher = new();
+
+    private sealed class RecordingLauncher : ModIt.Platform.IUriLauncher
+    {
+        public List<string> Started { get; } = [];
+
+        public void Open(Uri uri) => throw new InvalidOperationException("Steam would start its own copy, without the mods.");
+
+        public void Start(string program, IReadOnlyList<string> args, string? workingDirectory) => Started.Add(program);
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -42,6 +52,8 @@ public sealed class ChernobyliteTests : IAsyncDisposable
         Directory.CreateDirectory(paks);
         File.WriteAllText(Path.Combine(game, "ChernobylGame.exe"), "exe");
         File.WriteAllText(Path.Combine(paks, "ChernobylGame-WindowsNoEditor.pak"), "game");
+        Directory.CreateDirectory(Path.Combine(game, "ChernobylGame", "Binaries", "Win64"));
+        File.WriteAllText(Path.Combine(game, "ChernobylGame", "Binaries", "Win64", "ChernobylGame-Win64-Shipping.exe"), "exe");
         var home = Path.Combine(_root, "home");
         _manager = new PluginManager(new PluginHostOptions
         {
@@ -54,7 +66,7 @@ public sealed class ChernobyliteTests : IAsyncDisposable
         _manager.InstallBundledAndDiscover();
         var games = new PluginGameIntegrations(_manager);
         await games.RefreshAsync();
-        var core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), integrations: games);
+        var core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), integrations: games, services: new ModItServices { Launcher = _launcher });
         var type = games.GameTypes.Single(t => t.PluginId == "modit.game.chernobylite");
         Assert.Equal("1016800", type.SteamAppId);
         core.AddGame(type, "Chernobylite", game, "chernobylite");
@@ -96,7 +108,15 @@ public sealed class ChernobyliteTests : IAsyncDisposable
         }, Files("ChernobylGame/Content/Paks"));
         Assert.Equal(new[]
         {
-            "ChernobylGame/Binaries/Win64/Preset.ini", "ChernobylGame/Binaries/Win64/dxgi.dll", "ChernobylGame/Binaries/Win64/reshade-shaders/Shaders/a.fx", "ChernobylGame/Binaries/Win64/x.ini",
+            "ChernobylGame/Binaries/Win64/ChernobylGame-Win64-Shipping.exe", "ChernobylGame/Binaries/Win64/Preset.ini", "ChernobylGame/Binaries/Win64/dxgi.dll", "ChernobylGame/Binaries/Win64/reshade-shaders/Shaders/a.fx", "ChernobylGame/Binaries/Win64/steam_appid.txt", "ChernobylGame/Binaries/Win64/x.ini",
         }, Files("ChernobylGame/Binaries/Win64"));
+
+        // The game reads its Steam app id next to its real program; Play adds it to folders made without it.
+        var appId = Path.Combine(copy, "ChernobylGame", "Binaries", "Win64", "steam_appid.txt");
+        Assert.Equal("1016800", File.ReadAllText(appId));
+        File.Delete(appId);
+        core.Launch("chernobylite");
+        Assert.Equal("1016800", File.ReadAllText(appId));
+        Assert.Equal(Path.Combine(copy, "ChernobylGame.exe"), Assert.Single(_launcher.Started));
     }
 }

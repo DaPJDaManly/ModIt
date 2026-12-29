@@ -162,7 +162,7 @@
                       <TextBlock Text="{Binding Item.PicturesText}" />
                     </StackPanel>
                   </Button>
-                  <Button Classes="subtle" Content="Page" Margin="0,4,8,4" ToolTip.Tip="Open its page on the mod site"
+                  <Button Classes="subtle" Content="View page" Margin="0,4,8,4" ToolTip.Tip="Open its page on the mod site"
                           Command="{Binding $parent[UserControl].((vm:ModpacksViewModel)DataContext).OpenWebsiteCommand}" CommandParameter="{Binding}"
                           AutomationProperties.Name="{Binding Item.Name, StringFormat='Open the page of {0}'}" />
                   <ComboBox Width="250" Margin="0,4,8,4" ItemsSource="{Binding Versions}" SelectedItem="{Binding SelectedVersion}"

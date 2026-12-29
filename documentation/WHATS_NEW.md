@@ -3,6 +3,19 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-29 · Mod pages and your own tools
+Version: 0.8.0-alpha
+Summary: Open the page of anything you're about to download, and choose the exact program a tool starts.
+
+### New Features
+- Add Tool From File: On the Tools page, pick a tool's .exe, or an archive and the right program in it. Run starts that file.
+
+### Improvements
+- View Page: Click a result on any Get page, then View page, to open it on its site. Modpacks have the button too.
+
+### Fixes
+- Steam Error [Chernobylite]: Play no longer stops with "Steam has not launched properly". Keep Steam running while you play.
+
 ## 2026-12-29 · Dismissals and the right Skyrim files
 Version: 0.8.0-alpha
 Summary: Dismiss any notice for good and bring it back in Settings, and get Nexus files made for your Skyrim version.

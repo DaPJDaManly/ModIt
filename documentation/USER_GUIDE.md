@@ -163,6 +163,9 @@ the tool: the tool sees exactly that modlist's mods and no other modlist's.
 - **When to run them again:** the **Overview** recommends LOOT when mods with plugins were added, and Pandora or Nemesis
   when animation mods that need one were added, changed or removed. Running the tool from ModIt
   clears it until the next change; **Dismiss** stops the reminders in that modlist.
+- **Add tool from file…** uses a program you already have. Pick its .exe, or a .zip, .7z or .rar and then the program in
+  it, and say which tool it is (or **Another tool**, and name it). The row shows the exact file **Run** starts. ModIt
+  doesn't update tools added this way, and an .exe you picked stays where it is, also after **Remove**.
 - **Remove** deletes ModIt's copy of a tool, and takes it out of the chosen modlist if it's there as a mod.
 - **LOOT's order is kept:** after you apply an order in LOOT, ModIt deploys that order, with newer plugins after it.
   Each modlist keeps its own.

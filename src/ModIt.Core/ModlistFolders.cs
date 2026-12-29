@@ -193,12 +193,7 @@ public sealed partial class ModItApp
             progress?.Report(new JobProgress("modlist-folder", ++done, files.Count, $"Making {profile.Name}'s game folder: {Path.GetFileName(file)}"));
         }
 
-        // Started from its own folder, a store game finds its app id here (with the store running), as it would in place.
-        var type = Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == GameDefinition.FromJson(game.DefinitionJson).GameType);
-        if (type?.SteamAppId is { Length: > 0 } appId && !File.Exists(Path.Combine(partial, "steam_appid.txt")))
-        {
-            File.WriteAllText(Path.Combine(partial, "steam_appid.txt"), appId);
-        }
+        WriteAppId(partial, spec, game);
 
         File.WriteAllText(Path.Combine(partial, "ModIt modlist folder.txt"),
             $"This is the game folder for the modlist \"{profile.Name}\", made by ModIt from {source}.{Environment.NewLine}" +
@@ -208,6 +203,28 @@ public sealed partial class ModItApp
             JsonSerializer.Serialize(new FolderMarker(source, profile.Name, Clock.NowMs(), linked, copied)));
         Directory.Move(partial, target);
         return new ModlistDirectoryReport(linked, copied, reasons);
+    }
+
+    /// <summary>
+    /// Started from its own folder, a store game finds its app id in a file (with the store running), as it would in
+    /// place. It looks in the folder it runs in, which for some games isn't the one with the program that starts it.
+    /// </summary>
+    private void WriteAppId(string root, ModlistFolderSpec spec, GameRow game)
+    {
+        var type = Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == GameDefinition.FromJson(game.DefinitionJson).GameType);
+        if (type?.SteamAppId is not { Length: > 0 } appId)
+        {
+            return;
+        }
+
+        foreach (var folder in new[] { root, spec.ProgramFolder is { } program ? Path.Combine(root, program.Replace('/', Path.DirectorySeparatorChar)) : root })
+        {
+            var file = Path.Combine(folder, "steam_appid.txt");
+            if (Directory.Exists(folder) && !File.Exists(file))
+            {
+                File.WriteAllText(file, appId);
+            }
+        }
     }
 
     /// <summary>
@@ -246,7 +263,13 @@ public sealed partial class ModItApp
         }
 
         var program = Path.Combine(root, spec.Executable);
-        return File.Exists(program) ? program : null;
+        if (!File.Exists(program))
+        {
+            return null;
+        }
+
+        WriteAppId(root, spec, game); // folders made before the plugin said where the program runs
+        return program;
     }
 
     // ------------------------------------------------------------------ helpers

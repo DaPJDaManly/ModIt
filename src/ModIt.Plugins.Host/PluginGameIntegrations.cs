@@ -77,6 +77,9 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                                         System.Text.RegularExpressions.Regex.IsMatch(mf.Executable, @"^[A-Za-z0-9 _.()+-]{1,80}\.exe$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
                             ? new ModlistFolderSpec(mf.Executable, mf.Link.Select(l => l.Replace('\\', '/').Trim('/'))
                                 .Where(l => l.Length is > 0 and <= 120 && SafeRelative(l.Replace("*", "x", StringComparison.Ordinal))).Distinct().Take(16).ToList())
+                            {
+                                ProgramFolder = mf.ProgramFolder?.Replace('\\', '/').Trim('/') is { Length: > 0 and <= 120 } programFolder && SafeRelative(programFolder) ? programFolder : null,
+                            }
                             : null,
                     });
 
