@@ -147,6 +147,9 @@ public sealed partial class GameWorkspaceViewModel
     {
         ClosePictures();
         CloseFiles();
+        CloseRequirements();
+        CloseCrashLog();
+        IsFiltering = false;
     }
 
     [RelayCommand]

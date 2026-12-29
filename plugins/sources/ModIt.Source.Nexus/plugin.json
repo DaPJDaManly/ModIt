@@ -2,10 +2,10 @@
   "id": "modit.source.nexus",
   "kind": "source",
   "name": "Nexus Mods",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "publisher": { "id": "modit", "name": "ModIt" },
   "license": "MPL-2.0",
-  "description": "Browse Skyrim Special Edition and Morrowind mods on Nexus Mods (nexusmods.com) by category, search and sort order, with their pictures. Testers can install mods with their own Nexus Mods personal API key: Premium members straight from ModIt, others from the site's Mod Manager Download button. The key is kept in Windows Credential Manager and never given to this plugin. Adult content is never shown.",
+  "description": "Browse Skyrim Special Edition, Morrowind and Chernobylite mods on Nexus Mods (nexusmods.com) with its search, sort orders and filters, with their pictures. Testers can install mods with their own Nexus Mods personal API key: Premium members straight from ModIt, others from the site's Mod Manager Download button. The key is kept in Windows Credential Manager and never given to this plugin. Adult mods are only shown if you allow them in ModIt's settings.",
   "api": { "version": "^1.0" },
   "entry": { "runtime": "dotnet", "path": "ModIt.Source.Nexus.dll" },
   "permissions": [

@@ -12,6 +12,23 @@
     <KeyBinding Gesture="Left" Command="{Binding PreviousPictureCommand}" />
     <KeyBinding Gesture="Right" Command="{Binding NextPictureCommand}" />
   </UserControl.KeyBindings>
+  <UserControl.Styles>
+    <!-- Filter tags: a pill that is off, included (accent, +) or left out (red, −). -->
+    <Style Selector="Button.tag">
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="12,5" />
+      <Setter Property="Margin" Value="0,0,8,8" />
+    </Style>
+    <Style Selector="Button.tag.include /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+    </Style>
+    <Style Selector="Button.tag.exclude /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+    </Style>
+  </UserControl.Styles>
   <Panel>
   <DockPanel>
 
@@ -184,6 +201,18 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+
+          <!-- Only with a crash logger in the modlist. -->
+          <Border Classes="card" IsVisible="{Binding HasCrashLogger}">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="4" VerticalAlignment="Center">
+                <TextBlock Classes="label" Text="Crash logs" />
+                <TextBlock Text="{Binding CrashText}" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Column="1" Content="Read" Margin="16,0,0,0" VerticalAlignment="Center" IsVisible="{Binding HasCrashLogs}"
+                      Command="{Binding ReadCrashLogCommand}" AutomationProperties.Name="Read the crash logs" />
+            </Grid>
+          </Border>
 
           <UniformGrid Columns="4">
             <Border Classes="card" Margin="0,0,12,0">
@@ -453,10 +482,14 @@
               <ComboBox MinWidth="220" MaxDropDownHeight="420" ItemsSource="{Binding BrowseCategories}" SelectedItem="{Binding SelectedBrowseCategory}"
                         DisplayMemberBinding="{Binding Label, x:DataType=core:BrowseChoice}" AutomationProperties.Name="Category" />
             </StackPanel>
-            <StackPanel Orientation="Horizontal" Spacing="8">
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,20,0">
               <TextBlock Classes="caption" Text="Sort by" VerticalAlignment="Center" />
               <ComboBox MinWidth="180" ItemsSource="{Binding BrowseSorts}" SelectedItem="{Binding SelectedBrowseSort}"
                         DisplayMemberBinding="{Binding Label, x:DataType=core:BrowseChoice}" AutomationProperties.Name="Sort by" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasFilters}">
+              <Button Content="{Binding FiltersText}" Command="{Binding OpenFiltersCommand}" ToolTip.Tip="Categories, tags, languages, size and more" />
+              <Button Classes="subtle" Content="Clear" Command="{Binding ClearFiltersCommand}" IsVisible="{Binding HasActiveFilters}" AutomationProperties.Name="Clear filters" />
             </StackPanel>
           </WrapPanel>
           <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding BrowseStatus, Converter={x:Static ObjectConverters.IsNotNull}}">
@@ -783,6 +816,207 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </ScrollViewer>
+      </Grid>
+    </Border>
+  </Panel>
+
+  <!-- ============================================================ Filters of Get mods -->
+  <Panel IsVisible="{Binding IsFiltering}" Background="{DynamicResource ScrimBrush}">
+    <Border DataContext="{Binding Filters}" x:DataType="vm:BrowseFiltersPanel" MaxWidth="820" Margin="24"
+            HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="16" ClipToBounds="True"
+            Background="{DynamicResource SurfaceOverlayBrush}" BoxShadow="{DynamicResource DialogShadow}">
+      <Grid RowDefinitions="Auto,*,Auto">
+        <Border Padding="28,20,18,16" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="heading" Text="Filters" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="icon" ToolTip.Tip="Close (Esc)" AutomationProperties.Name="Close filters"
+                    Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).CloseOverlayCommand}">
+              <PathIcon Data="{StaticResource IconClose}" Width="14" Height="14" />
+            </Button>
+          </Grid>
+        </Border>
+        <ScrollViewer Grid.Row="1">
+          <StackPanel Margin="28,18,28,18" Spacing="18">
+            <!-- Lists: tick boxes, or tags to include or leave out. -->
+            <ItemsControl ItemsSource="{Binding Lists}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:BrowseFilterViewModel">
+                  <Expander IsExpanded="{Binding IsOpen}" HorizontalAlignment="Stretch" Margin="0,0,0,8" AutomationProperties.Name="{Binding Label}">
+                    <Expander.Header>
+                      <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                        <TextBlock Classes="caption" Text="{Binding ChosenText}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Expander.Header>
+                    <StackPanel Spacing="10">
+                      <TextBlock Classes="caption" Text="{Binding Hint}" IsVisible="{Binding HasHint}" TextWrapping="Wrap" />
+                      <TextBox Classes="search" Text="{Binding Find}" IsVisible="{Binding HasFind}" PlaceholderText="{Binding FindHint}" AutomationProperties.Name="{Binding FindHint}" />
+                      <TextBlock Classes="muted" Text="Nothing to choose from yet." IsVisible="{Binding HasNoChoices}" />
+                      <ScrollViewer MaxHeight="220">
+                        <Panel>
+                          <ItemsControl ItemsSource="{Binding Shown}" IsVisible="{Binding IsChoices}">
+                            <ItemsControl.ItemsPanel>
+                              <ItemsPanelTemplate>
+                                <WrapPanel ItemWidth="220" />
+                              </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:FilterChoiceViewModel">
+                                <CheckBox IsChecked="{Binding Included}" AutomationProperties.Name="{Binding Label}">
+                                  <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+                                </CheckBox>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                          <ItemsControl ItemsSource="{Binding Shown}" IsVisible="{Binding IsTags}">
+                            <ItemsControl.ItemsPanel>
+                              <ItemsPanelTemplate>
+                                <WrapPanel />
+                              </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:FilterChoiceViewModel">
+                                <Button Classes="tag" Classes.include="{Binding Included}" Classes.exclude="{Binding Excluded}" Content="{Binding TagText}"
+                                        Command="{Binding CycleCommand}" AutomationProperties.Name="{Binding Spoken}" />
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </Panel>
+                      </ScrollViewer>
+                    </StackPanel>
+                  </Expander>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <ItemsControl ItemsSource="{Binding Ranges}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <UniformGrid Columns="3" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:BrowseFilterViewModel">
+                  <StackPanel Spacing="6" Margin="0,0,16,0">
+                    <TextBlock Classes="label" Text="{Binding RangeLabel}" />
+                    <Grid ColumnDefinitions="*,Auto,*">
+                      <TextBox Text="{Binding Min}" PlaceholderText="Min" MinWidth="0" AutomationProperties.Name="{Binding MinName}" />
+                      <TextBlock Grid.Column="1" Classes="muted" Text="to" VerticalAlignment="Center" Margin="8,0" />
+                      <TextBox Grid.Column="2" Text="{Binding Max}" PlaceholderText="Max" MinWidth="0" AutomationProperties.Name="{Binding MaxName}" />
+                    </Grid>
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <ItemsControl ItemsSource="{Binding Texts}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <UniformGrid Columns="3" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:BrowseFilterViewModel">
+                  <StackPanel Spacing="6" Margin="0,0,16,0">
+                    <TextBlock Classes="label" Text="{Binding Label}" />
+                    <TextBox Text="{Binding Text}" MinWidth="0" AutomationProperties.Name="{Binding Label}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <ItemsControl ItemsSource="{Binding Toggles}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:BrowseFilterViewModel">
+                  <CheckBox IsChecked="{Binding IsOn}" Content="{Binding Label}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+        <Border Grid.Row="2" Padding="28,14" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0">
+          <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+            <Button Classes="subtle" Content="Clear all" Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ClearFiltersCommand}" />
+            <Button Classes="primary" Content="Show results" Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ApplyFiltersCommand}" />
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Border>
+  </Panel>
+
+  <!-- ============================================================ Required mods that couldn't be added -->
+  <Panel IsVisible="{Binding IsShowingRequirements}" Background="{DynamicResource ScrimBrush}">
+    <Border DataContext="{Binding Requirements}" x:DataType="vm:RequirementsPanel" MaxWidth="720" Margin="24"
+            HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="16" ClipToBounds="True"
+            Background="{DynamicResource SurfaceOverlayBrush}" BoxShadow="{DynamicResource DialogShadow}">
+      <Grid RowDefinitions="Auto,*">
+        <Border Padding="28,20,18,16" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="heading" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Classes="icon" ToolTip.Tip="Close (Esc)" AutomationProperties.Name="Close required mods"
+                      Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).CloseRequirementsCommand}">
+                <PathIcon Data="{StaticResource IconClose}" Width="14" Height="14" />
+              </Button>
+            </Grid>
+            <TextBlock Classes="small muted" Text="{Binding Note}" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+        <ScrollViewer Grid.Row="1">
+          <ItemsControl ItemsSource="{Binding Rows}" Margin="28,8,24,16">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:RequirementRowViewModel">
+                <Border Padding="0,10" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" Margin="16,0,0,0">
+                      <Button Content="Get in ModIt" IsVisible="{Binding CanGet}"
+                              Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).GetRequirementCommand}" CommandParameter="{Binding}"
+                              AutomationProperties.Name="{Binding Name, StringFormat='Get {0} in ModIt'}" />
+                      <Button IsVisible="{Binding HasPage}"
+                              Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).OpenRequirementPageCommand}" CommandParameter="{Binding}"
+                              AutomationProperties.Name="{Binding Name, StringFormat='Open the page of {0}'}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <PathIcon Data="{StaticResource IconExternal}" />
+                          <TextBlock Text="Open page" />
+                        </StackPanel>
+                      </Button>
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+  </Panel>
+
+  <!-- ============================================================ Crash log reader -->
+  <Panel IsVisible="{Binding IsReadingCrash}" Background="{DynamicResource ScrimBrush}">
+    <Border DataContext="{Binding CrashPanel}" x:DataType="vm:CrashLogPanel" MaxWidth="1000" Margin="24"
+            HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="16" ClipToBounds="True"
+            Background="{DynamicResource SurfaceOverlayBrush}" BoxShadow="{DynamicResource DialogShadow}">
+      <Grid RowDefinitions="Auto,Auto,*">
+        <Border Padding="28,20,18,16" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+            <TextBlock Classes="heading" Text="Crash log" VerticalAlignment="Center" />
+            <ComboBox Grid.Column="1" ItemsSource="{Binding Logs}" SelectedItem="{Binding Selected}" DisplayMemberBinding="{Binding Label, x:DataType=vm:CrashLogItem}"
+                      HorizontalAlignment="Stretch" MinWidth="0" Margin="16,0,12,0" AutomationProperties.Name="Crash log" />
+            <Button Grid.Column="2" Content="Copy log" Margin="0,0,8,0" ToolTip.Tip="Copy the full log, e.g. to ask for help"
+                    Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).CopyCrashLogCommand}" />
+            <Button Grid.Column="3" Classes="icon" VerticalAlignment="Center" ToolTip.Tip="Close (Esc)" AutomationProperties.Name="Close crash log"
+                    Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).CloseCrashLogCommand}">
+              <PathIcon Data="{StaticResource IconClose}" Width="14" Height="14" />
+            </Button>
+          </Grid>
+        </Border>
+        <SelectableTextBlock Grid.Row="1" Text="{Binding Summary}" TextWrapping="Wrap" LineHeight="21" Margin="28,16,28,0" />
+        <Border Grid.Row="2" Classes="well" Margin="28,16,28,24" Padding="0">
+          <TextBox Text="{Binding Text, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="Consolas, Courier New, monospace" FontSize="12"
+                   BorderThickness="0" Background="Transparent" Height="420" VerticalContentAlignment="Top"
+                   ScrollViewer.HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="Full crash log" />
+        </Border>
       </Grid>
     </Border>
   </Panel>

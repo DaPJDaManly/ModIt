@@ -45,6 +45,15 @@ public sealed class LiveNexusCheck : IAsyncDisposable
         Assert.True(armour.Packages.Zip(armour.Packages.Skip(1)).All(pair => pair.First.Downloads >= pair.Second.Downloads));
         Assert.Contains(armour.Categories, c => c.Id == "Gameplay"); // the other categories stay listed while one is chosen
 
+        var filtered = sources.SearchPage(Source, "modit.game.skyrimse:skyrimse", "", 20, CancellationToken.None, new Dictionary<string, string>
+        {
+            ["filter.category"] = "Armour\nWeapons", ["filter.language"] = "English", ["filter.size.max"] = "50", ["filter.endorsements.min"] = "1000",
+        });
+        Assert.NotEmpty(filtered.Packages);
+        Assert.All(filtered.Packages, p => Assert.True(p.Endorsements >= 1000 && p.Categories[0] is "Armour" or "Weapons" && !p.Nsfw));
+        Assert.True(filtered.FilterChoices["tag"].Count > 10 && filtered.FilterChoices["language"].Count > 3);
+        Assert.NotEmpty(sources.SearchPage(Source, "modit.game.chernobylite:chernobylite", "", 10, CancellationToken.None).Packages);
+
         var withIcon = armour.Packages.First(p => p.IconUrl is not null);
         Assert.NotNull(sources.Image(Source, withIcon.IconUrl!, CancellationToken.None));
     }

@@ -292,6 +292,27 @@ public sealed partial class ModItApp
         }
     }
 
+    /// <summary>
+    /// The layout's profile files as this modlist has them now: the live ones while it's deployed (a tool may have changed
+    /// them), else its own copies.
+    /// </summary>
+    private List<GeneratedFile> KeptProfileFiles(GameRow game, InstallationRow installation, ProfileRow profile)
+    {
+        var roots = RootsOf(installation);
+        var live = Library.FindDeployment(installation.Id)?.ProfileId == profile.Id;
+        var result = new List<GeneratedFile>();
+        foreach (var file in LayoutOf(game).ProfileFiles)
+        {
+            var path = !live ? Inside(ModlistDirectory(game, installation, profile), file.To) : roots.TryGetValue(file.Root, out var root) ? Inside(root, file.Path) : null;
+            if (path is not null && File.Exists(path) && new FileInfo(path).Length <= 1024 * 1024)
+            {
+                result.Add(new GeneratedFile(file.Root, file.Path, File.ReadAllText(path)));
+            }
+        }
+
+        return result;
+    }
+
     /// <summary>Where the modlist deployed at an installation keeps files ModIt took out after someone changed them.</summary>
     private string? OverwriteFolderFor(string installationUid)
     {

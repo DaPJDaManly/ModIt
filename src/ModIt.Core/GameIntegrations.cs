@@ -68,6 +68,9 @@ public sealed record GameTypeDescriptor(
     /// <summary>Which folder to choose for that import.</summary>
     public string? ManagerImportHint { get; init; }
 
+    /// <summary>The folder with the game's logs, as a root template in a known folder; ModIt reads it, never writes there.</summary>
+    public string? LogsFolder { get; init; }
+
     /// <summary>Programs people use with this game, which ModIt can download (or point to) and start.</summary>
     public IReadOnlyList<GameTool> Tools { get; init; } = [];
 
@@ -125,6 +128,9 @@ public sealed record GenerationContext(
     /// is that original, e.g. a settings file it rewrites from the version the person had.
     /// </summary>
     public IReadOnlyList<GenerationOriginal> Originals { get; init; } = [];
+
+    /// <summary>The layout's profile files as this modlist last had them, with changes tools made since.</summary>
+    public IReadOnlyList<GeneratedFile> Kept { get; init; } = [];
 }
 
 /// <summary>An original file ModIt backed up (BlobPath) that returns to RootId/PathKey when the deployed file there goes.</summary>
@@ -143,10 +149,13 @@ public sealed record GameDiagnostic(string Severity, string Code, string Message
 /// <summary>
 /// A suggested fix: "remove" Mods from the profile; "install" ModId from a mod source; "change-version" of Mods[0]
 /// (the user picks a version from its source; Range says what's needed); "settings" opens the game's settings; "add" (only
-/// ModIt's own) adds Mods[0] from the library, at version Range, or turns it back on.
+/// ModIt's own) adds Mods[0] from the library, at version Range, or turns it back on; "open-page" opens Url; "get" (only
+/// ModIt's own) installs package ModId from the source in Range; "tools" (only ModIt's own) opens the Tools page.
 /// </summary>
 public sealed record GameDiagnosticAction(string Kind, string Label, IReadOnlyList<string> Mods, string? ModId, string? Range)
 {
+    public string? Url { get; init; }
+
     /// <summary>"change-version": any version made for the game's settings fixes it (ModIt may switch to one without asking).</summary>
     public bool AnyFittingVersion { get; init; }
 }
@@ -210,6 +219,9 @@ public interface IGameIntegrations
 
     /// <summary>Files the integration wants written at deploy time, with diagnostics. Null when it has none.</summary>
     GeneratedFiles? GenerateFiles(string pluginId, string gameType, GenerationContext context, CancellationToken cancellationToken) => null;
+
+    /// <summary>What the game's logs in <paramref name="folder"/> say (read-only, for this call); nothing when the integration doesn't read them.</summary>
+    GameLogs ReadLogs(string pluginId, string gameType, string folder, string? gameFolder, IReadOnlyList<ModLibrary> libraries, CancellationToken cancellationToken) => GameLogs.None;
 
     /// <summary>
     /// Sets up (or repairs) an installation ModIt manages: the integration says what to download, write and run in
@@ -316,8 +328,31 @@ public sealed record GameTool(string Id, string Name, string Description)
 
     public bool IsInstaller => InstallerArguments.Count > 0;
 
+    /// <summary>Where its program is when it's installed as a mod (a root of the game, and the path in it).</summary>
+    public (string Root, string Path)? ModExe { get; init; }
+
+    /// <summary>The mod that brings it (a source and its package there), which Download installs into the modlist.</summary>
+    public (string Source, string Package)? Mod { get; init; }
+
+    public ToolRerun? Rerun { get; init; }
+
     public bool CanDownload => Package is not null && Asset is not null && Exe is not null;
 }
+
+/// <summary>When to recommend running a tool again (see ToolRerunDto). Files are "root/path" patterns with * for any text.</summary>
+public sealed record ToolRerun(string Group, string Label, IReadOnlyList<string> Files, IReadOnlyList<string> RequiredAs, bool WhenRemoved, bool Needed);
+
+/// <summary>A crash log the game's plugin found: its file name in the logs folder, when, and what it says in short.</summary>
+public sealed record CrashReport(string File, DateTimeOffset Time, string Title, string? Summary);
+
+/// <summary>What a game's logs say: the crash logger installed (if any), its crash logs (newest first), and problems found.</summary>
+public sealed record GameLogs(string? CrashLogger, IReadOnlyList<CrashReport> Reports, IReadOnlyList<GameDiagnostic> Diagnostics)
+{
+    public static GameLogs None { get; } = new(null, [], []);
+}
+
+/// <summary>A library file (.dll) a modlist's mod brings, and when ModIt installed that mod.</summary>
+public sealed record ModLibrary(string RootId, string RelPath, string ModName, DateTimeOffset Installed);
 
 /// <summary>
 /// A program that starts the game in place of its store launch: at the top of one of the game's roots (e.g. a script

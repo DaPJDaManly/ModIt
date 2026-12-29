@@ -855,6 +855,17 @@ public sealed partial class SettingsViewModel : PageViewModel
         }
     }
 
+    /// <summary>Show mods their sites mark as adult (off by default).</summary>
+    public bool AllowAdultMods
+    {
+        get => Services.Core.AllowAdultMods;
+        set
+        {
+            Services.Core.AllowAdultMods = value;
+            OnPropertyChanged();
+        }
+    }
+
     /// <summary>Look for a newer ModIt when it starts (on by default).</summary>
     public bool CheckForAppUpdates
     {
@@ -874,6 +885,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     public IReadOnlyList<SettingsCategory> Categories { get; } =
     [
         new("appearance", "Appearance", "IconSparkle", "theme dark light system colors look sound startup chime audio"),
+        new("content", "Content", "IconPackage", "adult nsfw mature mods get mods filter"),
         new("storage", "Storage", "IconFolder", "data folder location library store backups journal disk"),
         new("security", "Plugins & security", "IconShield", "plugins sandbox permissions tokens credential manager secrets privacy network"),
         new("troubleshooting", "Troubleshooting", "IconWarning", "crash logs diagnostics bundle bug report support"),
@@ -886,10 +898,12 @@ public sealed partial class SettingsViewModel : PageViewModel
     public partial string SearchText { get; set; } = "";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsAppearance), nameof(IsStorage), nameof(IsSecurity), nameof(IsTroubleshooting), nameof(IsAbout))]
+    [NotifyPropertyChangedFor(nameof(IsAppearance), nameof(IsContent), nameof(IsStorage), nameof(IsSecurity), nameof(IsTroubleshooting), nameof(IsAbout))]
     public partial SettingsCategory? SelectedCategory { get; set; }
 
     public bool IsAppearance => SelectedCategory?.Id == "appearance";
+
+    public bool IsContent => SelectedCategory?.Id == "content";
 
     public bool IsStorage => SelectedCategory?.Id == "storage";
 

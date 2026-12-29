@@ -51,6 +51,9 @@ public sealed class ToolDownloadsTests : IAsyncDisposable
         Assert.Equal(["loot", "xedit", "pandora", "synthesis", "nemesis", "bodyslide", "dyndolod"], type.Tools.Select(t => t.Id));
         Assert.Equal(["loot", "xedit", "pandora", "synthesis"], type.Tools.Where(t => t.CanDownload).Select(t => t.Id));
         Assert.All(type.Tools.Where(t => !t.CanDownload), t => Assert.StartsWith("https://www.nexusmods.com/", t.PageUrl, StringComparison.Ordinal));
+        Assert.Equal(["nemesis", "bodyslide"], type.Tools.Where(t => t.Mod is { Source: "modit.source.nexus" }).Select(t => t.Id)); // installed as a mod
+        Assert.Equal(["--tesv:${root:game}", "-o", "${root:data}"], type.Tools.Single(t => t.Id == "pandora").Arguments); // never the registry's (Steam's) folder
+        Assert.Equal(["load-order", "behaviours", "behaviours"], type.Tools.Where(t => t.Rerun is not null).Select(t => t.Rerun!.Group));
         var source = core.Tools.SourceFor(type);
         Assert.Equal("modit.source.tools", source?.PluginId);
 

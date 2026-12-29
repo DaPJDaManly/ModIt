@@ -69,6 +69,12 @@ public sealed class GameDefinition
         return result;
     }
 
+    /// <summary>A folder in Documents or LocalAppData a plugin names (e.g. a game's logs), by the rules for deploy roots.</summary>
+    public static string ResolveFolder(string template, IReadOnlyDictionary<string, string>? knownFolderOverrides, string? protectedFolder) =>
+        template.StartsWith(KnownPrefix, StringComparison.Ordinal)
+            ? ResolveRoot(Path.GetTempPath(), template, knownFolderOverrides, protectedFolder)
+            : throw new InvalidDataException("Only a folder in a known folder can be named here.");
+
     private const string KnownPrefix = "${known:";
 
     /// <summary>

@@ -6,7 +6,11 @@ using ModIt.Storage;
 
 namespace ModIt.Core;
 
-public sealed class ModItException(string message) : Exception(message);
+public sealed class ModItException(string message) : Exception(message)
+{
+    /// <summary>A mod site only allows this download from its own page (e.g. for free accounts).</summary>
+    public bool SiteOnly { get; init; }
+}
 
 /// <summary>Optional outside services the core can use (all have safe "not available" defaults).</summary>
 public sealed record ModItServices
@@ -974,9 +978,16 @@ public sealed partial class ModItApp
             .Select(m => new MissingDependency(m.Key, m.Value.Source, m.Value.NeededBy.Order(StringComparer.OrdinalIgnoreCase).ToList(), enabledByName.ContainsKey(m.Key)))
             .ToList();
 
+        // Sites that list requirements on the mod's page rather than with its download.
+        InstalledPackages(gameId, profileName, cancellationToken);
+        var onPages = MissingNeeds(gameId, profileName, rows);
+        result.AddRange(onPages.Where(n => n.Need.PackageId is { } id && available.Contains(n.Need.Source) && result.All(r => !string.Equals(r.PackageId, id, StringComparison.OrdinalIgnoreCase)))
+            .Select(n => new MissingDependency(n.Need.PackageId!, n.Need.Source, n.By, false)));
+
         // 2. What the game's plugin finds in the mods' own files (requirements authors didn't list on the site,
         // incompatibilities, wrong game version or loader). A required mod it names is looked up on the mod sources.
-        var problems = new List<GameDiagnostic>();
+        var problems = onPages.Where(n => n.Need.PackageId is null || !available.Contains(n.Need.Source))
+            .Select(n => new GameDiagnostic("warning", RequirementMissing, $"{n.Need.Name} is needed by {string.Join(", ", n.By)}. Get it from its page: {n.Need.Url ?? "see the mod's page"}")).ToList();
         progress?.Report(new JobProgress("check", work.Count, work.Count, "Reading the mods' own files"));
         var generated = PreviewDeploy(gameId, profileName).Generated;
         if (LaunchProgramProblem(gameId, profileName, generated) is { } launch)
@@ -1354,7 +1365,13 @@ public sealed partial class ModItApp
                         result[modName] = new InstalledPackage(group.Key, package);
                         if (package.Requirements is { } requirements)
                         {
-                            RememberPageRequires(rows.First(r => r.ModName == modName), requirements);
+                            RememberPageRequires(rows.First(r => r.ModName == modName), group.Key, requirements);
+                        }
+
+                        if (package.Nsfw && !AllowAdultMods)
+                        {
+                            // Installed, but the user hasn't allowed adult mods: no pictures or description.
+                            result[modName] = new InstalledPackage(group.Key, package with { Summary = "Its site marks this mod as adult.", IconUrl = null, Images = [] });
                         }
                     }
                 }
@@ -1377,7 +1394,9 @@ public sealed partial class ModItApp
             "remove" => action.Mods.Count > 0 && action.Mods.All(names.Contains),
             "change-version" => action.Mods.Count > 0 && SourceOf(gameId, profileName, action.Mods[0]) is not null,
             "install" => action.ModId is not null && GameKey(gameId) is { } key && Sources.InstallableFor(key).Count > 0,
-            "settings" => true, // opens the game's settings (e.g. to pick another mod loader version)
+            "settings" or "tools" => true, // opens the game's settings (e.g. to pick another mod loader version) or its Tools page
+            "open-page" => action.Url is not null,
+            "get" => action.ModId is not null && action.Range is { } source && GameKey(gameId) is { } site && Sources.InstallableFor(site).Any(s => s.PluginId == source),
             "add" => action.Mods.Count > 0 && Library.FindMod(ResolveGame(gameId).Id, action.Mods[0]) is not null,
             _ => false,
         };
@@ -1486,6 +1505,13 @@ public sealed partial class ModItApp
             case "add":
                 return AddFromLibrary(gameId, profileName, action);
 
+            case "get":
+            {
+                InstallFromSource(gameId, action.Range!, action.ModId!, null, profileName, progress, cancellationToken);
+                var more = InstallPageRequirements(gameId, action.Range!, action.ModId!, profileName, progress, cancellationToken);
+                return $"Added {action.ModId}{(more.Installed.Count > 0 ? $" and {more.Installed.Count} mod(s) it needs" : "")} to \"{profileName}\".";
+            }
+
             default:
                 throw new ModItException($"Unknown fix '{action.Kind}'.");
         }
@@ -1582,7 +1608,7 @@ public sealed partial class ModItApp
     {
         foreach (var source in sources)
         {
-            foreach (var candidate in new[] { modId.Replace('_', '-').ToLowerInvariant(), modId }.Distinct(StringComparer.Ordinal))
+            foreach (var candidate in SiteNumber(modId) is not null ? [modId] : new[] { modId.Replace('_', '-').ToLowerInvariant(), modId }.Distinct(StringComparer.Ordinal))
             {
                 try
                 {
@@ -1982,6 +2008,7 @@ public sealed partial class ModItApp
             Settings = settingsOverride is null ? definition.Settings : definition.Settings.Concat(settingsOverride).GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Last().Value, StringComparer.Ordinal),
             Originals = Library.GetBaselines(installation.Id).Where(b => removed.Contains((b.RootId, b.PathKey)))
                 .Select(b => new GenerationOriginal(b.RootId, b.PathKey, Paths.BaselineBlob(installation.Uid, Hashing.Hex(b.Sha256)))).ToList(),
+            Kept = KeptProfileFiles(game, installation, profile),
         };
 
         var generated = Integrations.GenerateFiles(game.PluginId, definition.GameType!, context, cancellationToken);
@@ -2096,6 +2123,12 @@ public sealed partial class ModItApp
         if (corrupt.Count > 0)
         {
             throw new ModItException($"{corrupt.Count} staged mod(s) are marked corrupt; run 'modit verify --repair' first.");
+        }
+
+        // Another modlist's load order, as a tool may have left it, is kept with that modlist before this one takes its place.
+        if (Library.FindDeployment(installation.Id)?.ProfileId is long before && before != p.Id)
+        {
+            KeepProfileFiles(Library.GetGame(installation.GameId), installation, Library.GetProfile(before));
         }
 
         // Where this modlist plays from: its own copy of the game folder (made now if needed) when the game uses them.

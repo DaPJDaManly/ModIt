@@ -78,7 +78,7 @@ public sealed class NexusBrowseTests : IAsyncDisposable
         Assert.Equal("skyrimspecialedition", (string?)variables["filter"]!["gameDomainName"]![0]!["value"]);
         Assert.False((bool)variables["filter"]!["adultContent"]![0]!["value"]!);
         Assert.Equal("armor", (string?)variables["filter"]!["nameStemmed"]![0]!["value"]);
-        Assert.Equal("Armour", (string?)variables["postFilter"]!["categoryName"]![0]!["value"]);
+        Assert.Equal("Armour", (string?)variables["postFilter"]!["filter"]![0]!["categoryName"]![0]!["value"]);
         Assert.Equal("DESC", (string?)variables["sort"]![0]!["downloads"]!["direction"]);
         Assert.Equal(80, (int)variables["count"]!); // the most Nexus returns at once
 
@@ -109,6 +109,44 @@ public sealed class NexusBrowseTests : IAsyncDisposable
         Assert.Equal(request.Body, _web.Requests.Last().Body);
     }
 
+    /// <summary>Every filter reaches Nexus the way its API wants it, and adult mods only come when the user allows them.</summary>
+    [Fact]
+    public void Filters_BecomeNexusFilters_AndAdultModsNeedTheSetting()
+    {
+        var (_, sources) = Start();
+        var filters = sources.SourcesFor(Skyrim).Single(s => s.PluginId == Source).BrowseOptions["mod"].Filters;
+        Assert.Equal(["category", "tag", "language", "description", "author", "uploader", "size", "downloads", "endorsements", "updated", "vortex", "adult-only"], filters.Select(f => f.Id));
+        Assert.True(filters.Single(f => f.Id == "adult-only").Adult);
+
+        JsonNode Ask(Dictionary<string, string> context, out SourceSearchPage page)
+        {
+            page = sources.SearchPage(Source, Skyrim, "", 20, CancellationToken.None, context);
+            return JsonNode.Parse(_web.Requests.Last().Body)!["variables"]!;
+        }
+
+        var sent = Ask(new Dictionary<string, string>
+        {
+            ["filter.category"] = "Armour\nWeapons", ["filter.tag"] = "Lore-Friendly", ["filter.tag.not"] = "Translation", ["filter.language"] = "English",
+            ["filter.author"] = "meh*", ["filter.size.min"] = "2", ["filter.size.max"] = "10", ["filter.downloads.min"] = "1000", ["filter.endorsements.max"] = "50",
+            ["filter.updated"] = "1", ["filter.adult-only"] = "1", // not without the setting
+        }, out var page);
+        Assert.False((bool)sent["filter"]!["adultContent"]![0]!["value"]!);
+        Assert.Equal("""{"value":"meh","op":"WILDCARD"}""", sent["filter"]!["author"]![0]!.ToJsonString());
+        Assert.True((bool)sent["filter"]!["hasUpdated"]![0]!["value"]!);
+        Assert.Equal("""[{"fileSize":[{"value":2048,"op":"GTE"},{"value":10240,"op":"LTE"}],"downloads":[{"value":1000,"op":"GTE"}],"endorsements":[{"value":50,"op":"LTE"}],"op":"AND"}]""", sent["filter"]!["filter"]!.ToJsonString());
+        Assert.Equal("""[{"op":"OR","categoryName":[{"value":"Armour","op":"EQUALS"},{"value":"Weapons","op":"EQUALS"}]},{"op":"OR","languageName":[{"value":"English","op":"EQUALS"}]},{"op":"AND","tag":[{"value":"Lore-Friendly","op":"EQUALS"},{"value":"Translation","op":"NOT_EQUALS"}]}]""",
+            sent["postFilter"]!["filter"]!.ToJsonString());
+        Assert.Equal(["Armour", "Gameplay", "Weapons"], page.FilterChoices["category"].Select(c => c.Id));
+        Assert.DoesNotContain(page.Packages, p => p.Nsfw);
+
+        sent = Ask(new Dictionary<string, string> { [ModSourcesExtensions.AdultKey] = "1" }, out page);
+        Assert.Null(sent["filter"]!["adultContent"]);
+        Assert.Null(sent["postFilter"]);
+        Assert.Contains(page.Packages, p => p is { Name: "Not For Work", Nsfw: true });
+        sent = Ask(new Dictionary<string, string> { [ModSourcesExtensions.AdultKey] = "1", ["filter.adult-only"] = "1" }, out _);
+        Assert.True((bool)sent["filter"]!["adultContent"]![0]!["value"]!);
+    }
+
     [Fact]
     public void InstalledMods_AreLookedUpById_WithWhatTheirPagesSayTheyNeed_WithoutAKey()
     {
@@ -120,7 +158,8 @@ public sealed class NexusBrowseTests : IAsyncDisposable
         Assert.Contains("\"gameDomain\":\"morrowind\"", request.Body, StringComparison.Ordinal);
         Assert.False(request.Headers.ContainsKey("apikey"));
 
-        var mod = Assert.Single(found); // the adult mod is never shown
+        Assert.Equal([false, true], found.Select(p => p.Nsfw)); // an installed adult mod is marked, so ModIt can hide its details
+        var mod = found[0];
         Assert.Equal("Project-Cyrodiil-44922", mod.PackageId); // as asked, so ModIt can match it
         Assert.Equal("26.09a", mod.LatestVersion);
         Assert.NotNull(mod.IconUrl);
@@ -251,8 +290,8 @@ public sealed class NexusBrowseTests : IAsyncDisposable
         Assert.Equal("Patches [Skyrim] for more armors.", patch.Description); // the site's markup is left out, other brackets stay
         Assert.Equal("https://www.nexusmods.com/skyrimspecialedition/mods/3479?tab=files&file_id=400", patch.PageUrl);
 
-        // An adult mod's files are never listed.
-        _web.Answer = (HttpStatusCode.OK, """{"data":{"legacyModsByDomain":{"nodes":[{"name":"X","adultContent":true}]},"modFiles":[{"fileId":1,"name":"x","version":"1","category":"MAIN"}]}}""");
+        // A hidden or removed mod has none.
+        _web.Answer = (HttpStatusCode.OK, """{"data":{"legacyModsByDomain":{"nodes":[]},"modFiles":[]}}""");
         Assert.Throws<ModItException>(() => sources.Files(Source, Skyrim, "Other-777", CancellationToken.None));
     }
 

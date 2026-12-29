@@ -30,6 +30,7 @@ public sealed partial class NexusSource : SourcePlugin
     {
         ["modit.game.skyrimse:skyrimse"] = "skyrimspecialedition",
         ["modit.game.morrowind:morrowind"] = "morrowind",
+        ["modit.game.chernobylite:chernobylite"] = "chernobylite",
     };
 
     /// <summary>Nexus' own number for each game domain (its file list asks for the game by number).</summary>
@@ -37,6 +38,7 @@ public sealed partial class NexusSource : SourcePlugin
     {
         ["skyrimspecialedition"] = 1704,
         ["morrowind"] = 100,
+        ["chernobylite"] = 3928,
     };
 
     /// <summary>Nexus' sort orders (the first is the default): id → (GraphQL sort field, direction).</summary>
@@ -56,7 +58,7 @@ public sealed partial class NexusSource : SourcePlugin
 
     private const string Query = """
         query ModItBrowse($filter: ModsFilter, $postFilter: ModsFilter, $sort: [ModsSort!], $count: Int, $offset: Int) {
-          mods(filter: $filter, postFilter: $postFilter, sort: $sort, count: $count, offset: $offset, facets: { categoryName: [] }) {
+          mods(filter: $filter, postFilter: $postFilter, sort: $sort, count: $count, offset: $offset, facets: { categoryName: [], tag: [], languageName: [] }) {
             totalCount
             facetsData
             nodes { modId name summary author uploader { name } category version endorsements downloads updatedAt adultContent thumbnailUrl pictureUrl game { domainName } }
@@ -72,8 +74,25 @@ public sealed partial class NexusSource : SourcePlugin
             InstallsNeed = "apikey", // browse-only until the user saves a key
             ListsFiles = true, // main, update, optional, miscellaneous and old files, without a key
             LinkSchemes = ["nxm"], // the site's Mod Manager Download button
-            BrowseOptions = new Dictionary<string, BrowseOptionsDto> { ["mod"] = new(Sorts, []) },
+            BrowseOptions = new Dictionary<string, BrowseOptionsDto> { ["mod"] = new(Sorts, []) { Filters = Filters } },
         });
+
+    /// <summary>The site's own search filters; categories, tags and languages come with each search, as they differ per game.</summary>
+    public static IReadOnlyList<BrowseFilterDto> Filters { get; } =
+    [
+        new("category", "Categories", "choices"),
+        new("tag", "Tags", "tags") { Hint = "Click once to include a tag, twice to leave it out." },
+        new("language", "Languages", "choices"),
+        new("description", "Description contains", "text"),
+        new("author", "Author", "text"),
+        new("uploader", "Uploader", "text"),
+        new("size", "File size", "range") { Unit = "MB" },
+        new("downloads", "Downloads", "range"),
+        new("endorsements", "Endorsements", "range"),
+        new("updated", "Only mods updated since release", "toggle"),
+        new("vortex", "Only mods that support mod managers", "toggle"),
+        new("adult-only", "Only adult mods", "toggle") { Adult = true },
+    ];
 
     public override async Task<SourceSearchResult> SearchAsync(SourceSearchParams request, CancellationToken cancellationToken)
     {
@@ -96,11 +115,12 @@ public sealed partial class NexusSource : SourcePlugin
                    ?? throw new RpcErrorException(RpcErrorCodes.ApplicationError, "Nexus Mods sent an answer ModIt couldn't read.", "MIT-NET-ERROR");
 
         var packages = new List<SourcePackageDto>();
+        var adult = AllowsAdult(request.Context);
         foreach (var node in mods["nodes"]?.AsArray() ?? [])
         {
-            if (node is null || node["adultContent"]?.GetValue<bool>() == true || node["modId"]?.GetValue<int>() is not int modId)
+            if (node is null || (!adult && node["adultContent"]?.GetValue<bool>() == true) || node["modId"]?.GetValue<int>() is not int modId)
             {
-                continue; // adult content is filtered out by the request too; never show it
+                continue; // adult content is filtered out by the request too, unless the user allows it
             }
 
             packages.Add(PackageOf(node, modId, domain));
@@ -114,8 +134,26 @@ public sealed partial class NexusSource : SourcePlugin
             .Select(c => new BrowseChoiceDto(c.Name, c.Name.Length > 60 ? c.Name[..60] : c.Name))
             .ToList();
 
-        return new SourceSearchResult(packages) { Categories = categories, Total = mods["totalCount"]?.GetValue<long>() };
+        return new SourceSearchResult(packages)
+        {
+            Categories = categories,
+            Total = mods["totalCount"]?.GetValue<long>(),
+            FilterChoices = new Dictionary<string, IReadOnlyList<BrowseChoiceDto>>
+            {
+                ["category"] = categories,
+                ["tag"] = Choices(mods["facetsData"]?["tag"]),
+                ["language"] = Choices(mods["facetsData"]?["languageName"]),
+            },
+        };
     }
+
+    /// <summary>A facet's values as choices, in alphabetical order.</summary>
+    private static List<BrowseChoiceDto> Choices(JsonNode? facet) =>
+        (facet as JsonObject ?? []).Select(c => c.Key).Where(n => n.Length is > 0 and <= 80 && !n.Any(char.IsControl))
+            .OrderBy(n => n, StringComparer.OrdinalIgnoreCase).Select(n => new BrowseChoiceDto(n, n.Length > 60 ? n[..60] : n)).ToList();
+
+    /// <summary>The user turned adult mods on in ModIt's settings.</summary>
+    private static bool AllowsAdult(IReadOnlyDictionary<string, string>? context) => context?.GetValueOrDefault("adult") == "1";
 
     /// <summary>A mod as Nexus lists it, in ModIt's terms.</summary>
     private static SourcePackageDto PackageOf(JsonNode node, int modId, string domain)
@@ -132,6 +170,7 @@ public sealed partial class NexusSource : SourcePlugin
             Endorsements = node["endorsements"]?.GetValue<long>(),
             Updated = DateTimeOffset.TryParse(node["updatedAt"]?.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var updated) ? updated : null,
             Categories = Text(node["category"]) is { } category ? [category] : [],
+            Nsfw = node["adultContent"]?.GetValue<bool>() == true,
             WebsiteUrl = $"https://www.nexusmods.com/{domain}/mods/{modId}",
             IconUrl = Https(node["thumbnailUrl"]),
             Images = PicturesOf(node),
@@ -198,9 +237,9 @@ public sealed partial class NexusSource : SourcePlugin
             var answer = await PostAsync(body, cancellationToken);
             foreach (var node in answer["data"]?["legacyModsByDomain"]?["nodes"]?.AsArray() ?? [])
             {
-                if (node is null || node["adultContent"]?.GetValue<bool>() == true || node["modId"]?.GetValue<int>() is not int modId)
+                if (node?["modId"]?.GetValue<int>() is not int modId)
                 {
-                    continue; // never show adult content
+                    continue;
                 }
 
                 // The package ids the request named, so ModIt can match them (names on the site may have changed since). A
@@ -224,26 +263,86 @@ public sealed partial class NexusSource : SourcePlugin
         return new SourcePackagesResult(packages);
     }
 
-    /// <summary>The GraphQL variables: always this game and no adult content; search text, sort and category as chosen.</summary>
+    /// <summary>
+    /// The GraphQL variables: always this game, and no adult content unless the user allows it; search text, sort and
+    /// filters as chosen (see <see cref="Filters"/>).
+    /// </summary>
     public static JsonObject Variables(string domain, string query, IReadOnlyDictionary<string, string>? context, int count)
     {
         var filter = new JsonObject
         {
             ["gameDomainName"] = new JsonArray(Op(domain, "EQUALS")),
-            ["adultContent"] = new JsonArray(new JsonObject { ["value"] = false, ["op"] = "EQUALS" }),
         };
+        var adultOnly = AllowsAdult(context) && context?.GetValueOrDefault("filter.adult-only") == "1";
+        if (!AllowsAdult(context) || adultOnly)
+        {
+            filter["adultContent"] = new JsonArray(new JsonObject { ["value"] = adultOnly, ["op"] = "EQUALS" });
+        }
+
         var text = Clean(query);
         if (text.Length > 0)
         {
             filter["nameStemmed"] = new JsonArray(Op(text, "MATCHES"));
         }
 
-        // The category narrows the results after the category counts are made, so every category stays listed.
-        JsonObject? postFilter = null;
-        if (context?.GetValueOrDefault("category") is { Length: > 0 and <= 80 } category && !category.Any(char.IsControl))
+        // One author, uploader or description, as typed (names match in part).
+        foreach (var (id, field, op) in new[] { ("description", "description", "MATCHES"), ("author", "author", "WILDCARD"), ("uploader", "uploader", "WILDCARD") })
         {
-            postFilter = new JsonObject { ["categoryName"] = new JsonArray(Op(category, "EQUALS")) };
+            if (Clean(context?.GetValueOrDefault("filter." + id) ?? "").Replace("*", "", StringComparison.Ordinal) is { Length: > 0 } typed)
+            {
+                filter[field] = new JsonArray(Op(typed, op));
+            }
         }
+
+        foreach (var (id, field) in new[] { ("updated", "hasUpdated"), ("vortex", "supportsVortex") })
+        {
+            if (context?.GetValueOrDefault("filter." + id) == "1")
+            {
+                filter[field] = new JsonArray(new JsonObject { ["value"] = true, ["op"] = "EQUALS" });
+            }
+        }
+
+        // Nexus counts file sizes in KB.
+        var ranges = new JsonObject();
+        foreach (var (id, field, times) in new[] { ("size", "fileSize", 1024L), ("downloads", "downloads", 1L), ("endorsements", "endorsements", 1L) })
+        {
+            var limits = new JsonArray();
+            foreach (var (end, op) in new[] { ("min", "GTE"), ("max", "LTE") })
+            {
+                if (long.TryParse(context?.GetValueOrDefault($"filter.{id}.{end}"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n))
+                {
+                    limits.Add(new JsonObject { ["value"] = (int)Math.Min(n, int.MaxValue / times) * times, ["op"] = op });
+                }
+            }
+
+            if (limits.Count > 0)
+            {
+                ranges[field] = limits;
+            }
+        }
+
+        if (ranges.Count > 0)
+        {
+            ranges["op"] = "AND";
+            filter["filter"] = new JsonArray(ranges);
+        }
+
+        // Categories, tags and languages narrow the results after the site's lists of them are made, so all stay listed.
+        // Any of the ticked categories and languages; all of the included tags and none of the excluded ones.
+        var narrowed = new JsonArray();
+        void Narrow(string field, string op, IEnumerable<JsonNode> values)
+        {
+            var list = new JsonArray(values.ToArray());
+            if (list.Count > 0)
+            {
+                narrowed.Add(new JsonObject { ["op"] = op, [field] = list });
+            }
+        }
+
+        Narrow("categoryName", "OR", Lines(context, "filter.category").Concat(Lines(context, "category")).Select(v => Op(v, "EQUALS")));
+        Narrow("languageName", "OR", Lines(context, "filter.language").Select(v => Op(v, "EQUALS")));
+        Narrow("tag", "AND", Lines(context, "filter.tag").Select(v => Op(v, "EQUALS")).Concat(Lines(context, "filter.tag.not").Select(v => Op(v, "NOT_EQUALS"))));
+        var postFilter = narrowed.Count > 0 ? new JsonObject { ["filter"] = narrowed } : null;
 
         var chosen = context?.GetValueOrDefault("sort");
         var sort = SortOrders.FirstOrDefault(s => s.Id == chosen);
@@ -260,7 +359,7 @@ public sealed partial class NexusSource : SourcePlugin
             ["offset"] = 0,
         };
 
-        // Left out when there's no category: Nexus refuses an explicit null postFilter ("A name [] was not found").
+        // Left out when nothing is ticked: Nexus refuses an explicit null postFilter ("A name [] was not found").
         if (postFilter is not null)
         {
             variables["postFilter"] = postFilter;
@@ -268,6 +367,10 @@ public sealed partial class NexusSource : SourcePlugin
 
         return variables;
     }
+
+    /// <summary>The choices ticked in a filter: one per line.</summary>
+    private static IEnumerable<string> Lines(IReadOnlyDictionary<string, string>? context, string key) =>
+        (context?.GetValueOrDefault(key) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(v => v.Length <= 80 && !v.Any(char.IsControl)).Take(50);
 
     private static JsonObject Op(string value, string op) => new() { ["value"] = value, ["op"] = op };
 
@@ -427,7 +530,7 @@ public sealed partial class NexusSource : SourcePlugin
 
     private const string FilesQuery = """
         query ModItFiles($ids: [CompositeDomainWithIdInput!]!, $game: ID!, $mod: ID!) {
-          legacyModsByDomain(ids: $ids) { nodes { name adultContent } }
+          legacyModsByDomain(ids: $ids) { nodes { name } }
           modFiles(gameId: $game, modId: $mod) { fileId name version category sizeInBytes description primary date }
         }
         """;
@@ -447,7 +550,7 @@ public sealed partial class NexusSource : SourcePlugin
             ["mod"] = modId.ToString(System.Globalization.CultureInfo.InvariantCulture),
         };
         var data = (await PostAsync(JsonSerializer.Serialize(new JsonObject { ["query"] = FilesQuery, ["variables"] = variables }), cancellationToken))["data"];
-        if (data?["legacyModsByDomain"]?["nodes"]?.AsArray().FirstOrDefault() is not { } mod || mod["adultContent"]?.GetValue<bool>() == true)
+        if (data?["legacyModsByDomain"]?["nodes"]?.AsArray().FirstOrDefault() is not { } mod)
         {
             throw new RpcErrorException(RpcErrorCodes.ApplicationError, "Nexus Mods couldn't find that mod (it may have been hidden or removed).", "MIT-SOURCE-NOT-FOUND");
         }

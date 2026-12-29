@@ -196,7 +196,10 @@ public sealed class DiagnosticActionViewModel(GameDiagnosticAction action, bool 
     {
         "remove" => "Take it out of this modlist (it stays in your library, so you can add it back)",
         "add" => "Add it to this modlist from your library",
-            "install" => "Find it on the mod site and add it to this modlist, with anything it needs",
+        "get" => "Download it from the mod site and add it to this modlist, with anything it needs",
+        "open-page" => $"Open {(Uri.TryCreate(Action.Url, UriKind.Absolute, out var page) ? page.Host : "its page")} in your browser",
+        "tools" => "Open this game's Tools page",
+        "install" => "Find it on the mod site and add it to this modlist, with anything it needs",
         _ => Action.Range is { } r ? $"Pick another version from the mod site (needed: {r})" : "Pick another version from the mod site",
     };
 }
@@ -1221,7 +1224,8 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     [ObservableProperty]
     public partial ModIt.Core.BrowseChoice? SelectedBrowseCategory { get; set; }
 
-    public bool HasBrowseCategories => BrowseCategories.Count > 1;
+    /// <summary>A plain category list, for sites without a category filter in the Filters panel.</summary>
+    public bool HasBrowseCategories => BrowseCategories.Count > 1 && Filters?.Has("category") != true;
 
     private static readonly ModIt.Core.BrowseChoice AllCategories = new("", "All categories");
 
@@ -1241,6 +1245,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         BrowseCategories.Clear();
         SelectedBrowseCategory = null;
         _fillingOptions = false;
+        FillFilters(source);
         OnPropertyChanged(nameof(HasBrowseSorts));
         OnPropertyChanged(nameof(HasBrowseCategories));
     }
@@ -1336,6 +1341,18 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             context["category"] = category.Id;
         }
 
+        foreach (var (key, value) in Filters?.Filters.SelectMany(f => f.Context()) ?? [])
+        {
+            context[key] = value;
+        }
+
+        FiltersChanged();
+        var adult = Services.Core.AllowAdultMods;
+        if (adult)
+        {
+            context[ModIt.Core.ModSourcesExtensions.AdultKey] = "1";
+        }
+
         if (fresh)
         {
             context = ModIt.Core.ModSourcesExtensions.Fresh(context);
@@ -1355,7 +1372,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             }
 
             BrowseResults.Clear();
-            foreach (var p in page.Packages.Where(p => !p.Nsfw))
+            foreach (var p in page.Packages.Where(p => adult || !p.Nsfw))
             {
                 BrowseResults.Add(new BrowseItemViewModel(p, !source.BrowseOnly && installed.Contains(p.PackageId))
                 {
@@ -1366,9 +1383,14 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             }
 
             ShowCategories(page.Categories);
+            foreach (var filter in Filters?.Lists ?? [])
+            {
+                filter.Fill(page.FilterChoices.GetValueOrDefault(filter.Filter.Id) ?? []);
+            }
+
             _resultsContent = content;
             BrowseStatus = BrowseResults.Count == 0 ? $"No {ContentWord} found."
-                : page.Total is long total && total > BrowseResults.Count ? $"Showing the first {BrowseResults.Count} of {total:N0} {ContentWord}. Search or pick a category to narrow them down."
+                : page.Total is long total && total > BrowseResults.Count ? $"Showing the first {BrowseResults.Count} of {total:N0} {ContentWord}. {(HasFilters ? "Search or use Filters" : "Search or pick a category")} to narrow them down."
                 : null;
             _ = LoadIconsAsync(source.PluginId, BrowseResults.ToList());
         }
@@ -1591,15 +1613,16 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
         var profile = SelectedProfile!.Name;
         var outcome = await Services.Jobs.Run($"Install {name}", (core, progress, ct) =>
-            core.InstallFromSource(_gameId, source.PluginId, packageId, version, profile, progress, ct, contentType), source: source.DisplayName);
-        if (outcome.Succeeded && outcome.Value is { } result)
+            core.InstallWithRequirements(_gameId, source.PluginId, packageId, version, profile, progress, ct, contentType), source: source.DisplayName);
+        if (outcome.Succeeded && outcome.Value is { Installed: { } result, Requirements: { } required })
         {
-            var deps = result.Steps.Count(s => s.Dependency);
-            var downloaded = result.Steps.Count(s => !s.AlreadyInstalled);
+            var deps = result.Steps.Count(s => s.Dependency) + required.Installed.Count;
+            var downloaded = result.Steps.Count(s => !s.AlreadyInstalled) + required.Installed.Count;
             Services.Sounds.Play(UiSound.ModDownloaded); // one mod the user chose (a modlist import plays its own, once)
             Services.Notifications.Show(NotificationLevel.Success, $"Installed {name}",
                 $"{downloaded} download(s){(deps > 0 ? $", including {deps} required mod(s)" : "")}. Added to \"{profile}\" — deploy to apply.");
             await RefreshProfileAsync();
+            ShowRequirements(name, source, required);
             return true;
         }
 
@@ -1617,7 +1640,15 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
         var outcome = await Services.Jobs.Run("Dismiss problem", (core, _, _) =>
         {
-            core.DismissProblem(_gameId, problem);
+            if (SelectedProfile is { } selected && problem.Code.StartsWith(ModIt.Core.ModItApp.ToolRerunCode, StringComparison.Ordinal))
+            {
+                core.DismissToolReminder(_gameId, selected.Name, problem); // back when more such mods are added
+            }
+            else
+            {
+                core.DismissProblem(_gameId, problem);
+            }
+
             return true;
         });
         if (outcome.Succeeded)
@@ -1639,6 +1670,25 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         if (fix.Action.Kind == "settings")
         {
             ChangeSettings(); // e.g. to choose another mod loader version
+            return;
+        }
+
+        if (fix.Action.Kind == "tools")
+        {
+            OpenTools();
+            return;
+        }
+
+        if (fix.Action.Kind == "open-page")
+        {
+            OpenPage(fix.Action.Url);
+            return;
+        }
+
+        if (fix.Action is { Kind: "get", ModId: { } wanted, Range: { } site })
+        {
+            var page = Diagnostics.Where(d => d.Actions.Contains(fix)).SelectMany(d => d.Actions).FirstOrDefault(a => a.Action.Kind == "open-page")?.Action.Url;
+            await GetFromSiteAsync(wanted, site, wanted, page);
             return;
         }
 
@@ -1792,6 +1842,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     {
         await LoadModInfoAsync(profile, Mods.ToList());
         await CheckLaunchProgramAsync(profile);
+        await RefreshAdviceAsync(profile);
         if (SelectedProfile?.Name == profile && Mods.Any(m => m.HasUpdate))
         {
             await OfferModUpdatesAsync(askedByUser: false);
@@ -2317,6 +2368,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public async Task RefreshProfileAsync()
     {
         var profile = SelectedProfile;
+        _loadRun++;
         UpdateModlistFolder();
         var data = await Task.Run(() =>
         {
@@ -2331,7 +2383,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 .ToList();
             DeploymentPreview? preview = profile is null ? null : core.PreviewDeploy(_gameId, profile.Name);
             var launch = profile is null ? null : core.LaunchProgramProblem(_gameId, profile.Name, preview?.Generated);
-            IReadOnlyList<GameDiagnostic> problems = [.. launch is null ? Array.Empty<GameDiagnostic>() : [launch], .. preview?.Generated?.Diagnostics ?? []];
+            IReadOnlyList<GameDiagnostic> problems = [.. launch is null ? Array.Empty<GameDiagnostic>() : [launch], .. profile is null ? [] : core.ModlistAdvice(_gameId, profile.Name), .. preview?.Generated?.Diagnostics ?? []];
             // Which suggested fixes ModIt can actually do for this profile (e.g. a version change needs the mod's site).
             var doable = profile is null
                 ? []
@@ -2426,9 +2478,12 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         _generated = data.preview?.Generated;
         foreach (var d in data.problems.Where(d => !data.dismissed.Contains(d)))
         {
-            var level = d.Severity switch { "error" => NotificationLevel.Error, "warning" => NotificationLevel.Warning, _ => NotificationLevel.Info };
-            var actions = d.Actions.Where(data.doable.Contains).Select((a, i) => new DiagnosticActionViewModel(a, i == 0)).ToList();
-            Diagnostics.Add(new DiagnosticItemViewModel(level, d.Message, d.Details, actions) { Problem = d });
+            Diagnostics.Add(Item(d, d.Actions.Where(data.doable.Contains)));
+        }
+
+        if (profile is not null)
+        {
+            _ = LoadLogsAsync(profile.Name);
         }
 
         OnPropertyChanged(nameof(HasDiagnostics));

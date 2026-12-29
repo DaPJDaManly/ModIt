@@ -113,6 +113,10 @@ public abstract class GamePlugin : PluginBase
     public virtual Task<GameReadManagerFolderResult> ReadManagerFolderAsync(GameReadManagerFolderParams request, CancellationToken cancellationToken) =>
         throw new RpcErrorException(RpcErrorCodes.MethodNotFound, "This game plugin can't read other mod managers' folders.");
 
+    /// <summary>Optional: reads the game's logs and crash logs (set GameTypeInfo.LogsFolder). Default: nothing found.</summary>
+    public virtual Task<GameReadLogsResult> ReadLogsAsync(GameReadLogsParams request, CancellationToken cancellationToken) =>
+        Task.FromResult(new GameReadLogsResult());
+
     /// <summary>Optional: which mod-site version to recommend for a version fix. Default: the newest when no range is given.</summary>
     public virtual Task<GamePickVersionResult> PickVersionAsync(GamePickVersionParams request, CancellationToken cancellationToken) =>
         Task.FromResult(new GamePickVersionResult(request.Range is null ? request.Candidates.FirstOrDefault() : null));
@@ -214,6 +218,8 @@ public static class PluginRuntime
                 return Serialize(await game.SetupAsync(Deserialize<GameSetupParams>(parameters), ct).ConfigureAwait(false));
             case Methods.GameArtwork when plugin is GamePlugin game:
                 return Serialize(await game.ArtworkAsync(Deserialize<GameArtworkParams>(parameters), ct).ConfigureAwait(false));
+            case Methods.GameReadLogs when plugin is GamePlugin game:
+                return Serialize(await game.ReadLogsAsync(Deserialize<GameReadLogsParams>(parameters), ct).ConfigureAwait(false));
             case Methods.GameReadDocument when plugin is GamePlugin game:
                 return Serialize(await game.ReadDocumentAsync(Deserialize<GameReadDocumentParams>(parameters), ct).ConfigureAwait(false));
             case Methods.GameWriteDocument when plugin is GamePlugin game:

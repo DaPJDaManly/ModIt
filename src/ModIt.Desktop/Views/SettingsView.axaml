@@ -135,6 +135,20 @@
             <TextBlock Classes="caption" TextWrapping="Wrap" Text="The sidebar can be collapsed with the button at its bottom; it collapses on its own when the window is narrow." />
           </StackPanel>
 
+          <StackPanel Spacing="14" IsVisible="{Binding IsContent}">
+            <TextBlock Classes="heading" Text="Content" />
+            <Border Classes="card" Padding="22,18">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="3" VerticalAlignment="Center">
+                  <TextBlock Text="Show adult mods" FontWeight="SemiBold" />
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="Get mods also lists mods their sites mark as adult (18+), with their pictures. Turn it on only if you're an adult." />
+                </StackPanel>
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding AllowAdultMods}" OnContent="On" OffContent="Off" VerticalAlignment="Center"
+                              Margin="16,0,0,0" AutomationProperties.Name="Show adult mods" />
+              </Grid>
+            </Border>
+          </StackPanel>
+
           <!-- Storage -->
           <StackPanel Spacing="14" IsVisible="{Binding IsStorage}">
             <TextBlock Classes="heading" Text="Storage" />

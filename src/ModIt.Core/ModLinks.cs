@@ -65,7 +65,13 @@ public sealed partial class ModItApp
         }
 
         var profile = ResolveProfile(gameId, profileName);
-        var context = SourceContext(gameId);
+        var adult = AllowAdultMods;
+        var context = new Dictionary<string, string>(SourceContext(gameId));
+        if (adult)
+        {
+            context[ModSourcesExtensions.AdultKey] = "1";
+        }
+
         var unlinked = UnlinkedMods(gameId, profileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var rows = Library.ListProfileMods(profile.Id).Where(r => unlinked.Contains(r.ModName)).ToList();
         var linked = new List<LinkOutcome>();
@@ -96,7 +102,7 @@ public sealed partial class ModItApp
                     continue;
                 }
 
-                var same = found.Where(p => !p.Nsfw && LinkName(p.Name) == wanted)
+                var same = found.Where(p => (adult || !p.Nsfw) && LinkName(p.Name) == wanted)
                     .DistinctBy(p => p.PackageId, StringComparer.OrdinalIgnoreCase).ToList();
                 if (same.Count == 1)
                 {

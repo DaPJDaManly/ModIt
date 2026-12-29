@@ -53,6 +53,7 @@ removing the game removes all its instances; you choose whether their folders ar
 |---|---|---|
 | R.E.P.O. | Steam (detected automatically) | Mods from Thunderstore; BepInEx is installed like any other mod |
 | Skyrim Special Edition / Anniversary Edition | Steam (detected automatically) | The plugin load order and `Plugins.txt` are generated at deploy |
+| Chernobylite | Steam (detected automatically) | Mods from Nexus Mods; `.pak` files go into the game's `Paks` folder, ReShade files next to its program. Cheat Engine tables aren't mods, so ModIt doesn't install them |
 | Morrowind | Steam (detected automatically) | Played through OpenMW, which ModIt downloads on the **Tools** page; the load order is written into OpenMW's `openmw.cfg` at deploy |
 | Minecraft: Java Edition | **Add game** adds it straight away, like the others. Then, on its page: **New modlist** (ModIt sets up an instance), **Get modpacks**, or **Import…** (a modlist, a modpack, or an existing instance folder) | You pick the mod loader (Fabric, Quilt, NeoForge, Forge) and Minecraft version. Shown on the modlist's **Settings** tab, where you can also change the mod loader version |
 
@@ -155,8 +156,24 @@ the tool: the tool sees exactly that modlist's mods and no other modlist's.
   there's a newer one. **Run** starts it for your game; the first time, ModIt asks, because a tool runs as a normal
   program on your PC, outside ModIt's plugin sandbox. Files a tool writes into the game folder (e.g. generated
   animations or LOD) aren't managed by ModIt, so they stay when you undo a deploy.
-- **Nemesis, BodySlide and DynDOLOD/TexGen** are published on Nexus Mods, so for now **Page** opens their page to get
-  them yourself.
+- **Nemesis and BodySlide** are published on Nexus Mods and work as mods: **Download** adds one to the modlist chosen
+  under **Run with modlist** (or offers its page, if your Nexus account can't download in ModIt). Pandora, Nemesis or
+  BodySlide added on **Get mods** shows here too, and **Run** starts it from the modlist's own game folder.
+- **DynDOLOD/TexGen:** **Page** opens its page to get it yourself.
+- **When to run them again:** the **Overview** recommends LOOT when mods with plugins were added, and Pandora or Nemesis
+  when animation mods that need one were added, changed or removed. Running the tool from ModIt or closing the message
+  clears it until the next change.
+- **LOOT's order is kept:** after you apply an order in LOOT, ModIt deploys that order, with newer plugins after it.
+  Each modlist keeps its own.
+
+### Skyrim: crash logs and DLLs that don't load
+
+- **Crash logs:** with a crash logger mod in the modlist, the **Overview** has a **Crash logs** card. It opens the latest
+  logs, says which mod each crash seems to come from, and copies the text. It's a clue, not proof: the mod named isn't
+  always the cause.
+- **"A DLL plugin has failed to load correctly":** after the game has been started once with SKSE, ModIt reads SKSE's
+  log. The **Overview** names each DLL that didn't load and its mod, says why (made for another game version, missing
+  Address Library, a missing file and so on), and offers what fits: another version, the missing mod, or the mod's page.
 
 ### Morrowind: played through OpenMW
 
@@ -187,10 +204,14 @@ folder you want as its own mod.
   - **Install:** **Install** brings in every required dependency.
   - **Pictures:** results show the project's icon, and **N pictures** opens its screenshots full size (← → to flip, Esc to close). Pictures come only from the source's own sites and are checked to be real images before they're shown.
   - **Downloads:** files come from the site itself and are checked against the size and hash it publishes.
-- **Nexus Mods (Skyrim and Morrowind):** **Get mods** lists Nexus Mods' mods for the game, with their picture,
+- **Nexus Mods (Skyrim, Morrowind and Chernobylite):** **Get mods** lists Nexus Mods' mods for the game, with their picture,
   author, endorsements, downloads and last update.
-  - **Category** and **Sort by** work like the site's own (most endorsed, most downloaded, recently updated, newest, name
-    and more). Nexus sends up to 80 mods at a time, so search or pick a category to narrow a big list.
+  - **Sort by** works like the site's own (most endorsed, most downloaded, recently updated, newest, name and more).
+    Nexus sends up to 80 mods at a time, so search or filter to narrow a big list.
+  - **Filters** has tick boxes for categories and languages, tags to include (click once) or leave out (click twice),
+    words in the description, author, uploader, and smallest and largest file size, downloads and endorsements.
+  - **Required mods:** **Install** also gets the mods the page lists as required (not the optional ones). Any that can't
+    be downloaded in ModIt are listed with **Open page**, and stay on the **Overview** until the modlist has them.
   - **View page** opens the mod on nexusmods.com.
   - **Files** lists every file on the mod's Files tab: main, update, optional, miscellaneous and old versions (not
     archived ones), with size, date and description. Pick one kind at the top right to narrow the list. It works without
@@ -213,7 +234,7 @@ folder you want as its own mod.
     you choose. If ModIt isn't running, the link starts it.
   - **Limits:** Nexus allows 2,500 requests a day per account, then 100 an hour. Browsing doesn't count; installing a
     mod uses two (three from a Mod Manager Download button). If you reach a limit, ModIt says which one and when it resets.
-  - Adult content is never shown.
+  - **Adult mods** are hidden until you turn on **Show adult mods** in **Settings → Content**.
 - **Install from file…:** any `.zip`, `.7z` or `.rar`, or a `.jar` for Minecraft. ModIt decides where the files go, and tells you about anything unusual:
   - Mods with a FOMOD installer (Skyrim, Morrowind) open a wizard to choose their options; only the chosen files are installed. The choices are saved, and a modlist you share carries them, so importing it installs the same files without asking again. Installers written as C# scripts aren't run. Minecraft data packs aren't supported yet: ModIt says so instead of guessing.
   - A Minecraft mod made for a different loader gets a warning.

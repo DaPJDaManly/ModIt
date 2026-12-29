@@ -3,6 +3,24 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-29 · Chernobylite and smarter modlists
+Version: 0.8.0-alpha
+Summary: ModIt now supports Chernobylite, gets the mods a mod needs, filters Nexus Mods and explains crashes and broken DLLs.
+
+### New Features
+- Chernobylite [Chernobylite]: Add it from Steam, get mods from Nexus Mods, and play each modlist from its own game copy.
+- Nexus Filters: Filter by categories, tags to include or leave out, language, size, downloads, endorsements and more.
+- Required Mods: Installing a mod also gets the mods its page requires, or lists each one with a link to its page.
+- Tool Reminders [Skyrim]: The Overview says when to run LOOT, Pandora or Nemesis again after your mods change.
+- Crash Logs [Skyrim]: With a crash logger installed, read its logs on the Overview, with the mod each crash points to.
+- DLL Fixes [Skyrim]: After SKSE can't load a DLL, the Overview names its mod, says why and offers a fix.
+- Adult Mods: Turn on adult mods in Settings under Content. They stay hidden until you do.
+
+### Fixes
+- Nemesis And BodySlide [Skyrim]: Tools can now download them, and finds and runs copies added on Get mods.
+- Pandora Folder [Skyrim]: Pandora now works in the modlist's own game folder instead of the Steam one.
+- LOOT Order [Skyrim]: The order LOOT saves is kept when you deploy or switch modlists.
+
 ## 2026-12-25 · Tidier Get pages
 Version: 0.8.0-alpha
 Summary: Search results on Get mods and the other Get pages now show just the name and Install until you click one.

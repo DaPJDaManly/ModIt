@@ -90,12 +90,18 @@ public sealed class DownloadLinkOpener(AppServices services)
         }
 
         var outcome = await services.Jobs.Run($"Install {link.Name}", (c, progress, ct) =>
-            c.InstallFromSource(target.GameId, link.SourcePluginId, link.PackageId, link.Version, target.Modlist, progress, ct, linkContext: link.Context),
+            c.InstallWithRequirements(target.GameId, link.SourcePluginId, link.PackageId, link.Version, target.Modlist, progress, ct, linkContext: link.Context),
             source: link.SourceName);
         if (outcome.Succeeded)
         {
             services.Sounds.Play(UiSound.ModDownloaded);
             services.Notifications.Show(NotificationLevel.Success, $"Installed {link.Name}", $"Added to \"{target.Modlist}\" — deploy to apply.");
+            if (outcome.Value.Requirements.NotInstalled is { Count: > 0 } missing)
+            {
+                services.Notifications.Show(NotificationLevel.Warning, $"{link.Name} needs {(missing.Count == 1 ? "another mod" : $"{missing.Count} more mods")}",
+                    $"{string.Join(", ", missing.Take(5).Select(m => m.Need.Name))}{(missing.Count > 5 ? ", …" : "")}. The Overview has a link to each.");
+            }
+
             services.Navigator.OpenGame(target.GameId, target.Modlist);
         }
     }

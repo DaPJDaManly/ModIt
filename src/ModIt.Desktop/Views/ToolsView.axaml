@@ -47,10 +47,10 @@
                   <Button Classes="subtle" Content="Page" Margin="0,4,8,4" IsVisible="{Binding HasPage}"
                           Command="{Binding $parent[UserControl].((vm:ToolsViewModel)DataContext).OpenPageCommand}" CommandParameter="{Binding}"
                           AutomationProperties.Name="{Binding Name, StringFormat='Open the page of {0}'}" />
-                  <Button Classes="subtle" Content="Folder" Margin="0,4,8,4" IsVisible="{Binding IsInstalled}"
+                  <Button Classes="subtle" Content="Folder" Margin="0,4,8,4" IsVisible="{Binding HasOwnCopy}"
                           Command="{Binding $parent[UserControl].((vm:ToolsViewModel)DataContext).OpenFolderCommand}" CommandParameter="{Binding}"
                           AutomationProperties.Name="{Binding Name, StringFormat='Open the folder of {0}'}" />
-                  <Button Classes="subtle" Content="Remove" Margin="0,4,8,4" IsVisible="{Binding IsInstalled}"
+                  <Button Classes="subtle" Content="Remove" Margin="0,4,8,4" IsVisible="{Binding HasOwnCopy}"
                           Command="{Binding $parent[UserControl].((vm:ToolsViewModel)DataContext).RemoveCommand}" CommandParameter="{Binding}"
                           AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}" />
                   <Button Content="{Binding DownloadText}" Margin="0,4,8,4" IsVisible="{Binding HasUpdate}"

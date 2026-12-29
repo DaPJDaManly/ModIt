@@ -49,7 +49,22 @@ public sealed record SourceLink(string SourcePluginId, string SourceName, string
 }
 
 /// <summary>Sort orders (the first is the default) and tags a source's search offers for one content type.</summary>
-public sealed record BrowseOptions(IReadOnlyList<BrowseChoice> Sorts, IReadOnlyList<BrowseChoice> Tags);
+public sealed record BrowseOptions(IReadOnlyList<BrowseChoice> Sorts, IReadOnlyList<BrowseChoice> Tags)
+{
+    /// <summary>More ways to narrow a search (see BrowseFilterDto for the kinds and what the context gets).</summary>
+    public IReadOnlyList<BrowseFilter> Filters { get; init; } = [];
+}
+
+public sealed record BrowseFilter(string Id, string Label, string Kind)
+{
+    public static readonly IReadOnlySet<string> Kinds = new HashSet<string>(StringComparer.Ordinal) { "choices", "tags", "text", "toggle", "range" };
+
+    public string? Unit { get; init; }
+
+    public string? Hint { get; init; }
+
+    public bool Adult { get; init; }
+}
 
 public sealed record BrowseChoice(string Id, string Label);
 
@@ -90,6 +105,9 @@ public static class ModSourcesExtensions
     /// <summary>Context key for a search the user asked to refresh: the source answers from the site, not from its cache.</summary>
     public const string FreshKey = "modit.fresh";
 
+    /// <summary>Context key set to "1" when the user allows adult mods; without it, sources leave them out.</summary>
+    public const string AdultKey = "adult";
+
     /// <summary>A search context asking for fresh results.</summary>
     public static Dictionary<string, string> Fresh(IReadOnlyDictionary<string, string>? context) =>
         new(context ?? new Dictionary<string, string>()) { [FreshKey] = "1" };
@@ -100,7 +118,11 @@ public static class ModSourcesExtensions
 }
 
 /// <summary>A page of search results, with the categories they can be narrowed to and the total number of matches.</summary>
-public sealed record SourceSearchPage(IReadOnlyList<SourcePackage> Packages, IReadOnlyList<BrowseChoice> Categories, long? Total);
+public sealed record SourceSearchPage(IReadOnlyList<SourcePackage> Packages, IReadOnlyList<BrowseChoice> Categories, long? Total)
+{
+    /// <summary>What the source's "choices" and "tags" filters offer, by filter id.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<BrowseChoice>> FilterChoices { get; init; } = new Dictionary<string, IReadOnlyList<BrowseChoice>>();
+}
 
 /// <summary>A dependency of a package release: package id plus the version the author pinned.</summary>
 public sealed record PackageDependency(string PackageId, string Version)

@@ -31,12 +31,13 @@ public sealed class SkyrimSEGame : GamePlugin
     private static readonly HashSet<string> DataFolderNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "meshes", "textures", "scripts", "interface", "sound", "music", "seq", "skse", "strings", "video", "lodsettings", "grass",
-        "shadersfx", "source", "materials", "dialogueviews", "calientetools", "platform", "netscriptframework",
+        "shadersfx", "source", "materials", "dialogueviews", "calientetools", "platform", "netscriptframework", "nemesis_engine", "pandora_engine",
     };
 
     /// <summary>
     /// Tools people use with Skyrim. Those with public GitHub releases are downloaded by ModIt (checked against GitHub's
-    /// SHA-256); those only published on Nexus Mods link to their page (they'll download through Nexus once ModIt can).
+    /// SHA-256). Nemesis and BodySlide are only on Nexus Mods and run from inside the Data folder, so they're installed as
+    /// a mod of the modlist; Pandora is found there too when it was installed that way.
     /// </summary>
     public static readonly GameToolDto[] Tools =
     [
@@ -44,6 +45,7 @@ public sealed class SkyrimSEGame : GamePlugin
         {
             Package = "loot/loot", Asset = @"^loot_[0-9.]+-win64\.7z$", Exe = "LOOT.exe",
             Arguments = ["--game=Skyrim Special Edition", "--game-path=${root:game}"], PageUrl = "https://loot.github.io/",
+            Rerun = new ToolRerunDto("load-order", "mods with plugins") { Files = ["data/*.esp", "data/*.esm", "data/*.esl"] },
         },
         new("xedit", "SSEEdit (xEdit)", "Looks inside plugins: finds conflicts, cleans dirty plugins, makes patches.")
         {
@@ -53,25 +55,65 @@ public sealed class SkyrimSEGame : GamePlugin
         new("pandora", "Pandora Behaviour Engine+", "Builds the animation behaviour files that animation mods need (the newer alternative to Nemesis).")
         {
             Package = "Monitor221hz/Pandora-Behaviour-Engine-Plus", Asset = @"^Pandora_Behaviour_Engine_v[0-9][^_]*\.zip$", Exe = "Pandora Behaviour Engine+.exe",
-            PageUrl = "https://github.com/Monitor221hz/Pandora-Behaviour-Engine-Plus",
+            // Without these it looks the game up in the registry and works on Steam's folder, not the modlist's.
+            Arguments = ["--tesv:${root:game}", "-o", "${root:data}"],
+            PageUrl = "https://github.com/Monitor221hz/Pandora-Behaviour-Engine-Plus", ModExe = "data/Pandora Behaviour Engine+.exe", Rerun = Behaviours,
         },
         new("synthesis", "Synthesis", "Runs patchers that build a patch plugin for your whole load order.")
         {
             Package = "Mutagen-Modding/Synthesis", Asset = @"^Synthesis\.zip$", Exe = "Synthesis.exe", PageUrl = "https://mutagen-modding.github.io/Synthesis/",
         },
-        new("nemesis", "Nemesis Unlimited Behavior Engine", "Builds animation behaviour files (older; Pandora replaces it for most setups). Published on Nexus Mods.")
+        new("nemesis", "Nemesis Unlimited Behavior Engine", "Builds animation behaviour files (older; Pandora replaces it for most setups). Installed into the modlist from Nexus Mods.")
         {
-            PageUrl = "https://www.nexusmods.com/skyrimspecialedition/mods/60033",
+            PageUrl = "https://www.nexusmods.com/skyrimspecialedition/mods/60033", ModExe = "data/Nemesis_Engine/Nemesis Unlimited Behavior Engine.exe",
+            ModSource = "modit.source.nexus", ModPackage = "Project-New-Reign-Nemesis-Unlimited-Behavior-Engine-60033", Rerun = Behaviours,
         },
-        new("bodyslide", "BodySlide and Outfit Studio", "Builds body and outfit meshes for body mods. Published on Nexus Mods.")
+        new("bodyslide", "BodySlide and Outfit Studio", "Builds body and outfit meshes for body mods. Installed into the modlist from Nexus Mods.")
         {
-            PageUrl = "https://www.nexusmods.com/skyrimspecialedition/mods/201",
+            PageUrl = "https://www.nexusmods.com/skyrimspecialedition/mods/201", ModExe = "data/CalienteTools/BodySlide/BodySlide x64.exe",
+            ModSource = "modit.source.nexus", ModPackage = "BodySlide-and-Outfit-Studio-201",
         },
         new("dyndolod", "DynDOLOD and TexGen", "Builds distant terrain, object and tree detail (LOD). Published on Nexus Mods; always use the latest version.")
         {
             PageUrl = "https://www.nexusmods.com/skyrimspecialedition/mods/68518",
         },
     ];
+
+    /// <summary>
+    /// Mods that change animation behaviours: patches for Nemesis (which Pandora reads too) or Pandora, FNIS animation
+    /// lists, and mods whose page asks for either engine. Their animations break until an engine has run with them.
+    /// </summary>
+    private static ToolRerunDto Behaviours => new("behaviours", "animation mods")
+    {
+        Files = ["data/Nemesis_Engine/mod/**", "data/Pandora_Engine/mod/**", "data/meshes/actors/**/FNIS_*_List.txt"],
+        RequiredAs = ["Nemesis", "Pandora Behaviour", "Pandora Behavior"],
+        WhenRemoved = true,
+        Needed = true,
+    };
+
+    public override Task<GameReadLogsResult> ReadLogsAsync(GameReadLogsParams request, CancellationToken cancellationToken) =>
+        SkyrimLogs.ReadAsync(Host, request, DateTimeOffset.UtcNow, cancellationToken);
+
+    /// <summary>
+    /// The order a sorting tool (LOOT) left in this modlist's Plugins.txt, by position; null when the file is ModIt's or
+    /// the game's own, which start with a comment that such tools leave out.
+    /// </summary>
+    public static Dictionary<string, int>? SortedOrder(string? pluginsTxt)
+    {
+        var lines = (pluginsTxt ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+        if (lines.Count == 0 || lines.Any(l => l[0] == '#'))
+        {
+            return null;
+        }
+
+        var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in lines.Select(l => l.TrimStart('*')))
+        {
+            order.TryAdd(name, order.Count);
+        }
+
+        return order;
+    }
 
     public override Task<GameDescribeResult> DescribeAsync(CancellationToken cancellationToken) =>
         Task.FromResult(new GameDescribeResult(
@@ -106,6 +148,7 @@ public sealed class SkyrimSEGame : GamePlugin
                     new GameViewDto("files", "Conflicts", "files"),
                 ],
                 Tools = Tools,
+                LogsFolder = SkyrimLogs.Folder,
                 LaunchPrograms = [new LaunchProgramDto("game", "skse64_loader.exe", ScriptExtender) { RequiredAs = ["SKSE", "Skyrim Script Extender"] }], // Play starts the game with SKSE when it's installed
                 // Each modlist plays from its own copy of the game folder (SKSE, ENB and DLLs go there, never into Steam's
                 // folder). The archives and videos never change, so they're hard links to Steam's; the rest is copied.
@@ -283,10 +326,12 @@ public sealed class SkyrimSEGame : GamePlugin
         bool IsLight(string n) => headers[n].IsLightFlagged || n.EndsWith(".esl", StringComparison.OrdinalIgnoreCase);
         int Priority(string n) => providedBy.TryGetValue(n, out var mod) && priorityOf.TryGetValue(mod, out var p) ? p : -1;
 
-        // Others: masters before regular plugins; within each group by mod priority; masters of a plugin before it.
+        // Others: masters before regular plugins; within each group as a tool sorted them (new ones last), else by mod
+        // priority; masters of a plugin before it.
+        var sorted = SortedOrder(request.Kept.FirstOrDefault(f => f.RootId == "local" && f.RelPath.Equals("Plugins.txt", StringComparison.OrdinalIgnoreCase))?.Content);
         var implicitSet = implicitOrder.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var candidates = headers.Keys.Where(n => !implicitSet.Contains(n))
-            .OrderBy(n => IsMaster(n) ? 0 : 1).ThenBy(Priority).ThenBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+            .OrderBy(n => IsMaster(n) ? 0 : 1).ThenBy(n => sorted?.GetValueOrDefault(n, int.MaxValue) ?? 0).ThenBy(Priority).ThenBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
         var ordered = new List<string>();
         var placed = new HashSet<string>(implicitSet, StringComparer.OrdinalIgnoreCase);
         var visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -347,10 +392,17 @@ public sealed class SkyrimSEGame : GamePlugin
             diagnostics.Add(new DiagnosticDto("info", "SKY-SKSE-LAUNCH", "SKSE is installed: Play starts the game through skse64_loader.exe, so SKSE plugins load."));
         }
 
-        var text = new StringBuilder("# This file is used by Skyrim to keep track of your downloaded content.\r\n# Please do not modify this file.\r\n");
+        // Written the way the sorting tool does (no comment), so its order is still known next time.
+        var newLine = sorted is null ? "\r\n" : "\n";
+        var text = new StringBuilder(sorted is null ? "# This file is used by Skyrim to keep track of your downloaded content.\r\n# Please do not modify this file.\r\n" : "");
         foreach (var plugin in ordered)
         {
-            text.Append('*').Append(plugin).Append("\r\n");
+            text.Append('*').Append(plugin).Append(newLine);
+        }
+
+        if (sorted is not null)
+        {
+            diagnostics.Add(new DiagnosticDto("info", "SKY-SORTED", "The plugin order set by LOOT (or another tool) is kept; new plugins load after it."));
         }
 
         return new GenerateFilesResult

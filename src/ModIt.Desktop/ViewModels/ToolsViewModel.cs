@@ -15,24 +15,34 @@ public sealed partial class ToolRowViewModel(GameTool tool) : ObservableObject
 
     public string Description => Tool.Description;
 
-    public bool CanDownload => Tool.CanDownload;
+    /// <summary>ModIt can get it: as a tool of its own, or as a mod for the chosen modlist.</summary>
+    public bool CanDownload => Tool.CanDownload || Tool.Mod is not null;
 
     /// <summary>Only on another site for now: people get it from its page.</summary>
-    public bool IsManual => !Tool.CanDownload;
+    public bool IsManual => !CanDownload && ModCopy is null;
 
     public bool HasPage => Tool.PageUrl is not null;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsInstalled), nameof(IsNotInstalled), nameof(StatusText), nameof(DownloadText))]
+    [NotifyPropertyChangedFor(nameof(IsInstalled), nameof(HasOwnCopy), nameof(IsNotInstalled), nameof(StatusText), nameof(DownloadText))]
     public partial InstalledTool? Installed { get; set; }
+
+    /// <summary>The mod in the chosen modlist that brings this tool, e.g. added on Get mods.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsInstalled), nameof(IsNotInstalled), nameof(IsManual), nameof(StatusText))]
+    public partial (string Mod, string Version)? ModCopy { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusText), nameof(DownloadText), nameof(HasUpdate))]
     public partial string? Latest { get; set; }
 
-    public bool IsInstalled => Installed is not null;
+    /// <summary>It can run: ModIt has its own copy, or the chosen modlist has it as a mod.</summary>
+    public bool IsInstalled => Installed is not null || ModCopy is not null;
 
-    public bool IsNotInstalled => CanDownload && Installed is null;
+    /// <summary>ModIt keeps a copy of its own (a mod's copy is managed with the modlist's mods).</summary>
+    public bool HasOwnCopy => Installed is not null;
+
+    public bool IsNotInstalled => CanDownload && !IsInstalled;
 
     public bool HasUpdate => Installed is { } i && Latest is { } l && l != i.Version;
 
@@ -40,6 +50,8 @@ public sealed partial class ToolRowViewModel(GameTool tool) : ObservableObject
 
     public string StatusText => IsManual ? "Get it from its page: ModIt can't download this one itself yet."
         : Installed is { } i ? (HasUpdate ? $"Version {i.Version} · {Latest} is out" : $"Version {i.Version}")
+        : ModCopy is { } mod ? $"In this modlist as a mod ({mod.Version[..(mod.Version.IndexOf('+') is > 0 and var at ? at : mod.Version.Length)]})"
+        : Tool.Mod is not null ? "Not in this modlist yet"
         : "Not downloaded yet";
 }
 
@@ -61,6 +73,23 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ModlistNote))]
     public partial string? SelectedModlist { get; set; }
+
+    partial void OnSelectedModlistChanged(string? value) => _ = FindModCopiesAsync();
+
+    /// <summary>Which tools the chosen modlist has as mods.</summary>
+    private async Task FindModCopiesAsync()
+    {
+        var modlist = SelectedModlist;
+        var rows = Tools.ToList();
+        var found = await Task.Run(() => rows.Select(r => modlist is null ? null : Services.Core.Tools.InModlist(GameId, modlist, r.Tool)).ToList());
+        if (modlist == SelectedModlist)
+        {
+            for (var i = 0; i < rows.Count; i++)
+            {
+                rows[i].ModCopy = found[i];
+            }
+        }
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ModlistNote))]
@@ -132,6 +161,7 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
         DeployedModlist = deployed;
         SelectedModlist = FromModlist is { } from && names.Contains(from) ? from : deployed ?? names.FirstOrDefault();
         OnPropertyChanged(nameof(HasModlists));
+        await FindModCopiesAsync();
 
         Status = Services.Core.Tools.SourceFor(type) is null && type.Tools.Any(t => t.CanDownload)
             ? "To download tools, turn on Tool downloads in Plugins."
@@ -142,7 +172,7 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
     /// <summary>The newest version of each tool ModIt has, to offer an update (quietly skipped when offline).</summary>
     private async Task CheckUpdatesAsync(GameTypeDescriptor type)
     {
-        foreach (var row in Tools.Where(r => r.IsInstalled).ToList())
+        foreach (var row in Tools.Where(r => r.HasOwnCopy).ToList())
         {
             try
             {
@@ -217,6 +247,12 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
             return;
         }
 
+        if (!row.Tool.CanDownload && row.Tool.Mod is { } mod)
+        {
+            await InstallAsModAsync(row, mod.Source, mod.Package);
+            return;
+        }
+
         // A tool that comes as a setup program: ModIt runs that program, so the person agrees first (once).
         if (row.Tool.IsInstaller && !Services.Core.Tools.IsTrusted(type, row.Tool))
         {
@@ -241,18 +277,77 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
         }
     }
 
+    /// <summary>
+    /// A tool that's published as a mod: installs it into the chosen modlist. Without a way to download from its site here
+    /// (no key saved, or an account that may only download from the site itself), opens its page and says what to do.
+    /// </summary>
+    private async Task InstallAsModAsync(ToolRowViewModel row, string source, string package)
+    {
+        if (SelectedModlist is not { } modlist)
+        {
+            Services.Notifications.Show(NotificationLevel.Warning, "No modlist yet", $"Make a modlist first: {row.Name} is installed into it.");
+            return;
+        }
+
+        var info = Services.Core.GameKey(GameId) is { } key ? Services.Core.Sources.SourcesFor(key).FirstOrDefault(s => s.PluginId == source) : null;
+        var blocked = info is { BrowseOnly: false } ? null
+            : info?.MissingSetting is { } setting ? $"ModIt can download from {info.DisplayName} once your {setting} is saved on the Plugins page."
+            : "ModIt can't download from its site right now.";
+        if (blocked is null)
+        {
+            var done = await Services.Jobs.Run($"Download {row.Name}", (core, progress, ct) =>
+            {
+                try
+                {
+                    core.InstallWithRequirements(GameId, source, package, null, modlist, progress, ct);
+                    return "";
+                }
+                catch (ModItException ex) when (ex.SiteOnly)
+                {
+                    return $"{info!.DisplayName} only lets your account download from its own pages.";
+                }
+            }, source: info!.DisplayName);
+            if (!done.Succeeded)
+            {
+                return;
+            }
+
+            if (done.Value is not { Length: > 0 } reason)
+            {
+                await FindModCopiesAsync();
+                Services.Notifications.Show(NotificationLevel.Success, $"{row.Name} is in \"{modlist}\"", "Click Run to start it.");
+                return;
+            }
+
+            blocked = reason;
+        }
+
+        if (row.Tool.PageUrl is not { } page)
+        {
+            Services.Notifications.Show(NotificationLevel.Warning, $"Couldn't download {row.Name}", blocked);
+            return;
+        }
+
+        if (await Services.Dialogs.ConfirmAsync($"Get {row.Name} from its page?",
+                $"{blocked} On the page's Files tab, use its download button for mod managers (or download the file and use Install from file on the modlist). {row.Name} then shows here, ready to run.", "Open its page"))
+        {
+            Services.Dialogs.OpenWebPage(page + "?tab=files");
+        }
+    }
+
     /// <summary>Starts the tool for this game; the first time, says what it is and asks.</summary>
     [RelayCommand]
     private async Task Run(ToolRowViewModel row)
     {
-        if (Type is not { } type || row.Installed is not { } installed)
+        if (Type is not { } type || !row.IsInstalled)
         {
             return;
         }
 
-        if (!installed.Trusted)
+        if (row.Installed is { } own ? !own.Trusted : !Services.Core.Tools.IsModCopyTrusted(type, row.Tool))
         {
-            var from = row.Tool.Package is { } p ? $" It was downloaded from the {p} project's releases." : "";
+            var from = row.Installed is null ? $" It comes from the mod {row.ModCopy?.Mod} in this modlist."
+                : row.Tool.Package is { } p ? $" It was downloaded from the {p} project's releases." : "";
             if (!await Services.Dialogs.ConfirmAsync($"Run {row.Name}?",
                     $"{row.Name} is a program that runs on your PC like any other, outside ModIt's plugin sandbox.{from} " +
                     "Files it writes into the game folder (e.g. generated animations or LOD) aren't managed by ModIt: they stay when you undo a deploy.",
@@ -261,8 +356,15 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
                 return;
             }
 
-            Services.Core.Tools.Trust(type, row.Tool);
-            row.Installed = installed with { Trusted = true };
+            if (row.Installed is { } installed)
+            {
+                Services.Core.Tools.Trust(type, row.Tool);
+                row.Installed = installed with { Trusted = true };
+            }
+            else
+            {
+                Services.Core.Tools.TrustModCopy(type, row.Tool);
+            }
         }
 
         if (!await PrepareModlistAsync(row.Name))
@@ -273,6 +375,10 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
         try
         {
             Services.Dialogs.StartProgram(Services.Core.Tools.CommandFor(GameId, row.Tool));
+            if (SelectedModlist is { } modlist)
+            {
+                Services.Core.MarkToolRun(GameId, modlist, row.Tool); // its reminders on the Overview are done with
+            }
         }
         catch (Exception ex) when (ex is ModItException or System.ComponentModel.Win32Exception or IOException)
         {

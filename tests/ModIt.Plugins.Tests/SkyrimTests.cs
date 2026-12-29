@@ -104,7 +104,7 @@ public sealed class SkyrimTests : IAsyncDisposable
         var games = new PluginGameIntegrations(_manager);
         games.RefreshAsync().GetAwaiter().GetResult();
         var core = ModItApp.Open(home, PlatformFactory.CreateForCurrentOs(), integrations: games,
-            services: new ModItServices { KnownFolderOverrides = new Dictionary<string, string> { ["LocalAppData"] = localAppData }, Launcher = _launcher });
+            services: new ModItServices { KnownFolderOverrides = new Dictionary<string, string> { ["LocalAppData"] = localAppData, ["Documents"] = Path.Combine(_root, "Documents") }, Launcher = _launcher });
         var type = games.GameTypes.Single(t => t.PluginId == "modit.game.skyrimse");
         Assert.Equal("489830", type.SteamAppId);
         Assert.True(type.GeneratesFiles);
@@ -120,6 +120,108 @@ public sealed class SkyrimTests : IAsyncDisposable
     {
         core.InstallMod("skyrimse", zip, name, "1");
         core.AddModToProfile("skyrimse", "Main", name);
+    }
+
+    /// <summary>
+    /// SKSE's log and crash logs, through the sandboxed plugin: each .dll that didn't load is matched to its mod with why
+    /// and what to do; helper libraries and mods installed since are left alone; the crash names the mod it happened in.
+    /// </summary>
+    [Fact]
+    public void Logs_ExplainDllsThatDidntLoad_AndCrashes()
+    {
+        var (core, _, _) = Start(modlistFolders: true);
+        var a = Path.Combine(_root, "a");
+        Directory.CreateDirectory(a);
+        Add(core, "Crash Logger", ZipTo(Path.Combine(a, "cl.zip"), ("SKSE/Plugins/CrashLogger.dll", Text("d")), ("SKSE/Plugins/msdia140.dll", Text("d"))));
+        Add(core, "JContainers", ZipTo(Path.Combine(a, "jc.zip"), ("SKSE/Plugins/JContainers64.dll", Text("d"))));
+        Add(core, "Old Mod", ZipTo(Path.Combine(a, "old.zip"), ("SKSE/Plugins/OldMod.dll", Text("d")), ("SKSE/Plugins/Needs.dll", Text("d")), ("SKSE/Plugins/Runtime.dll", Text("d"))));
+        Assert.Equal(GameLogs.None, core.ReadGameLogs("skyrimse", "Main")); // no logs yet
+        core.Deploy("skyrimse", "Main");
+        var game = core.ModlistFolderOf("skyrimse", "Main").Path;
+
+        var logs = Path.Combine(_root, "Documents", "My Games", "Skyrim Special Edition", "SKSE");
+        Directory.CreateDirectory(logs);
+        void Log(string plugins) => File.WriteAllText(Path.Combine(logs, "skse64.log"),
+            "SKSE64 runtime: initialize (version = 2.2.6 01064920 01DD9782B556B194, os = 6.2 (9200))\r\n" +
+            $"plugin directory = {plugins}\r\n" +
+            "checking plugin JContainers64.dll\r\n" +
+            "plugin JContainers64.dll (00000001 JContainers64 00000004) disabled, incompatible with current version of the game 0 (handle 0)\r\n" +
+            "plugin msdia140.dll (00000000  00000000) no version data 0 (handle 0)\r\n" +
+            "plugin OldMod.dll (00000000  00000000) no version data 0 (handle 0)\r\n" +
+            "plugin Needs.dll (00000001 Needs 00000001) disabled, address library needs to be updated 0 (handle 0)\r\n" +
+            "couldn't load plugin Runtime.dll (Error code 126)\r\n" +
+            "plugin NotInThisModlist.dll (00000000  00000000) no version data 0 (handle 0)\r\n" +
+            "plugin CrashLogger.dll (00000001 CrashLogger 00000001) loaded correctly (handle 3)\r\n");
+        Log(Path.Combine(game, "Data", "SKSE", "Plugins") + "\\");
+        File.SetLastWriteTimeUtc(Path.Combine(logs, "skse64.log"), DateTime.UtcNow.AddMinutes(1));
+
+        var read = core.ReadGameLogs("skyrimse", "Main");
+        Assert.Equal("Crash Logger", read.CrashLogger);
+        Assert.Empty(read.Reports);
+        Assert.Equal(
+        [
+            "Needs.dll needs Address Library for Skyrim 1.6.1170.",
+            "JContainers64.dll from JContainers didn't load: it's made for another game version than Skyrim 1.6.1170.",
+            "OldMod.dll from Old Mod didn't load: it isn't made for Skyrim 1.6.1170.",
+            "Runtime.dll from Old Mod didn't load: a file it needs is missing.",
+        ], read.Diagnostics.Select(d => d.Message));
+        Assert.Equal(["install", "open-page"], read.Diagnostics[0].Actions.Select(x => x.Kind));
+        Assert.Equal(["change-version", "open-page", "remove"], read.Diagnostics[1].Actions.Select(x => x.Kind));
+        Assert.Equal("https://www.nexusmods.com/skyrimspecialedition/mods/16495", read.Diagnostics[1].Actions[1].Url);
+
+        // A crash inside a mod's plugin, after that start.
+        const string Crash = "crash-2026-12-28-06-51-20.log";
+        File.WriteAllText(Path.Combine(logs, Crash), "CRASH TIME: 2026-12-28 06:51:20\nSkyrim SSE v1.6.1170\n\n" +
+            "Unhandled exception \"EXCEPTION_ACCESS_VIOLATION\" at 0x7FFBA6522D2D OldMod.dll+0012D2D\tcmp byte ptr [rax], 0x00\n\n" +
+            "POSSIBLE RELEVANT OBJECTS:\n\tRSP+18: (hkbBehaviorGraph*) \"0_Master.hkb\"\n\tRSP+20: (TESNPC*) [0x01] (\"Foo.esp\")\n\tRSP+28: (X*) (\"Skyrim.esm\")\n\n" +
+            "CALL STACK ([P]robable / [S]tack scan):\n\t[ 0][P] 0x7FFBA6522D2D OldMod.dll+0012D2D\n\t[ 1][P] 0x7FF716DF4038              SkyrimSE.exe+02F4038 -> 20036+0x188\n\t[ 2][P] 0x7FF716DF4038 JContainers64.dll+02F4038\n\nREGISTERS:\n\tRAX 0x0\n");
+        File.SetLastWriteTimeUtc(Path.Combine(logs, Crash), DateTime.UtcNow.AddMinutes(2));
+        read = core.ReadGameLogs("skyrimse", "Main");
+        var report = Assert.Single(read.Reports);
+        Assert.Equal((Crash, "Crash in OldMod.dll (Old Mod)"), (report.File, report.Title));
+        Assert.Contains("Also involved: JContainers64.dll (JContainers).", report.Summary, StringComparison.Ordinal);
+        Assert.Contains("working with: Foo.esp.", report.Summary, StringComparison.Ordinal);
+        Assert.Contains(read.Diagnostics, d => d.Message == "Skyrim's last crash happened in OldMod.dll from Old Mod.");
+        Assert.Contains("CRASH TIME", core.ReadGameLog("skyrimse", Crash), StringComparison.Ordinal);
+        Assert.Throws<ModItException>(() => core.ReadGameLog("skyrimse", "..\\" + Crash));
+
+        // Started again since without crashing; and a log from another modlist's folder says nothing about this one.
+        Log(Path.Combine(_root, "elsewhere", "Data", "SKSE", "Plugins") + "\\");
+        File.SetLastWriteTimeUtc(Path.Combine(logs, "skse64.log"), DateTime.UtcNow.AddMinutes(3));
+        read = core.ReadGameLogs("skyrimse", "Main");
+        Assert.Empty(read.Diagnostics);
+        Assert.Single(read.Reports);
+    }
+
+    /// <summary>An order LOOT wrote stays through deploys and through another modlist's turn, with new plugins after it.</summary>
+    [Fact]
+    public void SortedOrder_IsKept_PerModlist_WithNewPluginsLast()
+    {
+        var (core, _, local) = Start(modlistFolders: true);
+        var a = Path.Combine(_root, "a");
+        Directory.CreateDirectory(a);
+        foreach (var name in new[] { "Aa", "Bb", "Cc" })
+        {
+            Add(core, name, ZipTo(Path.Combine(a, name + ".zip"), (name + ".esp", Plugin(0, "Skyrim.esm"))));
+        }
+
+        core.Deploy("skyrimse", "Main");
+        List<string> Order(string modlist) => core.PreviewDeploy("skyrimse", modlist).Generated!.Order.Where(p => p.Length == 6).Select(p => p[..2]).ToList();
+        Assert.Equal(["Aa", "Bb", "Cc"], Order("Main"));
+
+        File.WriteAllText(Path.Combine(local, "Plugins.txt"), "*Cc.esp\n*UserAdded.esp\n*Aa.esp\n*Bb.esp\n"); // as LOOT writes it
+        Assert.Equal(["Cc", "Aa", "Bb"], Order("Main"));
+
+        core.CreateProfile("skyrimse", "Other");
+        core.AddModToProfile("skyrimse", "Other", "Aa");
+        core.AddModToProfile("skyrimse", "Other", "Cc");
+        core.Deploy("skyrimse", "Other");
+        Assert.Equal(["Aa", "Cc"], Order("Other"));
+        core.InstallMod("skyrimse", ZipTo(Path.Combine(a, "Ab.zip"), ("Ab.esp", Plugin(0, "Skyrim.esm"))), "Ab", "1");
+        core.AddModToProfile("skyrimse", "Main", "Ab");
+        core.Deploy("skyrimse", "Main");
+        Assert.Equal(["Cc", "Aa", "Bb", "Ab"], Order("Main"));
+        Assert.StartsWith("*Cc.esp\n", File.ReadAllText(Path.Combine(local, "Plugins.txt")), StringComparison.Ordinal);
     }
 
     [Fact]

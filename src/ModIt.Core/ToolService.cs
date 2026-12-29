@@ -173,6 +173,27 @@ public sealed class ToolService(ModItApp app)
         }
     }
 
+    /// <summary>
+    /// The enabled mod in a modlist that brings the tool (its program at <see cref="GameTool.ModExe"/>), for tools people
+    /// install like mods; null when none does.
+    /// </summary>
+    public (string Mod, string Version)? InModlist(string gameId, string modlist, GameTool tool) =>
+        tool.ModExe is { } exe && app.Library.ListProfileMods(app.ResolveProfile(gameId, modlist).Id)
+            .LastOrDefault(r => r.Enabled && app.Library.HasStagingFile(r.StagingId, exe.Root, exe.Path)) is { } row
+            ? (row.ModName, row.Version)
+            : null;
+
+    private const string ModTrustFile = "modit-trusted-mod";
+
+    /// <summary>The person agreed to run the copy that came as a mod (asked apart from the one ModIt downloads as a tool).</summary>
+    public bool IsModCopyTrusted(GameTypeDescriptor type, GameTool tool) => File.Exists(Path.Combine(FolderOf(type, tool), ModTrustFile));
+
+    public void TrustModCopy(GameTypeDescriptor type, GameTool tool)
+    {
+        Directory.CreateDirectory(FolderOf(type, tool));
+        File.WriteAllText(Path.Combine(FolderOf(type, tool), ModTrustFile), "yes");
+    }
+
     /// <summary>Removes the tool's folder.</summary>
     public void Remove(GameTypeDescriptor type, GameTool tool) => ContentStore.DeleteDirectoryPublic(FolderOf(type, tool));
 
@@ -194,10 +215,22 @@ public sealed class ToolService(ModItApp app)
         var definition = GameDefinition.FromJson(game.DefinitionJson);
         var type = app.Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType)
                    ?? throw new ModItException("This game's plugin isn't turned on.");
-        var installed = Installed(type, tool) ?? throw new ModItException($"{tool.Name} isn't downloaded yet.");
         var roots = ModItApp.RootsOf(app.ResolveInstallation(gameId));
+        // The copy ModIt downloaded, else the one a mod put in the modlist's game folder (deployed by now).
+        var program = Installed(type, tool)?.ExePath;
+        if (program is null && tool.ModExe is { } mod && roots.TryGetValue(mod.Root, out var modRoot) &&
+            Path.Combine(modRoot, mod.Path.Replace('/', Path.DirectorySeparatorChar)) is var inGame && File.Exists(inGame))
+        {
+            program = Path.GetFullPath(inGame);
+        }
+
+        if (program is null)
+        {
+            throw new ModItException($"{tool.Name} isn't downloaded yet.");
+        }
+
         var args = tool.Arguments.Select(a => Regex.Replace(a, @"\$\{root:([^}]+)\}", m => roots.TryGetValue(m.Groups[1].Value, out var path) ? path.TrimEnd('\\') : m.Value)).ToList();
-        return new ToolCommand(installed.ExePath, args, Path.GetDirectoryName(installed.ExePath)!);
+        return new ToolCommand(program, args, Path.GetDirectoryName(program)!);
     }
 
     private static string Safe(string version)

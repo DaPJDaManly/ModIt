@@ -29,6 +29,7 @@ public static class Methods
     public const string GameReadDocument = "game/readDocument";
     public const string GameWriteDocument = "game/writeDocument";
     public const string GameReadManagerFolder = "game/readManagerFolder";
+    public const string GameReadLogs = "game/readLogs";
 
     // source contract (host â plugin)
     public const string SourceDescribe = "source/describe";
@@ -125,6 +126,12 @@ public sealed record GameTypeInfo
     public ModlistLayoutDto? ModlistLayout { get; init; }
     /// <summary>Programs people use with this game (e.g. a load-order sorter): ModIt downloads, keeps and starts them.</summary>
     public IReadOnlyList<GameToolDto> Tools { get; init; } = [];
+
+    /// <summary>
+    /// The folder the game (or a crash logger mod) writes logs to, as a root template (e.g. "${known:Documents}/My Games/X").
+    /// With fs.game.read, game/readLogs gets a read-only handle to it for that call. ModIt never installs anything there.
+    /// </summary>
+    public string? LogsFolder { get; init; }
 
     public required string DisplayName { get; init; }
 
@@ -368,6 +375,12 @@ public sealed record GenerateFilesParams
     public required IReadOnlyList<DeployedModDto> Mods { get; init; }
 
     public required IReadOnlyList<DeployedFileDto> Files { get; init; }
+
+    /// <summary>
+    /// The files in ModlistLayoutDto.ProfileFiles as this modlist last had them, with changes tools made since (e.g. a
+    /// sorted load order).
+    /// </summary>
+    public IReadOnlyList<GeneratedFileDto> Kept { get; init; } = [];
 }
 
 public sealed record GeneratedFileDto(string RootId, string RelPath, string Content);
@@ -386,13 +399,53 @@ public sealed record DiagnosticDto(string Severity, string Code, string Message,
 }
 
 /// <summary>
+/// Reads the game's logs: Handle is GameTypeInfo.LogsFolder, Logs the files at its top (newest first, at most 500), and
+/// Libraries the .dll files the modlist's enabled mods bring, with the mod and when ModIt installed it (a log older than
+/// that says nothing about it).
+/// </summary>
+public sealed record GameReadLogsParams(string GameType, string Handle)
+{
+    /// <summary>The game folder this modlist is deployed in; null while it isn't deployed (logs then say nothing about it).</summary>
+    public string? GameFolder { get; init; }
+
+    public IReadOnlyList<LogFileDto> Logs { get; init; } = [];
+
+    public IReadOnlyList<ModLibraryDto> Libraries { get; init; } = [];
+}
+
+public sealed record LogFileDto(string Name, DateTimeOffset Modified, long Size);
+
+public sealed record ModLibraryDto(string RootId, string RelPath, string ModName, DateTimeOffset Installed);
+
+/// <summary>
+/// What the logs say. CrashLogger: the name of the installed mod that writes crash logs (null: none). Reports: its crash
+/// logs, newest first. Diagnostics: problems found, shown like those of game/generateFiles.
+/// </summary>
+public sealed record GameReadLogsResult
+{
+    public string? CrashLogger { get; init; }
+
+    public IReadOnlyList<CrashReportDto> Reports { get; init; } = [];
+
+    public IReadOnlyList<DiagnosticDto> Diagnostics { get; init; } = [];
+}
+
+/// <summary>A crash log: its file (a name in the logs folder), when, and in a few plain lines what it says.</summary>
+public sealed record CrashReportDto(string File, DateTimeOffset Time, string Title)
+{
+    public string? Summary { get; init; }
+}
+
+/// <summary>
 /// A suggested fix. Kind "remove": take <see cref="Mods"/> (ModIt mod names) out of the profile. "install": find
 /// <see cref="ModId"/> on the game's mod sources and add it. "change-version": let the user pick another version of
 /// Mods[0] from its source; <see cref="Range"/> says what's needed, for display. "settings": open the game's settings
-/// (e.g. to choose another mod loader version).
+/// (e.g. to choose another mod loader version). "open-page": open <see cref="Url"/> (https) in the browser.
 /// </summary>
 public sealed record DiagnosticActionDto(string Kind, string Label)
 {
+    public string? Url { get; init; }
+
     public IReadOnlyList<string> Mods { get; init; } = [];
 
     public string? ModId { get; init; }
@@ -566,7 +619,27 @@ public sealed record SourceDescribeResult(string DisplayName, IReadOnlyList<Sour
 }
 
 /// <summary>Sort orders (the first is the default) and tags a source's search offers for one content type.</summary>
-public sealed record BrowseOptionsDto(IReadOnlyList<BrowseChoiceDto> Sorts, IReadOnlyList<BrowseChoiceDto> Tags);
+public sealed record BrowseOptionsDto(IReadOnlyList<BrowseChoiceDto> Sorts, IReadOnlyList<BrowseChoiceDto> Tags)
+{
+    /// <summary>More ways to narrow a search, shown together behind a Filters button.</summary>
+    public IReadOnlyList<BrowseFilterDto> Filters { get; init; } = [];
+}
+
+/// <summary>
+/// A search filter. The search context gets what the user set, under "filter.&lt;Id&gt;": Kind "choices" (tick boxes; any of
+/// them) and "tags" (each included or excluded) as the choices' ids, one per line, excluded ones under
+/// "filter.&lt;Id&gt;.not"; "text" as typed; "toggle" as "1"; "range" as whole numbers under "filter.&lt;Id&gt;.min" and
+/// ".max", in Unit. The choices come with the results (SourceSearchResult.FilterChoices). Adult: only offered while the
+/// user allows adult mods.
+/// </summary>
+public sealed record BrowseFilterDto(string Id, string Label, string Kind)
+{
+    public string? Unit { get; init; }
+
+    public string? Hint { get; init; }
+
+    public bool Adult { get; init; }
+}
 
 public sealed record BrowseChoiceDto(string Id, string Label);
 
@@ -645,6 +718,9 @@ public sealed record SourceSearchResult(IReadOnlyList<SourcePackageDto> Packages
 
     /// <summary>How many packages match in all, when the site says (results show only the first page).</summary>
     public long? Total { get; init; }
+
+    /// <summary>What the "choices" and "tags" filters offer for this game, by filter id (at most 300 each).</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<BrowseChoiceDto>> FilterChoices { get; init; } = new Dictionary<string, IReadOnlyList<BrowseChoiceDto>>();
 }
 
 public sealed record SourceResolveParams(string GameKey, string PackageId, string? Version)
@@ -962,6 +1038,37 @@ public sealed record GameToolDto(string Id, string Name, string Description)
     /// written (setup programs such as NSIS read their install folder from it unquoted).
     /// </summary>
     public IReadOnlyList<string> InstallerArguments { get; init; } = [];
+
+    /// <summary>
+    /// Where the program is when it's installed as a mod: "root/path" (e.g. "data/Tool/Tool.exe"). ModIt then runs it from
+    /// the modlist's own game folder when it doesn't have a downloaded copy.
+    /// </summary>
+    public string? ModExe { get; init; }
+
+    /// <summary>The mod that brings it: a source plugin's id and its package id there. Download then installs that mod into the modlist.</summary>
+    public string? ModSource { get; init; }
+
+    public string? ModPackage { get; init; }
+
+    /// <summary>When to run it again: after mods with certain files change.</summary>
+    public ToolRerunDto? Rerun { get; init; }
+}
+
+/// <summary>
+/// ModIt remembers which of a modlist's mods a tool was last run with, and recommends running it again when others came.
+/// A mod counts when it has a file matching <see cref="Files"/> ("root/path", * for any text) or its page names one of
+/// <see cref="RequiredAs"/>. Tools with the same Group stand in for each other. Label: what the mods are, e.g. "animation
+/// mods". WhenRemoved: also after such a mod was taken out. Needed: the mods don't work without it (a warning, not a tip).
+/// </summary>
+public sealed record ToolRerunDto(string Group, string Label)
+{
+    public IReadOnlyList<string> Files { get; init; } = [];
+
+    public IReadOnlyList<string> RequiredAs { get; init; } = [];
+
+    public bool WhenRemoved { get; init; }
+
+    public bool Needed { get; init; }
 }
 
 /// <summary>

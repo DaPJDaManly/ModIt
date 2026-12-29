@@ -61,6 +61,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                         ManagerImportLabel = g.ManagerImport is { Label.Length: > 0 } mi ? Clip(mi.Label, 60) : null,
                         ManagerImportHint = g.ManagerImport is { FolderHint.Length: > 0 } mh ? Clip(mh.FolderHint, 200) : null,
                         Tools = SafeTools(g.Tools, g.Roots.Keys),
+                        LogsFolder = g.LogsFolder is { } logs && logs.StartsWith("${known:", StringComparison.Ordinal) && GameDefinition.RootTemplateProblem(logs) is null ? logs : null,
                         LaunchPrograms = g.LaunchPrograms.Where(p => g.Roots.ContainsKey(p.Root) && (p.Tool is null || g.Tools.Any(t => t.Id == p.Tool)) && System.Text.RegularExpressions.Regex.IsMatch(p.Exe, @"^[A-Za-z0-9 _.()+-]{1,80}\.exe$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) && p.Name.Length is > 0 and <= 40)
                             .Take(4).Select(p => new LaunchProgram(p.Root, p.Exe, p.Name) { Tool = p.Tool, RequiredAs = p.RequiredAs.Where(n => n.Trim().Length is >= 3 and <= 80).Take(8).ToList() }).ToList(),
                         // Only a plain program name and simple relative patterns: nothing outside the game folder.
@@ -133,6 +134,13 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
             result.Add(new GameTool(t.Id, Clip(t.Name, 60), Clip(t.Description, 300))
             {
                 Package = package, Asset = asset, Exe = exe, PageUrl = page, Arguments = args, InstallerArguments = installer,
+                ModExe = t.ModExe is { } me && Clean(me) is var path && path.IndexOf('/') is > 0 and var slash && rootIds.Contains(path[..slash]) && SafeRelative(path[(slash + 1)..])
+                         && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? (path[..slash], path[(slash + 1)..]) : null,
+                Mod = t is { ModSource: { Length: > 0 and <= 100 } source, ModPackage: { Length: > 0 and <= 120 } modPackage } ? (source, modPackage) : null,
+                Rerun = t.Rerun is { } again && System.Text.RegularExpressions.Regex.IsMatch(again.Group, "^[a-z][a-z0-9-]{0,39}$") && again.Label.Length is > 0 and <= 40
+                    ? new ToolRerun(again.Group, again.Label, again.Files.Where(f => f.Length is > 0 and <= 200).Take(20).ToList(),
+                        again.RequiredAs.Where(n => n.Trim().Length is >= 3 and <= 80).Take(8).ToList(), again.WhenRemoved, again.Needed)
+                    : null,
             });
         }
 
@@ -486,6 +494,44 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
         return new GameSetupRunner(manager, pluginId, installRoot, instanceRoot, progress).Run(plan, cancellationToken);
     }
 
+    /// <summary>
+    /// Has the plugin read its game's logs: a read-only handle to the folder it declared (LogsFolder, a checked template),
+    /// for this call only, with fs.game.read. Anything it returns is checked; a failure just means nothing to show.
+    /// </summary>
+    public GameLogs ReadLogs(string pluginId, string gameType, string folder, string? gameFolder, IReadOnlyList<ModLibrary> libraries, CancellationToken cancellationToken)
+    {
+        if (manager.Get(pluginId)?.Permissions.Any(p => p.Granted && p.Name == Permissions.GameRead) != true)
+        {
+            return GameLogs.None;
+        }
+
+        var files = new DirectoryInfo(folder).EnumerateFiles().OrderByDescending(f => f.LastWriteTimeUtc).Take(500).ToList();
+        var handle = manager.Handles.RegisterView(pluginId, new MergedView(folder, new Dictionary<string, string>(), new HashSet<string>()));
+        try
+        {
+            var request = new GameReadLogsParams(gameType, handle)
+            {
+                GameFolder = gameFolder,
+                Logs = files.Select(f => new LogFileDto(f.Name, new DateTimeOffset(f.LastWriteTimeUtc, TimeSpan.Zero), f.Length)).ToList(),
+                Libraries = libraries.Select(l => new ModLibraryDto(l.RootId, l.RelPath, l.ModName, l.Installed)).ToList(),
+            };
+            var result = ProtocolJson.Read<GameReadLogsResult>(manager.RequestAsync(pluginId, Methods.GameReadLogs, request, TimeSpan.FromSeconds(30), cancellationToken).GetAwaiter().GetResult());
+            var names = files.Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return new GameLogs(result.CrashLogger is { Length: > 0 } logger ? Clip(logger, 60) : null,
+                result.Reports.Where(r => names.Contains(r.File) && r.Title.Length > 0).Take(50)
+                    .Select(r => new CrashReport(r.File, r.Time, Clip(r.Title, 200), r.Summary is { Length: > 0 } s ? Clip(s, 2000) : null)).ToList(),
+                result.Diagnostics.Take(20).Select(MapDiagnostic).ToList());
+        }
+        catch (Exception ex) when (ex is PluginUnavailableException or RemoteRpcException or JsonException or TimeoutException)
+        {
+            return GameLogs.None;
+        }
+        finally
+        {
+            manager.Handles.Revoke(handle);
+        }
+    }
+
     public GeneratedFiles? GenerateFiles(string pluginId, string gameType, GenerationContext context, CancellationToken cancellationToken)
     {
         var granted = manager.Get(pluginId)?.Permissions.Where(p => p.Granted).Select(p => p.Name).ToHashSet() ?? [];
@@ -527,6 +573,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                 Roots = roots,
                 Mods = context.Mods.Select(m => new DeployedModDto(m.Name, m.Priority)).ToList(),
                 Files = context.Files.Select(f => new DeployedFileDto(f.RootId, f.RelPath, f.ModName)).ToList(),
+                Kept = context.Kept.Select(k => new GeneratedFileDto(k.RootId, k.RelPath, k.Content)).ToList(),
             };
             var node = manager.RequestAsync(pluginId, Methods.GameGenerateFiles, request, TimeSpan.FromSeconds(60), cancellationToken).GetAwaiter().GetResult();
             var result = ProtocolJson.Read<GenerateFilesResult>(node);
@@ -567,7 +614,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
 
     private static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
 
-    private static readonly HashSet<string> ActionKinds = new(StringComparer.Ordinal) { "remove", "install", "change-version", "settings" };
+    private static readonly HashSet<string> ActionKinds = new(StringComparer.Ordinal) { "remove", "install", "change-version", "settings", "open-page" };
 
     /// <summary>A plugin's diagnostic with its text clipped and only well-formed actions of known kinds kept.</summary>
     private static GameDiagnostic MapDiagnostic(DiagnosticDto d) =>
@@ -579,10 +626,11 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                 {
                     "install" => a.ModId is { Length: > 0 and <= 100 },
                     "settings" => true,
+                    "open-page" => a.Url is { Length: <= 300 } url && Uri.TryCreate(url, UriKind.Absolute, out var page) && page.Scheme == Uri.UriSchemeHttps,
                     _ => a.Mods.Count is > 0 and <= 20 && a.Mods.All(m => m.Length is > 0 and <= 200),
                 })
                 .Take(6)
-                .Select(a => new GameDiagnosticAction(a.Kind, a.Label, a.Mods.ToList(), a.ModId, a.Range is { Length: <= 100 } r ? r : null) { AnyFittingVersion = a.Kind == "change-version" && a.AnyFittingVersion })
+                .Select(a => new GameDiagnosticAction(a.Kind, a.Label, a.Mods.ToList(), a.ModId, a.Range is { Length: <= 100 } r ? r : null) { AnyFittingVersion = a.Kind == "change-version" && a.AnyFittingVersion, Url = a.Kind == "open-page" ? a.Url : null })
                 .ToList(),
         };
 

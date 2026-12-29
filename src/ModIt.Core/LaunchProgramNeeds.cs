@@ -103,14 +103,18 @@ public sealed partial class ModItApp
     }
 
     /// <summary>Remembers what a mod's page lists as needed (not what its author calls optional), for use offline.</summary>
-    private void RememberPageRequires(Storage.ProfileModRow row, IReadOnlyList<ModRequirement> requirements)
+    private void RememberPageRequires(Storage.ProfileModRow row, string source, IReadOnlyList<ModRequirement> requirements)
     {
-        var names = requirements.Where(r => r.Notes is null || !Optional().IsMatch(r.Notes)).Select(r => r.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var needed = requirements.Where(r => r.Notes is null || !Optional().IsMatch(r.Notes)).ToList();
+        var names = needed.Select(r => r.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var needs = NeedsJson(source, needed);
         var metadata = Parse(Library.ListModVersions(row.ModId).FirstOrDefault(v => v.Version == row.Version)?.Metadata) ?? [];
-        if (metadata[PageRequiresKey] is JsonArray && PageRequires(row).SequenceEqual(names))
+        if (metadata[PageRequiresKey] is JsonArray && PageRequires(row).SequenceEqual(names) && metadata[PageNeedsKey]?.ToJsonString() == needs.ToJsonString())
         {
             return;
         }
+
+        metadata[PageNeedsKey] = needs;
 
         metadata[PageRequiresKey] = new JsonArray(names.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray());
         Library.SetModVersionMetadata(row.ModId, row.Version, metadata.ToJsonString());

@@ -1,0 +1,15 @@
+{
+  "id": "modit.game.chernobylite",
+  "kind": "game",
+  "name": "Chernobylite",
+  "version": "1.0.0",
+  "publisher": { "id": "modit", "name": "ModIt" },
+  "license": "MPL-2.0",
+  "description": "Supports Chernobylite (Steam): finds the game, puts .pak mods and ReShade presets where the game reads them, and starts each modlist from its own copy of the game folder.",
+  "api": { "version": "^1.0" },
+  "entry": { "runtime": "dotnet", "path": "ModIt.Game.Chernobylite.dll" },
+  "permissions": [
+    { "name": "fs.archive.read", "reason": "Look inside mod archives to decide where files go" }
+  ],
+  "platforms": [ "windows-x64" ]
+}

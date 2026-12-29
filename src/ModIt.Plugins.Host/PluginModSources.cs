@@ -36,7 +36,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
                         CanPublish = described.CanPublish,
                         ContentTypes = described.ContentTypes.Where(t => System.Text.RegularExpressions.Regex.IsMatch(t, "^[a-z][a-z0-9-]{0,23}$")).Take(10).DefaultIfEmpty("mod").ToList(),
                         BrowseOptions = described.BrowseOptions.Where(o => described.ContentTypes.Contains(o.Key)).Take(10)
-                            .ToDictionary(o => o.Key, o => new BrowseOptions(Choices(o.Value.Sorts), Choices(o.Value.Tags))),
+                            .ToDictionary(o => o.Key, o => new BrowseOptions(Choices(o.Value.Sorts), Choices(o.Value.Tags)) { Filters = Filters(o.Value.Filters) }),
                         BrowseOnly = described.BrowseOnly || missing,
                         ListsFiles = described.ListsFiles,
                         MissingSetting = missing && !described.BrowseOnly ? needed!.Label : null,
@@ -56,6 +56,11 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
     private static List<BrowseChoice> Choices(IReadOnlyList<BrowseChoiceDto>? choices) =>
         (choices ?? []).Where(c => System.Text.RegularExpressions.Regex.IsMatch(c.Id, "^[a-z0-9][a-z0-9_-]{0,39}$") && c.Label is { Length: > 0 and <= 40 } && !c.Label.Any(char.IsControl))
             .DistinctBy(c => c.Id).Take(40).Select(c => new BrowseChoice(c.Id, c.Label)).ToList();
+
+    private static List<BrowseFilter> Filters(IReadOnlyList<BrowseFilterDto>? filters) =>
+        (filters ?? []).Where(f => System.Text.RegularExpressions.Regex.IsMatch(f.Id, "^[a-z0-9][a-z0-9_-]{0,39}$") && BrowseFilter.Kinds.Contains(f.Kind) && f.Label is { Length: > 0 and <= 40 } && !f.Label.Any(char.IsControl))
+            .DistinctBy(f => f.Id).Take(20)
+            .Select(f => new BrowseFilter(f.Id, f.Label, f.Kind) { Unit = f.Unit is { Length: <= 10 } ? f.Unit : null, Hint = f.Hint is { Length: <= 120 } ? f.Hint : null, Adult = f.Adult }).ToList();
 
     /// <summary>
     /// A link scheme a source may claim: 2–16 lowercase letters or digits, starting with a letter, and never one of the
@@ -125,13 +130,16 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
         var settings = fresh ? context!.Where(e => e.Key != ModSourcesExtensions.FreshKey).ToDictionary() : context;
         var result = Call<SourceSearchResult>(sourcePluginId, Methods.SourceSearch,
             new SourceSearchParams(gameKey, query, Math.Clamp(limit, 1, 200)) { Context = settings, Fresh = fresh }, SearchTimeout, cancellationToken);
-        return new SourceSearchPage(result.Packages.Take(200).Select(ToPackage).ToList(), Categories(result.Categories), result.Total is >= 0 ? result.Total : null);
+        return new SourceSearchPage(result.Packages.Take(200).Select(ToPackage).ToList(), Categories(result.Categories), result.Total is >= 0 ? result.Total : null)
+        {
+            FilterChoices = result.FilterChoices.Take(20).ToDictionary(c => c.Key, c => (IReadOnlyList<BrowseChoice>)Categories(c.Value, 300), StringComparer.Ordinal),
+        };
     }
 
     /// <summary>Categories as a plugin named them: ids and labels the site uses (spaces, commas, slashes allowed), kept short and printable.</summary>
-    private static List<BrowseChoice> Categories(IReadOnlyList<BrowseChoiceDto>? choices) =>
+    private static List<BrowseChoice> Categories(IReadOnlyList<BrowseChoiceDto>? choices, int most = 200) =>
         (choices ?? []).Where(c => c.Id is { Length: > 0 and <= 80 } && !c.Id.Any(char.IsControl) && c.Label is { Length: > 0 and <= 60 } && !c.Label.Any(char.IsControl))
-            .DistinctBy(c => c.Id).Take(200).Select(c => new BrowseChoice(c.Id, c.Label)).ToList();
+            .DistinctBy(c => c.Id).Take(most).Select(c => new BrowseChoice(c.Id, c.Label)).ToList();
 
     /// <summary>Details of packages by id (e.g. installed mods), at most 100 per call; empty if the source can't list them.</summary>
     public IReadOnlyList<SourcePackage> Packages(string sourcePluginId, string gameKey, IReadOnlyList<string> packageIds, CancellationToken cancellationToken) =>
@@ -447,7 +455,7 @@ public sealed class PluginModSources(PluginManager manager) : IModSources
         }
         catch (RemoteRpcException ex)
         {
-            throw new ModItException(ex.Message);
+            throw new ModItException(ex.Message) { SiteOnly = ex.ModItCode == "MIT-SOURCE-PREMIUM-ONLY" };
         }
         catch (JsonException ex)
         {
