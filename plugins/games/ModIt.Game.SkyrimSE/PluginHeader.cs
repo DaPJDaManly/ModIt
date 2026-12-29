@@ -15,6 +15,9 @@ public sealed record PluginHeader(uint Flags, IReadOnlyList<string> Masters)
     public const uint LightFlag = 0x200;
     public const int HeaderSize = 24;
 
+    /// <summary>The file format's version: 44 as Skyrim Special Edition's tools save it, lower from the original Skyrim's.</summary>
+    public int FormVersion { get; init; }
+
     public bool IsMasterFlagged => (Flags & MasterFlag) != 0;
 
     public bool IsLightFlagged => (Flags & LightFlag) != 0;
@@ -66,6 +69,6 @@ public sealed record PluginHeader(uint Flags, IReadOnlyList<string> Masters)
             pos += size;
         }
 
-        return new PluginHeader(flags, masters);
+        return new PluginHeader(flags, masters) { FormVersion = BinaryPrimitives.ReadUInt16LittleEndian(header[20..22]) };
     }
 }

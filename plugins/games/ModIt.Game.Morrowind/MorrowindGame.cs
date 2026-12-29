@@ -199,15 +199,24 @@ public sealed class MorrowindGame : GamePlugin
         var wasActive = (cfg?.Content ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         // Active: the game's own masters, every plugin a mod of this modlist installed, and others in Data Files only if the
-        // person had them turned on in OpenMW.
-        var active = present.Where(n => OfficialMasters.Contains(n, StringComparer.OrdinalIgnoreCase) || providedBy.ContainsKey(n) || wasActive.Contains(n)).ToList();
+        // person had them turned on in OpenMW. What they chose on ModIt's Plugins page goes before that.
+        var states = new Dictionary<string, bool>(request.LoadOrderStates, StringComparer.OrdinalIgnoreCase);
+        var active = present.Where(n => OfficialMasters.Contains(n, StringComparer.OrdinalIgnoreCase) || (states.TryGetValue(n, out var on) ? on : providedBy.ContainsKey(n) || wasActive.Contains(n)))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var valid = present.ToList();
+        var failed = new List<string>();
         var masters = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (name, header) in await ReadHeadersAsync(data, active.Where(n => !n.EndsWith(".omwscripts", StringComparison.OrdinalIgnoreCase)).ToList(), cancellationToken))
+        foreach (var (name, header) in await ReadHeadersAsync(data, present.Where(n => !n.EndsWith(".omwscripts", StringComparison.OrdinalIgnoreCase)).ToList(), cancellationToken))
         {
             if (header is null)
             {
-                diagnostics.Add(new DiagnosticDto("error", "MW-BAD-PLUGIN", $"{name} is not a valid plugin file; it was left out of the load order."));
-                active.Remove(name);
+                if (active.Remove(name))
+                {
+                    diagnostics.Add(new DiagnosticDto("error", "MW-BAD-PLUGIN", $"{name} is not a valid plugin file; it was left out of the load order."));
+                }
+
+                valid.Remove(name);
+                failed.Add(name);
                 continue;
             }
 
@@ -234,7 +243,7 @@ public sealed class MorrowindGame : GamePlugin
 
             foreach (var master in MastersOf(plugin))
             {
-                if (byName.TryGetValue(master, out var actual) && active.Contains(actual, StringComparer.OrdinalIgnoreCase) && IsMaster(actual) == IsMaster(plugin))
+                if (byName.TryGetValue(master, out var actual) && valid.Contains(actual) && active.Contains(actual) == active.Contains(plugin) && IsMaster(actual) == IsMaster(plugin))
                 {
                     Place(actual);
                 }
@@ -244,15 +253,31 @@ public sealed class MorrowindGame : GamePlugin
             ordered.Add(plugin);
         }
 
-        foreach (var plugin in active.OrderBy(n => IsMaster(n) ? 0 : 1).ThenBy(Priority).ThenBy(n => n, StringComparer.OrdinalIgnoreCase))
+        foreach (var plugin in valid.OrderBy(n => IsMaster(n) ? 0 : 1).ThenBy(Priority).ThenBy(n => n, StringComparer.OrdinalIgnoreCase))
         {
             Place(plugin);
         }
 
-        var loadOrder = official.Concat(elsewhere).Concat(ordered).ToList();
-        Diagnose(loadOrder, MastersOf, elsewhere, diagnostics);
+        var everything = official.Concat(elsewhere).Concat(ordered).ToList();
+        bool IsActive(string n) => active.Contains(n) || !byName.ContainsKey(n);
+        var loadOrder = everything.Where(IsActive).ToList();
+        var problems = Diagnose(loadOrder, MastersOf, byName, elsewhere, diagnostics);
+        var index = 0;
+        var entries = everything.Select(name => new LoadOrderEntryDto(name, IsActive(name) ? "active" : "inactive")
+        {
+            Index = IsActive(name) ? $"{index++:X2}" : null,
+            Kind = name.EndsWith(".omwscripts", StringComparison.OrdinalIgnoreCase) ? "Scripts" : IsMaster(name) ? "Master" : "Plugin",
+            Mod = providedBy.GetValueOrDefault(name),
+            Required = !byName.ContainsKey(name) || official.Contains(name),
+            Masters = MastersOf(name),
+            Notes = byName.ContainsKey(name) ? problems[name].ToList() : [new LoadOrderNoteDto("info", "It's in another of OpenMW's data folders. Turn it off in OpenMW's launcher.")],
+        }).Concat(failed.Select(name => new LoadOrderEntryDto(name, "failed")
+        {
+            Mod = providedBy.GetValueOrDefault(name),
+            Notes = [new LoadOrderNoteDto("error", "It isn't a valid plugin file, so it isn't loaded. Install its mod again.")],
+        })).ToList();
 
-        var unmanaged = ordered.Where(n => !providedBy.ContainsKey(n)).ToList();
+        var unmanaged = ordered.Where(n => !providedBy.ContainsKey(n) && IsActive(n)).ToList();
         if (unmanaged.Count > 0)
         {
             diagnostics.Add(new DiagnosticDto("info", "MW-UNMANAGED", $"{unmanaged.Count} plugin(s) in Data Files weren't installed by ModIt ({string.Join(", ", unmanaged.Take(5))}{(unmanaged.Count > 5 ? ", …" : "")}); they stay on, as they were in OpenMW."));
@@ -261,7 +286,7 @@ public sealed class MorrowindGame : GamePlugin
         if (cfg is null)
         {
             diagnostics.Add(new DiagnosticDto("warning", "MW-NO-CONFIG", "OpenMW isn't set up yet, so the load order wasn't written. Download OpenMW on the Tools page, run it once to import Morrowind, then deploy again."));
-            return new GenerateFilesResult { Diagnostics = diagnostics, Order = loadOrder };
+            return new GenerateFilesResult { Diagnostics = diagnostics, Order = loadOrder, LoadOrder = entries };
         }
 
         if (!cfg.HasData)
@@ -287,11 +312,13 @@ public sealed class MorrowindGame : GamePlugin
             Files = [new GeneratedFileDto("config", ConfigFile, cfg.Write(archives, loadOrder, request.Roots.Single(r => r.RootId == "data").Path))],
             Diagnostics = diagnostics,
             Order = loadOrder,
+            LoadOrder = entries,
         };
     }
 
-    private static void Diagnose(List<string> loadOrder, Func<string, IReadOnlyList<string>> mastersOf, List<string> elsewhere, List<DiagnosticDto> diagnostics)
+    private static ILookup<string, LoadOrderNoteDto> Diagnose(List<string> loadOrder, Func<string, IReadOnlyList<string>> mastersOf, Dictionary<string, string> present, List<string> elsewhere, List<DiagnosticDto> diagnostics)
     {
+        var problems = new List<(string Plugin, LoadOrderNoteDto Note)>();
         var all = loadOrder.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var loaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var plugin in loadOrder)
@@ -300,16 +327,21 @@ public sealed class MorrowindGame : GamePlugin
             {
                 if (!all.Contains(master))
                 {
-                    diagnostics.Add(new DiagnosticDto("error", "MW-MISSING-MASTER", $"{plugin} needs {master}, which isn't installed. The game won't start with it."));
+                    var why = present.ContainsKey(master) ? "is turned off" : "isn't installed";
+                    diagnostics.Add(new DiagnosticDto("error", "MW-MISSING-MASTER", $"{plugin} needs {master}, which {why}. The game won't start with it."));
+                    problems.Add((plugin, new LoadOrderNoteDto("error", $"It needs {master}, which {why}. The game won't start with it.")));
                 }
                 else if (!loaded.Contains(master) && !elsewhere.Contains(master, StringComparer.OrdinalIgnoreCase))
                 {
                     diagnostics.Add(new DiagnosticDto("error", "MW-MASTER-ORDER", $"{plugin} loads before its master {master} (a master file depends on a regular plugin)."));
+                    problems.Add((plugin, new LoadOrderNoteDto("error", $"It loads before {master}, which it needs.")));
                 }
             }
 
             loaded.Add(plugin);
         }
+
+        return problems.ToLookup(p => p.Plugin, p => p.Note, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>Reads plugin headers in batches: the first 64 KiB of a file covers its header record and master list.</summary>

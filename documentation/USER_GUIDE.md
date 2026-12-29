@@ -113,6 +113,13 @@ Save only while Minecraft is closed: the game rewrites these files when it close
 
 **Showing details.** Mods, resource packs and shader packs in a modlist show just their icon and name. Click one (or its arrow) to see its description, version and buttons, and click it again to hide them. Everything is collapsed again when you leave the tab or page, switch modlists or check for updates. An available update always shows. Results on **Get mods**, **Get resource packs**, **Get shader packs** and **Get modpacks** work the same way: name and **Install** (or **View page**) until you click one for its description, pictures, versions and other buttons. A new search or **Refresh** collapses them.
 
+**The Plugins tab (Skyrim and Morrowind).** It lists every plugin file in the order the game loads them, with its place,
+its kind (such as **Master** or **Light**) and any problem, such as a master that's missing or turned off. Click a row to
+see which mod it's from, what it needs and what each problem means. The switch turns off one plugin in that modlist
+without turning off its mod; **Deploy** to use the change. The search box and the list next to it show only what you're looking for,
+such as disabled plugins or ones **With problems**. Copies of the modlist, and modlists you share, keep your choices.
+Change the order with LOOT, or by moving mods in the **Mods** tab.
+
 **Sorting the Mods tab.** **Sort by** shows the mods in load order (the default: lower in the list wins when two mods replace the same file), by name A–Z or Z–A, turned-on or turned-off first, or mods from a mod site or added from a file first. The up and down buttons only show in load order.
 
 **Turning mods off.** Turning off a mod that other mods need also turns those off (and anything that needs them), and ModIt tells you which. It knows what needs what from the mods' own files (Minecraft) and from what the mod site said when the mod was installed. Turning a mod back on doesn't turn the others back on.

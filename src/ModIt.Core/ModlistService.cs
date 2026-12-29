@@ -134,9 +134,29 @@ public sealed class ModlistService(ModItApp app)
             Mode = mode,
             Mods = mods,
             Order = new ModlistOrder { AssetPriority = mods.OrderBy(m => m.Priority).Select(m => m.Key).ToList() },
-            Extensions = SettingsExtension(gameId, recommended),
+            Extensions = WithPluginStates(SettingsExtension(gameId, recommended), profile),
         };
     }
+
+    /// <summary>Load order entries turned on or off: { "modit": { "loadOrder": { "File.esp": false } } }.</summary>
+    private JsonObject? WithPluginStates(JsonObject? extensions, Storage.ProfileRow profile)
+    {
+        if (app.ExportPluginStates(profile) is not { } states)
+        {
+            return extensions;
+        }
+
+        extensions ??= [];
+        if (extensions["modit"] is not JsonObject own)
+        {
+            extensions["modit"] = own = [];
+        }
+
+        own["loadOrder"] = states;
+        return extensions;
+    }
+
+    private static JsonNode? PluginStatesIn(Modlist list) => (list.Extensions?["modit"] as JsonObject)?["loadOrder"];
 
     /// <summary>
     /// The game's settings that make the setup what it is (e.g. its mod loader and game version), so a friend's import can
@@ -382,6 +402,7 @@ public sealed class ModlistService(ModItApp app)
             ContentStore.DeleteDirectoryPublic(downloadDir);
         }
 
+        app.ImportPluginStates(app.ResolveProfile(gameId, profileName), PluginStatesIn(list));
         Remember(list, "imported");
         app.Library.LinkProfileToModlist(app.ResolveProfile(gameId, profileName).Id, list.Id, list.Revision);
         return new ModlistImportResult(profileName, results);
@@ -429,6 +450,7 @@ public sealed class ModlistService(ModItApp app)
                 app.MoveMod(gameId, profileName, wanted[i], i);
             }
 
+            app.ImportPluginStates(profile, PluginStatesIn(list));
             Remember(list, "imported");
             app.Library.LinkProfileToModlist(profile.Id, list.Id, list.Revision);
         }

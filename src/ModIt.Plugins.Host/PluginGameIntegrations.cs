@@ -578,6 +578,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                 Files = context.Files.Select(f => new DeployedFileDto(f.RootId, f.RelPath, f.ModName)).ToList(),
                 Kept = context.Kept.Select(k => new GeneratedFileDto(k.RootId, k.RelPath, k.Content)).ToList(),
                 GameFileVersion = context.GameFileVersion,
+                LoadOrderStates = context.LoadOrderStates,
             };
             var node = manager.RequestAsync(pluginId, Methods.GameGenerateFiles, request, TimeSpan.FromSeconds(60), cancellationToken).GetAwaiter().GetResult();
             var result = ProtocolJson.Read<GenerateFilesResult>(node);
@@ -589,6 +590,8 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                 extra.Concat(result.Diagnostics.Take(200).Select(MapDiagnostic)).ToList(),
                 result.Order.Take(10_000).ToList())
             {
+                Plugins = result.LoadOrder.Where(e => e.Name.Length is > 0 and <= 260 && !e.Name.Any(char.IsControl) && e.State is LoadOrderPlugin.Active or LoadOrderPlugin.Inactive or LoadOrderPlugin.Failed)
+                    .DistinctBy(e => e.Name, StringComparer.OrdinalIgnoreCase).Take(10_000).Select(MapEntry).ToList(),
                 Requires = result.Requires.Where(r => r.Mod.Length is > 0 and <= 200 && r.Requires.Length is > 0 and <= 200 && r.Mod != r.Requires)
                     .Take(20_000).Select(r => (r.Mod, r.Requires)).Distinct().ToList(),
                 FoundSettings = result.FoundSettings.Where(p => System.Text.RegularExpressions.Regex.IsMatch(p.Key, "^[A-Za-z][A-Za-z0-9_]{0,31}$") && p.Value.Length is > 0 and <= 60 && !p.Value.Any(char.IsControl))
@@ -615,6 +618,16 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
             }
         }
     }
+
+    private static LoadOrderPlugin MapEntry(LoadOrderEntryDto e) => new(e.Name, e.State)
+    {
+        Index = e.Index is { Length: > 0 } index ? Clip(index, 12) : null,
+        Kind = e.Kind is { Length: > 0 } kind ? Clip(kind, 24) : null,
+        Mod = e.Mod is { Length: > 0 } mod ? Clip(mod, 200) : null,
+        Required = e.Required,
+        Masters = e.Masters.Take(300).Select(m => Clip(m, 260)).ToList(),
+        Notes = e.Notes.Where(n => n.Severity is "error" or "warning" or "info" && n.Text.Length > 0).Take(50).Select(n => (n.Severity, Clip(n.Text, 500))).ToList(),
+    };
 
     private static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
 

@@ -134,6 +134,9 @@ public sealed record GenerationContext(
 
     /// <summary>The version of the game's own program, e.g. "1.6.1170"; null when it isn't known.</summary>
     public string? GameFileVersion { get; init; }
+
+    /// <summary>Load order entries the user turned on or off in this modlist, by name.</summary>
+    public IReadOnlyDictionary<string, bool> LoadOrderStates { get; init; } = new Dictionary<string, bool>();
 }
 
 /// <summary>An original file ModIt backed up (BlobPath) that returns to RootId/PathKey when the deployed file there goes.</summary>
@@ -165,8 +168,33 @@ public sealed record GameDiagnosticAction(string Kind, string Label, IReadOnlyLi
 
 public sealed record GeneratedFile(string RootId, string RelPath, string Content);
 
+/// <summary>An entry of the game's load order, whether it's loaded, and what to know about it (see LoadOrderEntryDto).</summary>
+public sealed record LoadOrderPlugin(string Name, string State)
+{
+    public const string Active = "active";
+    public const string Inactive = "inactive";
+    public const string Failed = "failed";
+
+    public bool IsActive => State == Active;
+
+    public string? Index { get; init; }
+
+    public string? Kind { get; init; }
+
+    public string? Mod { get; init; }
+
+    public bool Required { get; init; }
+
+    public IReadOnlyList<string> Masters { get; init; } = [];
+
+    public IReadOnlyList<(string Severity, string Text)> Notes { get; init; } = [];
+}
+
 public sealed record GeneratedFiles(IReadOnlyList<GeneratedFile> Files, IReadOnlyList<GameDiagnostic> Diagnostics, IReadOnlyList<string> Order)
 {
+    /// <summary>The load order with its inactive entries, where the integration gives more than names.</summary>
+    public IReadOnlyList<LoadOrderPlugin> Plugins { get; init; } = [];
+
     /// <summary>Which of the profile's mods require which (by ModIt mod name), as the game integration worked out.</summary>
     public IReadOnlyList<(string Mod, string Requires)> Requires { get; init; } = [];
 

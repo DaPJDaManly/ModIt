@@ -255,6 +255,28 @@ public sealed class MorrowindTests : IAsyncDisposable
         Assert.False(File.Exists(Path.Combine(data, "y.esp")));
     }
 
+    /// <summary>The plugin list: what's on follows the mods and OpenMW until it's switched here, and only that goes into openmw.cfg.</summary>
+    [Fact]
+    public void PluginList_ShowsStates_AndSwitchesPlugins()
+    {
+        var (core, _, config) = Start();
+        Add(core, "Mod", ZipTo(Path.Combine(_root, "mod.zip"), ("Lib.esp", Plugin("Morrowind.esm")), ("Quest.esp", Plugin("Morrowind.esm", "Lib.esp"))));
+        Dictionary<string, LoadOrderPlugin> List() => core.PreviewDeploy("morrowind", "Main").Generated!.Plugins.ToDictionary(p => p.Name);
+        var list = List();
+        Assert.True(list["Morrowind.esm"] is { IsActive: true, Required: true, Index: "00", Kind: "Master" });
+        Assert.True(list["Lib.esp"] is { IsActive: true, Mod: "Mod" });
+        Assert.True(list["TurnedOff.esp"] is { State: LoadOrderPlugin.Inactive, Required: false, Mod: null });
+
+        core.SetPluginEnabled("morrowind", "Main", "Lib.esp", false);
+        core.SetPluginEnabled("morrowind", "Main", "TurnedOff.esp", true);
+        Assert.Equal("It needs Lib.esp, which is turned off. The game won't start with it.", Assert.Single(List()["Quest.esp"].Notes).Text);
+        core.Deploy("morrowind", "Main");
+        var content = Lines(Path.Combine(config, "openmw.cfg"), "content");
+        Assert.Contains("TurnedOff.esp", content);
+        Assert.Contains("Quest.esp", content);
+        Assert.DoesNotContain("Lib.esp", content);
+    }
+
     [Fact]
     public void WithoutOpenMwSetUp_TheLoadOrderIsWorkedOut_ButNothingIsWritten()
     {

@@ -263,6 +263,44 @@ public sealed class SkyrimTests : IAsyncDisposable
         Assert.Single(read.Reports);
     }
 
+    /// <summary>The plugin list: states, places, kinds and problems; turning one off leaves it in Plugins.txt without its *.</summary>
+    [Fact]
+    public void PluginList_ShowsStates_AndTurnsPluginsOff()
+    {
+        var (core, _, local) = Start(modlistFolders: true);
+        var old = Plugin(0, "Skyrim.esm");
+        old[20] = 43;
+        Add(core, "Library", ZipTo(Path.Combine(_root, "lib.zip"), ("Library.esm", Plugin(1, "Skyrim.esm"))));
+        Add(core, "Quest", ZipTo(Path.Combine(_root, "quest.zip"), ("Quest.esp", Plugin(0, "Skyrim.esm", "Library.esm")), ("Small.esp", Plugin(0x200, "Skyrim.esm"))));
+        Add(core, "Classic", ZipTo(Path.Combine(_root, "classic.zip"), ("Classic.esp", old), ("Broken.esp", Text("not a plugin"))));
+        Dictionary<string, LoadOrderPlugin> List() => core.PreviewDeploy("skyrimse", "Main").Generated!.Plugins.ToDictionary(p => p.Name);
+
+        var list = List();
+        Assert.True(list["Skyrim.esm"] is { IsActive: true, Required: true, Index: "00", Mod: null });
+        Assert.True(list["Library.esm"] is { IsActive: true, Required: false, Kind: "Master", Mod: "Library" });
+        Assert.True(list["Small.esp"] is { Index: "FE:001", Kind: "Light" }); // after the Creation Club one
+        Assert.Equal(["Skyrim.esm", "Library.esm"], list["Quest.esp"].Masters);
+        Assert.Empty(list["Quest.esp"].Notes);
+        Assert.Equal("warning", Assert.Single(list["Classic.esp"].Notes).Severity);
+        Assert.Equal(LoadOrderPlugin.Failed, list["Broken.esp"].State);
+
+        core.SetPluginEnabled("skyrimse", "Main", "library.esm", false);
+        core.SetPluginEnabled("skyrimse", "Main", "Skyrim.esm", false); // the game loads it anyway
+        list = List();
+        Assert.True(list["Library.esm"] is { State: LoadOrderPlugin.Inactive, Index: null });
+        Assert.True(list["Skyrim.esm"].IsActive);
+        Assert.Equal(("error", "It needs Library.esm, which is turned off. The game will crash on start."), Assert.Single(list["Quest.esp"].Notes));
+        Assert.Contains(core.PreviewDeploy("skyrimse", "Main").Generated!.Diagnostics, d => d.Code == "SKY-MISSING-MASTER" && d.Message.Contains("is turned off", StringComparison.Ordinal));
+        core.Deploy("skyrimse", "Main");
+        var lines = File.ReadAllLines(Path.Combine(local, "Plugins.txt"));
+        Assert.Contains("Library.esm", lines);
+        Assert.Contains("*Quest.esp", lines);
+
+        core.SetPluginEnabled("skyrimse", "Main", "Library.esm", true);
+        core.Deploy("skyrimse", "Main");
+        Assert.Contains("*Library.esm", File.ReadAllLines(Path.Combine(local, "Plugins.txt")));
+    }
+
     /// <summary>An order LOOT wrote stays through deploys and through another modlist's turn, with new plugins after it.</summary>
     [Fact]
     public void SortedOrder_IsKept_PerModlist_WithNewPluginsLast()

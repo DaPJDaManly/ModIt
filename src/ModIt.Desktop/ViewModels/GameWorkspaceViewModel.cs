@@ -651,11 +651,6 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     [ObservableProperty]
     public partial string TypeName { get; set; } = "";
 
-    /// <summary>Load order decided by the game plugin (for games that have one), lowest first.</summary>
-    public ObservableCollection<string> LoadOrder { get; } = [];
-
-    public bool HasLoadOrder => LoadOrder.Count > 0;
-
     /// <summary>Problems and notes reported by the game plugin for the selected profile.</summary>
     public ObservableCollection<DiagnosticItemViewModel> Diagnostics { get; } = [];
 
@@ -2485,12 +2480,8 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
 
         // Game-plugin output: load order (as its own section) and diagnostics (on the overview).
-        LoadOrder.Clear();
+        ShowLoadOrder(data.preview?.Generated);
         Diagnostics.Clear();
-        foreach (var (plugin, index) in (data.preview?.Generated?.Order ?? []).Select((p, i) => (p, i)))
-        {
-            LoadOrder.Add($"{index:X2}  {plugin}");
-        }
 
         ShowDismissals();
         _generated = data.preview?.Generated;
@@ -2505,7 +2496,6 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
 
         OnPropertyChanged(nameof(HasDiagnostics));
-        OnPropertyChanged(nameof(HasLoadOrder));
         OnPropertyChanged(nameof(StatusText));
     }
 

@@ -13,6 +13,7 @@ public sealed class SkyrimSEGame : GamePlugin
     public const string SteamAppId = "489830";
     public const int MaxFullPlugins = 254;
     public const int MaxLightPlugins = 4096;
+    private const int CurrentFormVersion = 44;
 
     /// <summary>Always loaded by the engine, in this order, before anything in Plugins.txt.</summary>
     public static readonly string[] OfficialMasters = ["Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"];
@@ -360,10 +361,42 @@ public sealed class SkyrimSEGame : GamePlugin
             Place(plugin);
         }
 
-        var loadOrder = implicitOrder.Where(headers.ContainsKey).Concat(ordered).ToList();
-        Diagnose(loadOrder, headers, IsLight, diagnostics);
+        // Turned off on ModIt's Plugins page: listed in Plugins.txt without the *, so the game leaves them out.
+        var off = request.LoadOrderStates.Where(s => !s.Value && !implicitSet.Contains(s.Key)).Select(s => s.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var everything = implicitOrder.Where(headers.ContainsKey).Concat(ordered).ToList();
+        var loadOrder = everything.Where(n => !off.Contains(n)).ToList();
+        var problems = Diagnose(loadOrder, headers, IsLight, diagnostics);
+        int full = 0, light = 0;
+        var entries = everything.Select(name =>
+        {
+            var active = !off.Contains(name);
+            var notes = problems[name].ToList();
+            if (!active)
+            {
+                notes.AddRange(headers[name].Masters.Where(m => !headers.ContainsKey(m)).Select(m => new LoadOrderNoteDto("info", $"It needs {m}, which isn't installed.")));
+            }
 
-        var unmanaged = ordered.Where(n => !providedBy.ContainsKey(n)).ToList();
+            if (headers[name].FormVersion is > 0 and < CurrentFormVersion and var version && !implicitSet.Contains(name))
+            {
+                notes.Add(new LoadOrderNoteDto(active ? "warning" : "info", $"It was saved for the original Skyrim (form {version}, not {CurrentFormVersion}). Look for a Special Edition version on its mod's page."));
+            }
+
+            return new LoadOrderEntryDto(name, active ? "active" : "inactive")
+            {
+                Index = !active ? null : IsLight(name) ? $"FE:{light++:X3}" : $"{full++:X2}",
+                Kind = (IsMaster(name), IsLight(name)) switch { (true, true) => "Light master", (true, _) => "Master", (_, true) => "Light", _ => "Plugin" },
+                Mod = providedBy.GetValueOrDefault(name),
+                Required = implicitSet.Contains(name),
+                Masters = headers[name].Masters,
+                Notes = notes,
+            };
+        }).Concat(read.Where(r => r.Header is null).Select(r => new LoadOrderEntryDto(r.Name, "failed")
+        {
+            Mod = providedBy.GetValueOrDefault(r.Name),
+            Notes = [new LoadOrderNoteDto("error", "It isn't a valid plugin file, so it isn't loaded. Install its mod again.")],
+        })).ToList();
+
+        var unmanaged = ordered.Where(n => !providedBy.ContainsKey(n) && !off.Contains(n)).ToList();
         if (unmanaged.Count > 0)
         {
             diagnostics.Add(new DiagnosticDto("info", "SKY-UNMANAGED", $"{unmanaged.Count} plugin(s) in Data weren't installed by ModIt ({string.Join(", ", unmanaged.Take(5))}{(unmanaged.Count > 5 ? ", …" : "")}); they were kept active."));
@@ -406,7 +439,7 @@ public sealed class SkyrimSEGame : GamePlugin
         var text = new StringBuilder(sorted is null ? "# This file is used by Skyrim to keep track of your downloaded content.\r\n# Please do not modify this file.\r\n" : "");
         foreach (var plugin in ordered)
         {
-            text.Append('*').Append(plugin).Append(newLine);
+            text.Append(off.Contains(plugin) ? "" : "*").Append(plugin).Append(newLine);
         }
 
         if (sorted is not null)
@@ -419,24 +452,31 @@ public sealed class SkyrimSEGame : GamePlugin
             Files = [new GeneratedFileDto("local", "Plugins.txt", text.ToString())],
             Diagnostics = diagnostics,
             Order = loadOrder,
+            LoadOrder = entries,
             Requires = needSkse,
         };
     }
 
-    private static void Diagnose(List<string> loadOrder, Dictionary<string, PluginHeader> headers, Func<string, bool> isLight, List<DiagnosticDto> diagnostics)
+    /// <summary>What's wrong with the plugins that load: for the Overview, and returned by plugin for the Plugins page.</summary>
+    private static ILookup<string, LoadOrderNoteDto> Diagnose(List<string> loadOrder, Dictionary<string, PluginHeader> headers, Func<string, bool> isLight, List<DiagnosticDto> diagnostics)
     {
+        var problems = new List<(string Plugin, LoadOrderNoteDto Note)>();
+        var active = loadOrder.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var loaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var plugin in loadOrder)
         {
             foreach (var master in headers[plugin].Masters)
             {
-                if (!headers.ContainsKey(master))
+                if (!active.Contains(master))
                 {
-                    diagnostics.Add(new DiagnosticDto("error", "SKY-MISSING-MASTER", $"{plugin} needs {master}, which isn't installed. The game will crash on start."));
+                    var why = headers.ContainsKey(master) ? "is turned off" : "isn't installed";
+                    diagnostics.Add(new DiagnosticDto("error", "SKY-MISSING-MASTER", $"{plugin} needs {master}, which {why}. The game will crash on start."));
+                    problems.Add((plugin, new LoadOrderNoteDto("error", $"It needs {master}, which {why}. The game will crash on start.")));
                 }
                 else if (!loaded.Contains(master))
                 {
                     diagnostics.Add(new DiagnosticDto("error", "SKY-MASTER-ORDER", $"{plugin} loads before its master {master} (a master-flagged plugin depends on a regular one)."));
+                    problems.Add((plugin, new LoadOrderNoteDto("error", $"It loads before {master}, which it needs.")));
                 }
             }
 
@@ -454,6 +494,8 @@ public sealed class SkyrimSEGame : GamePlugin
         {
             diagnostics.Add(new DiagnosticDto("error", "SKY-TOO-MANY-LIGHT", $"{light} light plugins are active; Skyrim supports at most {MaxLightPlugins}."));
         }
+
+        return problems.ToLookup(p => p.Plugin, p => p.Note, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>

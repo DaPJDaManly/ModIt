@@ -384,7 +384,36 @@ public sealed record GenerateFilesParams
 
     /// <summary>The version of the game's own program (the first .exe in RequiredFiles), e.g. "1.6.1170"; null when unknown.</summary>
     public string? GameFileVersion { get; init; }
+
+    /// <summary>Entries of GenerateFilesResult.LoadOrder the user turned on (true) or off (false) in this modlist, by name.</summary>
+    public IReadOnlyDictionary<string, bool> LoadOrderStates { get; init; } = new Dictionary<string, bool>();
 }
+
+/// <summary>
+/// An entry of the game's load order (e.g. a plugin file), for ModIt's list. State: "active", "inactive" (present, not
+/// loaded) or "failed" (can't be loaded). Entries that aren't Required get a switch; see GenerateFilesParams.LoadOrderStates.
+/// </summary>
+public sealed record LoadOrderEntryDto(string Name, string State)
+{
+    /// <summary>Its place as the game counts it (e.g. "0A" or "FE:003"); null when it isn't loaded.</summary>
+    public string? Index { get; init; }
+
+    /// <summary>What kind of entry it is, in a word or two (e.g. "Master").</summary>
+    public string? Kind { get; init; }
+
+    /// <summary>The mod it comes from; null when no mod of the modlist brought it.</summary>
+    public string? Mod { get; init; }
+
+    /// <summary>The game loads it whatever the user chooses.</summary>
+    public bool Required { get; init; }
+
+    public IReadOnlyList<string> Masters { get; init; } = [];
+
+    public IReadOnlyList<LoadOrderNoteDto> Notes { get; init; } = [];
+}
+
+/// <summary>Severity: "error" | "warning" | "info".</summary>
+public sealed record LoadOrderNoteDto(string Severity, string Text);
 
 public sealed record GeneratedFileDto(string RootId, string RelPath, string Content);
 
@@ -494,6 +523,9 @@ public sealed record GenerateFilesResult
 
     /// <summary>Optional human-readable ordering the plugin decided (e.g. the plugin load order), for display.</summary>
     public IReadOnlyList<string> Order { get; init; } = [];
+
+    /// <summary>The load order with what isn't loaded too, each entry with its state and problems. Shown in place of Order.</summary>
+    public IReadOnlyList<LoadOrderEntryDto> LoadOrder { get; init; } = [];
 
     /// <summary>Which of the profile's mods require which (ModIt mod names, from the files list), e.g. to turn off mods that need one being turned off.</summary>
     public IReadOnlyList<ModRequiresDto> Requires { get; init; } = [];

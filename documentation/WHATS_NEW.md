@@ -3,6 +3,14 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-29 · A proper plugin list
+Version: 0.8.0-alpha
+Summary: See every plugin in load order, what's wrong with it, and turn single plugins off without removing their mod.
+
+### New Features
+- Plugin List [Skyrim, Morrowind]: The Plugins tab shows each plugin's place, state, mod, masters, errors and warnings.
+- Plugin Switches [Skyrim, Morrowind]: Turn a single plugin on or off in a modlist. Copies and shared modlists keep your choices.
+
 ## 2026-12-29 · Mod pages and your own tools
 Version: 0.8.0-alpha
 Summary: Open the page of anything you're about to download, and choose the exact program a tool starts.

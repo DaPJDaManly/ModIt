@@ -1838,6 +1838,11 @@ public sealed partial class ModItApp
                 Library.UpsertProfileMod(profile.Id, mod.ModId, mod.StagingId, mod.Enabled); // lowest first: the same order
             }
 
+            if (copyFrom is not null && ExportPluginStates(copyFrom) is { } states)
+            {
+                ImportPluginStates(profile, states);
+            }
+
             EnsureModlistDirectory(ResolveGame(gameId), installation, profile, gameCopy: true, progress, cancellationToken);
         }
         catch
@@ -1862,6 +1867,7 @@ public sealed partial class ModItApp
         }
 
         Library.DeleteProfile(profile.Id);
+        ImportPluginStates(profile, null);
         RemoveModlistFolder(Library.GetInstallation(profile.InstallationId), ResolveGame(gameId), profile); // its own game folder too
     }
 
@@ -1996,6 +2002,7 @@ public sealed partial class ModItApp
                 .Select(b => new GenerationOriginal(b.RootId, b.PathKey, Paths.BaselineBlob(installation.Uid, Hashing.Hex(b.Sha256)))).ToList(),
             Kept = KeptProfileFiles(game, installation, profile),
             GameFileVersion = GameFileVersion(gameId),
+            LoadOrderStates = PluginStatesOf(profile),
         };
 
         var generated = Integrations.GenerateFiles(game.PluginId, definition.GameType!, context, cancellationToken);
