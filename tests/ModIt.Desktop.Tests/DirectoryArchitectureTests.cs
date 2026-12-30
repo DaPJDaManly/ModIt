@@ -461,8 +461,7 @@ public sealed class DirectoryArchitectureTests : IDisposable
         Install("Broken", ("zz.nif", "z"));
         _core.AddModToProfile("copy", "Vanilla Plus", "Broken");
         var stored = StoredFile("Broken", "data", "zz.nif");
-        File.SetAttributes(stored, FileAttributes.Normal);
-        File.Delete(stored);
+        _core = ModItApp.Open(Home, _platform, new RemoveWhenDeploying(stored), new Types());
         Assert.Throws<DeploymentFailedException>(() => _core.Deploy("copy", "Vanilla Plus"));
         var live = Path.Combine(a, "root", "Data", "Shared.ini");
         Assert.Equal("setting=5", File.ReadAllText(live));
@@ -737,6 +736,22 @@ public sealed class DirectoryArchitectureTests : IDisposable
 
         Assert.Equal(("TEST", 3), (Text("one", "name"), saved["version"]!.GetValue<int>()));
         Assert.Equal(Path.Combine(old, "Instances", "Mine"), Text("own", "gameDir"));
+    }
+
+    /// <summary>A stored file disappears once a deploy has begun (e.g. an antivirus), so placing it fails partway.</summary>
+    private sealed class RemoveWhenDeploying(string file) : ICrashInjector
+    {
+        public void Checkpoint(string point, int seq)
+        {
+            lock (this)
+            {
+                if (File.Exists(file))
+                {
+                    File.SetAttributes(file, FileAttributes.Normal);
+                    File.Delete(file);
+                }
+            }
+        }
     }
 
     private sealed class StartedPrograms : IUriLauncher

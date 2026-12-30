@@ -3,6 +3,14 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-30 · Damaged mods named
+Version: 0.8.0-alpha
+Summary: A modlist still opens when a mod's files were removed outside ModIt, for example by an antivirus.
+
+### Fixes
+- Modlist Not Loading: The page now opens, names the mod with missing files, and offers to remove it from the modlist.
+- Clearer Deploy Message: A deploy now says which mod has missing files, and changes nothing.
+
 ## 2026-12-30 · Minecraft starts again
 Version: 0.8.0-alpha
 Summary: Minecraft modlists made before the folder change start again, with their worlds and settings.

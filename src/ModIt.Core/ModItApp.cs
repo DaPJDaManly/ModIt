@@ -2019,7 +2019,8 @@ public sealed partial class ModItApp
             profile.Name,
             RootsOf(installation),
             resolution.Desired.Select(d => new GenerationFile(d.RootId, d.RelPath, d.Source ?? Paths.StagingFile(d.StagingUid, d.RootId, d.RelPath),
-                modByStaging.GetValueOrDefault(d.StagingId, "?"))).ToList(),
+                modByStaging.GetValueOrDefault(d.StagingId, "?")))
+                .Where(f => File.Exists(f.StagedPath)).ToList(), // one that's gone (see MissingModFiles) mustn't stop the checks of the rest
             removed,
             mods.Select(m => (m.ModName, (int)m.Priority)).ToList())
         {
@@ -2140,6 +2141,7 @@ public sealed partial class ModItApp
         using var _ = InstallationLock.Acquire(Paths, installation.Uid, LockTimeout);
         EnsureNoInterrupted(installation);
 
+        EnsureStoredFiles(p);
         var files = Library.GetProfileFiles(p.Id);
         var corrupt = files.Select(f => f.File.StagingId).Distinct().Select(Library.GetStaging).Where(s => s.State != "ready").ToList();
         if (corrupt.Count > 0)

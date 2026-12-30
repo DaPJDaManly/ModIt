@@ -122,6 +122,50 @@ public sealed class SkyrimTests : IAsyncDisposable
         core.AddModToProfile("skyrimse", "Main", name);
     }
 
+    /// <summary>
+    /// Found in use: an antivirus removed a mod's library and its stored folder was deleted, and the modlist's page couldn't
+    /// load ("Could not find a part of the path …\store\staging…").
+    /// </summary>
+    [Fact]
+    public void AModWhoseStoredFilesAreGone_IsNamed_AndTheModlistStillOpens()
+    {
+        var (core, _, _) = Start(modlistFolders: true);
+        Add(core, "Hair", ZipTo(Path.Combine(_root, "hair.zip"), ("Hair.esp", Plugin(0, "Skyrim.esm")), ("SKSE/Plugins/Hair.dll", Text("library")), ("SKSE/Plugins/Hair.ini", Text("a=1"))));
+        Add(core, "Trees", ZipTo(Path.Combine(_root, "trees.zip"), ("Trees.esp", Plugin(0, "Skyrim.esm"))));
+        core.Deploy("skyrimse", "Main");
+        var deployed = core.Library.GetDeployedFiles(core.ResolveInstallation("skyrimse").Id).Count;
+        var mod = core.Library.ListMods(core.ResolveGame("skyrimse").Id).Single(m => m.Name == "Hair");
+        var stored = core.Paths.StagingPath(core.Library.ListStagingsForMod(mod.Id).Single().Uid);
+        ModIt.Installation.ContentStore.DeleteDirectoryPublic(stored);
+
+        // The page's checks still work, for the other mods too, and name the mod.
+        var preview = core.PreviewDeploy("skyrimse", "Main");
+        Assert.Contains(preview.Generated!.Plugins, p => p.Name == "Trees.esp" && p.IsActive);
+        Assert.NotEmpty(core.ModInis("skyrimse", "Main"));
+        var problem = Assert.Single(core.ModlistAdvice("skyrimse", "Main"), d => d.Code == ModItApp.StoredFilesMissing);
+        Assert.Equal(("error", "Hair"), (problem.Severity, problem.ModId));
+        Assert.Contains("SKSE/Plugins/Hair.dll", problem.Details, StringComparison.Ordinal);
+        var remove = Assert.Single(problem.Actions);
+        Assert.True(core.CanApply("skyrimse", "Main", remove));
+
+        // A deploy says why it can't, before it changes anything.
+        var refused = Assert.Throws<ModItException>(() => core.Deploy("skyrimse", "Main"));
+        Assert.Contains("files are missing from Hair", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(core.FindInterrupted("skyrimse"));
+        Assert.Equal(deployed, core.Library.GetDeployedFiles(core.ResolveInstallation("skyrimse").Id).Count);
+
+        // Turned off, or removed with the button: the rest plays, and nothing of the mod stays in the game.
+        core.SetModEnabled("skyrimse", "Main", "Hair", false);
+        Assert.DoesNotContain(core.ModlistAdvice("skyrimse", "Main"), d => d.Code == ModItApp.StoredFilesMissing);
+        core.SetModEnabled("skyrimse", "Main", "Hair", true);
+        core.ApplyDiagnosticAction("skyrimse", "Main", remove);
+        core.Deploy("skyrimse", "Main");
+        var data = ModItApp.RootsOf(core.ResolveInstallation("skyrimse"))["data"];
+        Assert.False(File.Exists(Path.Combine(data, "SKSE", "Plugins", "Hair.dll")));
+        Assert.True(File.Exists(Path.Combine(data, "Trees.esp")));
+        Assert.False(Directory.Exists(stored)); // never unpacked again on its own
+    }
+
     [Fact]
     public void BehaviourEngines_CanReplaceTheirFiles_AndAFailedRunIsNoticed()
     {

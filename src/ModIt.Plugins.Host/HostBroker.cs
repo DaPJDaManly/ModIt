@@ -359,7 +359,8 @@ internal sealed class HostBroker
             var key = relative.Replace('\\', '/').Trim('/').ToLowerInvariant();
             if (view.Overlay.TryGetValue(key, out var staged))
             {
-                return staged;
+                return File.Exists(staged) ? staged
+                    : throw new RpcErrorException(RpcErrorCodes.InvalidParams, $"No file '{relative}'.", ErrorCodes.InvalidHandle); // removed outside ModIt
             }
 
             if (view.Hidden.Contains(key))
@@ -429,6 +430,10 @@ internal sealed class HostBroker
             catch (RpcErrorException ex) when (ex.ModItCode == ErrorCodes.InvalidHandle && !ex.Message.StartsWith("Denied", StringComparison.Ordinal))
             {
                 results.Add(null); // missing file: reported per entry, not as a failure of the batch
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                results.Add(null); // can't be read now (e.g. an antivirus just blocked it)
             }
         }
 

@@ -219,20 +219,38 @@ public sealed class EngineTests : IDisposable
         App.CreateProfile(TestEnv.GameId, "p");
         App.AddModToProfile(TestEnv.GameId, "p", "A");
 
-        // Sabotage: the last staged file disappears, so the final link fails after earlier ops succeeded.
+        // Sabotage: the last staged file disappears once the deploy has begun, so the final link fails after earlier ops succeeded.
         var staged = App.Paths.StagingFile(a.Staging.Uid, "game", "Data/z-last.txt");
-        File.SetAttributes(staged, FileAttributes.Normal);
-        File.Delete(staged);
+        _env.Restart(new RemoveWhenDeploying(staged));
 
         Assert.Throws<DeploymentFailedException>(() => App.Deploy(TestEnv.GameId, "p"));
 
         _env.SnapshotGame().AssertEqual(baseline, "after automatic rollback");
         Assert.Empty(App.FindInterrupted());
+        _env.Restart();
 
+        // Already gone before a deploy: noticed before anything changes. Verify repairs it from the archive.
+        Assert.Contains("missing from A", Assert.Throws<ModItException>(() => App.Deploy(TestEnv.GameId, "p")).Message, StringComparison.Ordinal);
+        _env.SnapshotGame().AssertEqual(baseline, "after a refused deploy");
         var verify = App.Verify(TestEnv.GameId, repair: true);
         Assert.Contains(verify.RepairActions, s => s.Contains("rebuilt staging", StringComparison.Ordinal));
         App.Deploy(TestEnv.GameId, "p");
         Assert.Equal("z", _env.ReadGameFile("Data/z-last.txt"));
+    }
+
+    private sealed class RemoveWhenDeploying(string file) : ICrashInjector
+    {
+        public void Checkpoint(string point, int seq)
+        {
+            lock (this)
+            {
+                if (File.Exists(file))
+                {
+                    File.SetAttributes(file, FileAttributes.Normal);
+                    File.Delete(file);
+                }
+            }
+        }
     }
 
     [Fact]

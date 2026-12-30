@@ -48,14 +48,14 @@ public sealed partial class ModItApp
 
     // ------------------------------------------------------------------ advice
 
-    public static bool IsAdvice(string code) => code is RequirementMissing or AddedFilesCode || code.StartsWith(ToolRerunCode, StringComparison.Ordinal);
+    public static bool IsAdvice(string code) => code is RequirementMissing or AddedFilesCode or StoredFilesMissing || code.StartsWith(ToolRerunCode, StringComparison.Ordinal);
 
     /// <summary>Tools to run again and required mods to get, for a modlist. Works offline, from what mods' pages last said.</summary>
     public IReadOnlyList<GameDiagnostic> ModlistAdvice(string gameId, string profileName)
     {
         var profile = ResolveProfile(gameId, profileName);
         var rows = Library.ListProfileMods(profile.Id);
-        return [.. ToolAdvice(gameId, profile, rows), .. AddedFilesAdvice(ResolveGame(gameId), profile, rows), .. MissingRequirements(gameId, profileName, rows)];
+        return [.. MissingFilesAdvice(profile), .. ToolAdvice(gameId, profile, rows), .. AddedFilesAdvice(ResolveGame(gameId), profile, rows), .. MissingRequirements(gameId, profileName, rows)];
     }
 
     private GameTypeDescriptor? TypeOf(string gameId)
