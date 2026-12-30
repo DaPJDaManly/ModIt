@@ -70,6 +70,7 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(UploadCommand))]
+    [NotifyPropertyChangedFor(nameof(RemoveEarlierText))]
     public partial RepositoryRowViewModel? SelectedRepository { get; set; }
 
     [ObservableProperty]
@@ -375,6 +376,7 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
         {
             Target = repo.Name,
             FileType = SelectedFileType is { } kind && !ReferenceEquals(kind, ModsOnly) ? kind.Id : null,
+            Replaces = RemoveEarlier && HasVersionAdvice ? _lastPackageId : null, // only when the form says so
         };
         try
         {
@@ -403,7 +405,9 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
             if (outcome.Succeeded && outcome.Value is ({ } posted, var addedTo))
             {
                 ResultText = $"{mod.Name} {posted.Version} is up on {repo.Name}. Friends with ModIt see it in {game.Name} under Get mods."
-                             + (addedTo is not null ? $" It's in \"{addedTo}\" too." : modlist is not null ? $" It couldn't be added to \"{modlist.Name}\"; add it from Get mods." : "");
+                             + (addedTo is not null ? $" It's in \"{addedTo}\" too." : modlist is not null ? $" It couldn't be added to \"{modlist.Name}\"; add it from Get mods." : "")
+                             + (posted.Removed.Count > 0 ? $" Earlier versions removed: {string.Join(", ", posted.Removed)}." : "")
+                             + (posted.NotRemoved.Count > 0 ? $" Couldn't remove {string.Join(", ", posted.NotRemoved)}; delete them on GitHub." : "");
                 ResultUrl = posted.Url;
                 Services.Notifications.Show(NotificationLevel.Success, "Uploaded", ResultText);
                 FilePath = null;

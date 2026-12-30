@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-30 · Tidier repositories
+Version: 0.8.0-alpha
+Summary: Uploading a new version of a mod now removes its earlier versions, so your repository stays easy to browse.
+
+### Improvements
+- Earlier Versions Removed: They go once the new version is up. Untick the option on Upload Files to keep them.
+
 ## 2026-12-30 · Edit INI files
 Version: 0.8.0-alpha
 Summary: Change your mods' settings without leaving ModIt: the Mods tab now lists every INI file in the modlist.

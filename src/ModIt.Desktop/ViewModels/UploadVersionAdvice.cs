@@ -18,6 +18,15 @@ public sealed partial class UploadViewModel
     [NotifyPropertyChangedFor(nameof(VersionAdvice), nameof(HasVersionAdvice), nameof(CanUseRecommended))]
     public partial string? LastUploaded { get; private set; }
 
+    /// <summary>The source's id for what was uploaded under that name.</summary>
+    private string? _lastPackageId;
+
+    /// <summary>An update takes the place of the earlier versions, so the repository doesn't fill up (on by default).</summary>
+    [ObservableProperty]
+    public partial bool RemoveEarlier { get; set; } = true;
+
+    public string RemoveEarlierText => SelectedRepository is { } repo ? $"Remove earlier versions from {repo.Name}" : "Remove earlier versions";
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(VersionAdvice), nameof(CanUseRecommended), nameof(UseRecommendedText))]
     public partial string? RecommendedVersion { get; private set; }
@@ -59,17 +68,18 @@ public sealed partial class UploadViewModel
         _lookup?.Cancel();
         var lookup = _lookup = new CancellationTokenSource();
         LastUploaded = null;
+        _lastPackageId = null;
         RecommendedVersion = null;
         var (source, game, name) = (_pluginId, SelectedGame?.GameKey, ModName.Trim());
         var type = SelectedFileType is { } kind && !ReferenceEquals(kind, ModsOnly) ? kind.Id : null;
-        string? last = null;
+        SourcePackage? found = null;
         try
         {
             if (source is not null && game is not null && name.Length > 0)
             {
                 await Task.Delay(400, lookup.Token);
                 var fresh = _readAgain;
-                last = await Task.Run(() => Services.Core.Sources.LastUploaded(source, game, name, type, fresh, lookup.Token), lookup.Token);
+                found = await Task.Run(() => Services.Core.Sources.LastUpload(source, game, name, type, fresh, lookup.Token), lookup.Token);
                 _readAgain = false;
             }
         }
@@ -87,6 +97,8 @@ public sealed partial class UploadViewModel
             return; // the form changed meanwhile
         }
 
+        var last = found?.LatestVersion.Trim();
+        _lastPackageId = found?.PackageId;
         RecommendedVersion = last is null ? null : UploadVersions.Next(last);
         LastUploaded = last;
         if (Version.Trim().Length == 0 || Version == _replaceable)

@@ -1342,6 +1342,7 @@ public sealed class RenderingTests : IDisposable
         window.Close();
         vm.UseRecommendedCommand.Execute(null);
         Assert.Equal(("1.3.4", false), (vm.Version, vm.CanUseRecommended));
+        Assert.Equal((true, "Remove earlier versions from alex/our-mods"), (vm.RemoveEarlier, vm.RemoveEarlierText));
         vm.Version = "2.0"; // typed
         Assert.Equal("Last uploaded: 1.3.3", vm.VersionAdvice);
 
@@ -1349,6 +1350,16 @@ public sealed class RenderingTests : IDisposable
         Ui.Wait(vm.UploadCommand.ExecuteAsync(null));
         WaitUntil(() => vm.LastUploaded == "2.0");
         Assert.Equal("2.1", vm.Version);
+        Assert.Equal("Patpack", uploads.Posted!.Replaces);
+        Assert.Contains("Earlier versions removed: 1.3.3.", vm.ResultText, StringComparison.Ordinal);
+
+        // Unticked: they stay.
+        vm.RemoveEarlier = false;
+        env.Dialogs.Archives.Enqueue(env.MakeZip("Again", ("manifest.json", """{"name":"Patpack","version_number":"2.1"}""")));
+        Ui.Wait(vm.ChooseFileCommand.ExecuteAsync(null));
+        WaitUntil(() => vm.LastUploaded == "2.0");
+        Ui.Wait(vm.UploadCommand.ExecuteAsync(null));
+        Assert.Null(uploads.Posted!.Replaces);
 
         // Offline: nothing recommended, and nothing the user typed is lost.
         uploads.Offline = true;
@@ -1365,6 +1376,8 @@ public sealed class RenderingTests : IDisposable
 
         public bool Offline { get; set; }
 
+        public ModIt.Core.ModToPublish? Posted { get; private set; }
+
         public IReadOnlyList<ModIt.Core.ModSourceInfo> SourcesFor(string gameKey) => [];
 
         public IReadOnlyList<ModIt.Core.SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
@@ -1373,8 +1386,10 @@ public sealed class RenderingTests : IDisposable
 
         public ModIt.Core.PublishedMod Publish(string sourcePluginId, string gameKey, ModIt.Core.ModToPublish mod, IProgress<ModIt.Installation.JobProgress>? progress, CancellationToken cancellationToken)
         {
+            Posted = mod;
+            var earlier = _latest.GetValueOrDefault(mod.Name);
             _latest[mod.Name] = mod.Version;
-            return new ModIt.Core.PublishedMod(mod.Name, mod.Version, null);
+            return new ModIt.Core.PublishedMod(mod.Name, mod.Version, null) { Removed = mod.Replaces is not null && earlier is not null ? [earlier] : [] };
         }
 
         public ModIt.Core.PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) => throw new NotSupportedException();

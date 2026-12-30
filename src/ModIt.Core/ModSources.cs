@@ -215,11 +215,20 @@ public sealed record ModToPublish(string ArchivePath, string Name, string Versio
     /// <summary>The kind of file (one of the game type's FileTypes ids), so installs put it in the right place.</summary>
     public string? FileType { get; init; }
 
-    /// <summary>Earlier versions of this package (id) in the same destination are removed once it's posted: an update that replaces them.</summary>
+    /// <summary>
+    /// Earlier (lower) versions of this package (id) in the same destination, for the same game and kind of file, are removed
+    /// once it's posted: an update that replaces them.
+    /// </summary>
     public string? Replaces { get; init; }
 }
 
-public sealed record PublishedMod(string PackageId, string Version, string? Url);
+public sealed record PublishedMod(string PackageId, string Version, string? Url)
+{
+    /// <summary>Earlier versions that were removed for it, and those that should have been but couldn't.</summary>
+    public IReadOnlyList<string> Removed { get; init; } = [];
+
+    public IReadOnlyList<string> NotRemoved { get; init; } = [];
+}
 
 public sealed record ForeignMod(string PackageId, string Version, bool Enabled);
 

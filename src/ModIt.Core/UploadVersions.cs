@@ -11,7 +11,11 @@ public static partial class UploadVersions
     /// The newest version uploaded under this name for the game, by anyone who uploads to the same places; null when there's
     /// none. Capitals, spaces and punctuation in the name don't matter, as sources don't tell those names apart either.
     /// </summary>
-    public static string? LastUploaded(this IModSources sources, string sourcePluginId, string gameKey, string name, string? fileType, bool fresh, CancellationToken cancellationToken)
+    public static string? LastUploaded(this IModSources sources, string sourcePluginId, string gameKey, string name, string? fileType, bool fresh, CancellationToken cancellationToken) =>
+        sources.LastUpload(sourcePluginId, gameKey, name, fileType, fresh, cancellationToken)?.LatestVersion.Trim();
+
+    /// <summary>That upload itself, for its id too.</summary>
+    public static SourcePackage? LastUpload(this IModSources sources, string sourcePluginId, string gameKey, string name, string? fileType, bool fresh, CancellationToken cancellationToken)
     {
         var words = Words(name);
         if (words.Length == 0)
@@ -23,10 +27,8 @@ public static partial class UploadVersions
         var lists = sources.SourcesFor(gameKey).FirstOrDefault(s => s.PluginId == sourcePluginId)?.ContentTypes ?? [];
         var context = new Dictionary<string, string> { ["contentType"] = fileType is not null && lists.Contains(fileType) ? fileType : "mod" };
         return sources.Search(sourcePluginId, gameKey, words, 200, cancellationToken, fresh ? ModSourcesExtensions.Fresh(context) : context)
-            .Where(p => Words(p.Name) == words)
-            .Select(p => p.LatestVersion.Trim())
-            .Where(v => v.Length > 0)
-            .OrderByDescending(v => v, Comparer<string>.Create(LooseVersion.Compare))
+            .Where(p => Words(p.Name) == words && p.LatestVersion.Trim().Length > 0)
+            .OrderByDescending(p => p.LatestVersion.Trim(), Comparer<string>.Create(LooseVersion.Compare))
             .FirstOrDefault();
     }
 

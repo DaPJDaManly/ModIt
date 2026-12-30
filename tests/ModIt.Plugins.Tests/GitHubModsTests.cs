@@ -208,6 +208,45 @@ public sealed class GitHubModsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AnUpdate_RemovesOnlyItsEarlierVersions_AndSaysWhatItCouldnt()
+    {
+        var (core, manager, _, _) = Start();
+        var key = core.GameKey("mygame")!;
+        await manager.SetSettingsAsync(Source, new Dictionary<string, string> { ["repository"] = "alex/our-mods" });
+        manager.SetSecret(Source, "token", Token);
+        PublishedMod Post(string version, string? type = null, string? replaces = null, string? game = null) => core.Sources.Publish(Source, game ?? key,
+            new ModToPublish(ModZip($"p-{version}-{type}.zip", version), "Patpack", version, null) { FileType = type, Replaces = replaces }, null, CancellationToken.None);
+        List<string> Tags() => _web.Releases.Select(r => r["tag_name"]!.GetValue<string>()).Order(StringComparer.Ordinal).ToList();
+
+        Post("1.0.0");
+        Post("1.1.0");
+        Post("2.0-beta.1");
+        Post("3.0");
+        Post("0.5", type: "resourcepack");
+        Post("0.6", game: "modit.game.other:other");
+        Assert.Empty(Post("1.2.0").Removed); // not asked to
+
+        // Lower versions go, with their tags; a higher one, another kind of file and another game's file stay.
+        var posted = Post("2.0", replaces: "patpack");
+        Assert.Equal(["1.0.0", "1.1.0", "1.2.0", "2.0-beta.1"], posted.Removed.Order(StringComparer.Ordinal));
+        Assert.Empty(posted.NotRemoved);
+        Assert.Equal(["patpack-v0.5", "patpack-v0.6", "patpack-v2.0", "patpack-v3.0"], Tags());
+        Assert.Contains(_web.Requests, r => r.Method == "DELETE" && r.Path.EndsWith("/git/refs/tags/patpack-v1.0.0", StringComparison.Ordinal));
+
+        // An upload that fails removes nothing.
+        _web.FailUploads = true;
+        Assert.Throws<ModItException>(() => Post("4.0", replaces: "patpack"));
+        Assert.Equal(4, _web.Releases.Count);
+        _web.FailUploads = false;
+
+        // GitHub refuses to remove them: the new version is up all the same.
+        _web.FailDeletes = true;
+        posted = Post("4.0", replaces: "patpack");
+        Assert.Equal((0, "2.0, 3.0"), (posted.Removed.Count, string.Join(", ", posted.NotRemoved.Order(StringComparer.Ordinal))));
+        Assert.Contains("patpack-v4.0", Tags());
+    }
+
+    [Fact]
     public async Task AFollowedSharedModlist_IsOfferedWhenUpdated_AndUpdatesItsCopyInPlace()
     {
         var (core, manager, _, _) = Start();
@@ -418,6 +457,8 @@ public sealed class GitHubModsTests : IAsyncDisposable
 
         public bool FailUploads { get; set; }
 
+        public bool FailDeletes { get; set; }
+
         /// <summary>Repositories that exist (others answer 404).</summary>
         public HashSet<string> KnownRepos { get; } = new(StringComparer.OrdinalIgnoreCase) { "alex/our-mods" };
 
@@ -504,6 +545,11 @@ public sealed class GitHubModsTests : IAsyncDisposable
                     ["browser_download_url"] = $"https://github.com/{repoName}/releases/download/{release["tag_name"]}/{name}",
                 });
                 return Json(HttpStatusCode.Created, new JsonObject { ["name"] = name });
+            }
+
+            if (FailDeletes && request.Method == HttpMethod.Delete)
+            {
+                return Json(HttpStatusCode.Forbidden, new JsonObject { ["message"] = "no" });
             }
 
             if (request.Method == HttpMethod.Delete && uri.Host == "api.github.com")

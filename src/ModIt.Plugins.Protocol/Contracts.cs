@@ -960,11 +960,20 @@ public sealed record SourcePublishParams(string GameKey, string Name, string Ver
     /// <summary>The kind of file (one of the game's FileTypes ids); stored with it so installs put it in the right place.</summary>
     public string? FileType { get; init; }
 
-    /// <summary>A package id whose earlier versions in the same destination are removed once this one is posted (an update that replaces them).</summary>
+    /// <summary>
+    /// A package id whose earlier versions (lower ones, of the same game and kind of file) in the same destination are
+    /// removed once this one is posted (an update that replaces them).
+    /// </summary>
     public string? Replaces { get; init; }
 }
 
-public sealed record SourcePublishResult(string PackageId, string Version, string? Url);
+public sealed record SourcePublishResult(string PackageId, string Version, string? Url)
+{
+    /// <summary>The earlier versions removed for Replaces, and those that couldn't be: the new version is posted either way.</summary>
+    public IReadOnlyList<string> Removed { get; init; } = [];
+
+    public IReadOnlyList<string> NotRemoved { get; init; } = [];
+}
 
 /// <summary>
 /// Which of a mod site's versions (newest first) to recommend for a "change-version" fix: the newest that meets Range

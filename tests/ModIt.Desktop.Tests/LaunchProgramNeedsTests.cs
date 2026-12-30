@@ -57,7 +57,7 @@ public sealed class LaunchProgramNeedsTests : IDisposable
     }
 
     [Fact]
-    public async Task ThePageAndPlay_Warn_AndPlayCanAddItFirst()
+    public Task ThePageAndPlay_Warn_AndPlayCanAddItFirst() => OnUiThread(async () =>
     {
         var ws = await Loaded();
         var warning = Assert.Single(ws.Diagnostics);
@@ -83,10 +83,10 @@ public sealed class LaunchProgramNeedsTests : IDisposable
 
         await ws.PlayCommand.ExecuteAsync(null); // nothing left to ask
         Assert.Equal(3, _launcher.Started.Count);
-    }
+    });
 
     [Fact]
-    public async Task TurnedOff_IsOfferedBack_AndADismissedWarning_StaysAway()
+    public Task TurnedOff_IsOfferedBack_AndADismissedWarning_StaysAway() => OnUiThread(async () =>
     {
         _core.AddModToProfile("tg", "Main", "Script Extender", enabled: false);
         var ws = await Loaded();
@@ -99,7 +99,7 @@ public sealed class LaunchProgramNeedsTests : IDisposable
         Assert.Single(_launcher.Started);
         await ws.LoadAsync();
         Assert.Empty(ws.Diagnostics);
-    }
+    });
 
     [Fact]
     public void WithoutAModThatNeedsIt_OrWithItPutThereByHand_NothingIsSaid()
@@ -118,6 +118,9 @@ public sealed class LaunchProgramNeedsTests : IDisposable
         _core.SetModEnabled("tg", "Main", "Menus", false);
         Assert.Null(_core.LaunchProgramProblem("tg", "Main", null));
     }
+
+    /// <summary>As in the app: what the page does in the background takes turns on the UI thread, so two loads never fill it at once.</summary>
+    private static Task OnUiThread(Func<Task> test) => Ui.Run(() => Ui.Wait(test()));
 
     private async Task<GameWorkspaceViewModel> Loaded()
     {

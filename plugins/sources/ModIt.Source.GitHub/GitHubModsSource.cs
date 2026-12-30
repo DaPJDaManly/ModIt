@@ -183,21 +183,47 @@ public sealed partial class GitHubModsSource : SourcePlugin
             throw Fail($"Uploading the file failed (GitHub answered {upload.Status}); nothing was posted.");
         }
 
-        // Replacing (e.g. updating a shared modlist): the earlier versions are removed once the new one is up.
+        _cache.Remove(repo);
+
+        // Replacing (updating a mod or a shared modlist): the earlier versions are removed once the new one is up. Only lower
+        // versions of the same kind of file for the same game: another file that shares the name isn't an earlier version.
+        List<string> removed = [], notRemoved = [];
         if (request.Replaces is { Length: > 0 } replaced)
         {
-            foreach (var old in releases.Where(r => r.Meta.Id == replaced && r.Id != 0 && r.Tag != tag))
+            var type = meta["type"]?.GetValue<string>();
+            foreach (var old in releases.Where(r => r.Meta.Id == replaced && r.Meta.Game == request.GameKey && (r.Meta.Type ?? "mod") == (type ?? "mod") &&
+                                                    r.Id != 0 && r.Tag != tag && CompareVersions(r.Meta.Version, version) < 0))
             {
-                var removed = await Host.SendAsync(new NetFetchParams($"{Api}/repos/{repo}/releases/{old.Id}") { Method = "DELETE", Headers = JsonHeaders, Auth = TokenFor(repo) }, cancellationToken);
-                if (removed.Status is 204 or 404 && TagPattern().IsMatch(old.Tag))
-                {
-                    await Host.SendAsync(new NetFetchParams($"{Api}/repos/{repo}/git/refs/tags/{Uri.EscapeDataString(old.Tag)}") { Method = "DELETE", Headers = JsonHeaders, Auth = TokenFor(repo) }, cancellationToken);
-                }
+                (await RemoveAsync(repo, old, cancellationToken) ? removed : notRemoved).Add(old.Meta.Version);
             }
         }
 
-        _cache.Remove(repo);
-        return new SourcePublishResult(id, version, created["html_url"]?.GetValue<string>());
+        return new SourcePublishResult(id, version, created["html_url"]?.GetValue<string>()) { Removed = removed, NotRemoved = notRemoved };
+    }
+
+    /// <summary>Removes a release and its tag. False when GitHub didn't: what was just posted stays posted, so that isn't an error.</summary>
+    private async Task<bool> RemoveAsync(string repo, ModRelease old, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var release = await Host.SendAsync(new NetFetchParams($"{Api}/repos/{repo}/releases/{old.Id}") { Method = "DELETE", Headers = JsonHeaders, Auth = TokenFor(repo) }, cancellationToken);
+            if (release.Status is not (204 or 404))
+            {
+                return false;
+            }
+
+            if (TagPattern().IsMatch(old.Tag))
+            {
+                await Host.SendAsync(new NetFetchParams($"{Api}/repos/{repo}/git/refs/tags/{Uri.EscapeDataString(old.Tag)}") { Method = "DELETE", Headers = JsonHeaders, Auth = TokenFor(repo) }, cancellationToken);
+            }
+
+            return true;
+        }
+        catch (RpcErrorException ex)
+        {
+            await Host.LogAsync("warning", $"{repo}: couldn't remove {old.Tag}: {ex.Message}", cancellationToken);
+            return false;
+        }
     }
 
     private const string ThunderstoreSource = "modit.source.thunderstore";
@@ -450,6 +476,12 @@ public sealed partial class GitHubModsSource : SourcePlugin
         var pb = b.Split('.', '-', '+');
         for (var i = 0; i < Math.Max(pa.Length, pb.Length); i++)
         {
+            // "2.0-beta.1" comes before "2.0", so the finished version is the newer one.
+            if ((i >= pa.Length || i >= pb.Length) && PreReleasePattern().IsMatch(i < pa.Length ? pa[i] : pb[i]))
+            {
+                return i < pa.Length ? -1 : 1;
+            }
+
             var x = i < pa.Length ? pa[i] : "0";
             var y = i < pb.Length ? pb[i] : "0";
             var c = long.TryParse(x, out var nx) && long.TryParse(y, out var ny) ? nx.CompareTo(ny) : string.CompareOrdinal(x, y);
@@ -473,6 +505,9 @@ public sealed partial class GitHubModsSource : SourcePlugin
 
     [GeneratedRegex("^[0-9A-Za-z][0-9A-Za-z._+-]{0,39}$")]
     private static partial Regex VersionPattern();
+
+    [GeneratedRegex("^(alpha|beta|preview|pre|rc|dev)[0-9]*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PreReleasePattern();
 
     [GeneratedRegex("[a-z0-9]+")]
     private static partial Regex SlugParts();
