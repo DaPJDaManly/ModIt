@@ -561,6 +561,17 @@ public sealed class LibraryRepository(SqliteDatabase db)
             ("$p", profileId));
     }
 
+    /// <summary>The files with this ending (e.g. ".ini") of every mod in a profile, turned on or not.</summary>
+    public List<StagingFileRow> ListProfileFilesEnding(long profileId, string ending)
+    {
+        using var c = Database.Open();
+        return c.Query(
+            "SELECT f.staging_id, f.root_id, f.path_key, f.rel_path, f.size, f.xxh128 FROM profile_mods pm JOIN staging_files f ON f.staging_id = pm.staging_id " +
+            "WHERE pm.profile_id = $p AND substr(f.path_key, -length($e)) = $e ORDER BY f.path_key;",
+            r => new StagingFileRow(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt64(4), r.GetBytes(5)),
+            ("$p", profileId), ("$e", ending));
+    }
+
     // ---------------------------------------------------------------- deployment manifest
 
     public DeploymentRow? FindDeployment(long installationId)

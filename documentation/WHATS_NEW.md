@@ -3,6 +3,16 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-30 · Edit INI files
+Version: 0.8.0-alpha
+Summary: Change your mods' settings without leaving ModIt: the Mods tab now lists every INI file in the modlist.
+
+### New Features
+- Edit INI File: Find a mod's INI file beside your mods list, edit it in a popup and save. Deploy puts it in the game.
+
+### Improvements
+- Add Installed Mods: To put a mod you removed back in a modlist, open the ⋯ menu and choose Add an installed mod.
+
 ## 2026-12-30 · Your INI edits apply
 Version: 0.8.0-alpha
 Summary: INI and config files you edit in a modlist's mods folder now reach the game when you deploy or play.

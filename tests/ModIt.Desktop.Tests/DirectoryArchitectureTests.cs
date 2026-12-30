@@ -324,6 +324,134 @@ public sealed class DirectoryArchitectureTests : IDisposable
     }
 
     [Fact]
+    public async Task TheModsTab_ListsEveryIni_FindsThem_AndSavesEditsFromThePopup()
+    {
+        var (a, _) = TwoModlists();
+        Install("Off", ("SKSE/off.ini", "x=1"), ("Source/off.ini", "x=1"), ("desktop.ini", "no"));
+        _core.AddModToProfile("copy", "Vanilla Plus", "Off", enabled: false);
+        _core.Deploy("copy", "Vanilla Plus");
+        var dialogs = new FakeDialogs();
+        var services = new Services.AppServices(_core, dialogs, new FakeTheme(), new Services.NotificationsViewModel(TimeSpan.FromMilliseconds(50)));
+        var ws = new ViewModels.GameWorkspaceViewModel(services, "copy");
+        await ws.LoadAsync();
+        ws.SelectedProfile = ws.Profiles.Single(p => p.Name == "Vanilla Plus");
+        await ws.RefreshProfileAsync();
+        Assert.Equal(["off.ini", "off.ini", "Shared.ini"], ws.VisibleInis.Select(i => i.FileName)); // also of a mod that's off
+        Assert.Equal([true, true, false], ws.VisibleInis.Select(i => i.ShowsFolder));
+
+        ws.IniSearch = "nothing";
+        Assert.Equal("No INI files match your search.", ws.NoInisText);
+        ws.IniSearch = "shared";
+        var row = Assert.Single(ws.VisibleInis);
+
+        // Closing with changes asks first; Save writes the file and closes.
+        dialogs.IniEdits.Enqueue(async editor =>
+        {
+            Assert.Equal("setting=1", editor.Text);
+            Assert.False(editor.SaveAndCloseCommand.CanExecute(null));
+            editor.Text = "setting=7";
+            editor.CloseCommand.Execute(null);
+            Assert.True(editor.IsConfirming);
+            Assert.False(editor.Closed.IsCompleted);
+            editor.KeepEditingCommand.Execute(null);
+            await editor.SaveAndCloseCommand.ExecuteAsync(null);
+            Assert.Null(editor.Error);
+            Assert.True(editor.Closed.IsCompleted);
+        });
+        await ws.EditIniCommand.ExecuteAsync(row);
+        Assert.Empty(dialogs.IniEdits);
+        Assert.Equal("setting=7", Read(a, "mods/Shared/data/Shared.ini"));
+        Assert.True(ws.HasPendingChanges);
+        await ws.DeployCommand.ExecuteAsync(null);
+        Assert.Equal("setting=7", Read(a, "root/Data/Shared.ini"));
+
+        // A mod taken out goes back in from the menu.
+        await ws.RemoveFromProfileCommand.ExecuteAsync(ws.Mods.Single(m => m.Name == "Textures"));
+        dialogs.Choices.Enqueue(0);
+        await ws.AddInstalledModCommand.ExecuteAsync(null);
+        Assert.Contains(ws.Mods, m => m.Name == "Textures");
+    }
+
+    [Fact]
+    public void SavingAnIni_KeepsItsEncodingAndLineEndings_TheGamesChanges_AndChangesMadeElsewhere()
+    {
+        var (a, b) = TwoModlists();
+        _core.Deploy("copy", "Vanilla Plus");
+        var ini = Assert.Single(_core.ModInis("copy", "Vanilla Plus"));
+        var file = Path.Combine(a, "mods", "Shared", "data", "Shared.ini");
+
+        // One byte per character, and Unix line endings: only the edit changes.
+        File.WriteAllBytes(file, [.. "caf"u8, 0xE9, .. "\n[A]\n"u8]);
+        var opened = _core.OpenIni("copy", "Vanilla Plus", ini);
+        _core.SaveIni("copy", "Vanilla Plus", opened, opened.Text.Replace("\n", "\r\n", StringComparison.Ordinal) + "x=1");
+        Assert.Equal([.. "caf"u8, 0xE9, .. "\n[A]\nx=1"u8], File.ReadAllBytes(file));
+        opened = _core.OpenIni("copy", "Vanilla Plus", ini);
+        Assert.Throws<ModItException>(() => _core.SaveIni("copy", "Vanilla Plus", opened, "\u4F60"));
+        File.WriteAllText(file, "\u4F60\r\n", System.Text.Encoding.Unicode);
+        opened = _core.OpenIni("copy", "Vanilla Plus", ini);
+        Assert.Equal("\u4F60\r\n", opened.Text);
+        _core.SaveIni("copy", "Vanilla Plus", opened, "\u4F60\n2");
+        Assert.Equal([0xFF, 0xFE, .. System.Text.Encoding.Unicode.GetBytes("\u4F60\r\n2")], File.ReadAllBytes(file));
+
+        // Changed in another editor meanwhile: that isn't overwritten.
+        opened = _core.OpenIni("copy", "Vanilla Plus", ini);
+        File.WriteAllText(file, "setting=3");
+        Assert.Throws<ModItException>(() => _core.SaveIni("copy", "Vanilla Plus", opened, "mine"));
+        Assert.Equal("setting=3", File.ReadAllText(file));
+        _core.Deploy("copy", "Vanilla Plus");
+
+        // Changed by the game since: editing starts from that, and going back to what was deployed works too.
+        Write(a, "root/Data/Shared.ini", "setting=3\r\ngame=1");
+        opened = _core.OpenIni("copy", "Vanilla Plus", ini);
+        Assert.Equal("setting=3\r\ngame=1", opened.Text);
+        Assert.NotNull(opened.Note);
+        _core.SaveIni("copy", "Vanilla Plus", opened, "setting=4\r\ngame=1");
+        _core.Deploy("copy", "Vanilla Plus");
+        Assert.Equal("setting=4\r\ngame=1", Read(a, "root/Data/Shared.ini"));
+        Write(a, "root/Data/Shared.ini", "other");
+        _core.SaveIni("copy", "Vanilla Plus", _core.OpenIni("copy", "Vanilla Plus", ini), "setting=4\r\ngame=1");
+        _core.Deploy("copy", "Vanilla Plus");
+        Assert.Equal("setting=4\r\ngame=1", Read(a, "root/Data/Shared.ini"));
+
+        Assert.Equal("setting=1", Read(b, "mods/Shared/data/Shared.ini"));
+        Assert.Equal("setting=1", File.ReadAllText(StoredFile("Shared", "data", "Shared.ini")));
+    }
+
+    /// <summary>A game whose plugin doesn't say INI files change: they're links to the stored copy until edited. And a folder of the user's own.</summary>
+    [Fact]
+    public void SavingAnIni_NeverChangesTheStoredCopy_AndAnOwnFoldersModFollows()
+    {
+        _core.AddGame(PlainGame, "Plain Game", PlainDir, "plain");
+        _core.CreateProfile("plain", "Main");
+        var zip = Path.Combine(_root, "linked.zip");
+        using (var z = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            using var s = new StreamWriter(z.CreateEntry("linked.ini").Open());
+            s.Write("a=1");
+        }
+
+        var staging = _core.InstallMod("plain", zip, "Linked", "1", InstallPlan.Everything("game")).Staging;
+        _core.AddModToProfile("plain", "Main", "Linked");
+        _core.Deploy("plain", "Main");
+        var ini = Assert.Single(_core.ModInis("plain", "Main"));
+        _core.SaveIni("plain", "Main", _core.OpenIni("plain", "Main", ini), "a=2");
+        Assert.True(_core.HasUndeployedEdits("plain", "Main"));
+        _core.Deploy("plain", "Main");
+        Assert.Equal("a=2", Read(PlainDir, "linked.ini"));
+        Assert.Equal("a=1", File.ReadAllText(_core.Paths.StagingFile(staging.Uid, "game", "linked.ini")));
+
+        var (a, _) = TwoModlists();
+        Write(a, "mods/My Output/mine.ini", "m=1");
+        var offer = Assert.Single(_core.ModlistAdvice("copy", "Vanilla Plus"), d => d.Code == ModItApp.AddedFilesCode);
+        _core.ApplyDiagnosticAction("copy", "Vanilla Plus", Assert.Single(offer.Actions));
+        var mine = _core.ModInis("copy", "Vanilla Plus").Single(i => i.Mod == "My Output");
+        _core.SaveIni("copy", "Vanilla Plus", _core.OpenIni("copy", "Vanilla Plus", mine), "m=2");
+        _core.Deploy("copy", "Vanilla Plus");
+        Assert.Equal("m=2", Read(a, "root/Data/mine.ini"));
+        Assert.DoesNotContain(_core.ModlistAdvice("copy", "Vanilla Plus"), d => d.Code == ModItApp.AddedFilesCode);
+    }
+
+    [Fact]
     public void AFailedDeploy_PutsTheEditedIniBack()
     {
         var (a, _) = TwoModlists();

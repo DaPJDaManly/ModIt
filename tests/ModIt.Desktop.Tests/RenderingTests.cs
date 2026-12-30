@@ -97,6 +97,68 @@ public sealed class RenderingTests : IDisposable
         window.Close();
     });
 
+    /// <summary>The Mods tab's INI files and the popup that edits one: ready to type, asks before losing changes, Ctrl+S saves.</summary>
+    [Fact]
+    public Task IniFiles_Render_AndEditInAPopup() => Ui.Run(() =>
+    {
+        _env.Core.AddGame(new ModIt.Core.GameTypeDescriptor("test.inis", "inis", "INI Game", null, new Dictionary<string, string> { ["game"] = "" }, "folder"), "INI Game", _env.GameDir, "inis");
+        _env.Core.CreateProfile("inis", "Main");
+        var text = string.Join("\r\n", Enumerable.Range(1, 60).Select(i => $"; Setting {i} of this mod\r\nbSetting{i}=0"));
+        foreach (var (mod, files) in new[]
+        {
+            ("Live Leg Loss", new[] { ("SKSE/Plugins/LiveLegLoss.ini", text), ("Source/plugin/LiveLegLoss.ini", text) }),
+            ("Display Tweaks", [("SKSE/Plugins/DisplayTweaks.ini", text)]),
+            ("Skeleton Extended", [("SKSE/Plugins/A rather long settings file name.ini", text)]),
+        })
+        {
+            _env.Core.InstallMod("inis", _env.MakeZip(mod, files), mod, "1.0", ModIt.Installation.InstallPlan.Everything("game"));
+            _env.Core.AddModToProfile("inis", "Main", mod);
+        }
+
+        var host = new DialogHost();
+        var shell = new MainWindowViewModel(_env.Services, host);
+        var window = new MainWindow { DataContext = shell, Width = 1320, Height = 840 };
+        window.Show();
+        shell.OpenGame("inis");
+        var ws = (GameWorkspaceViewModel)shell.CurrentPage!;
+        Ui.Wait(ws.LoadAsync());
+        ws.SelectedSection = ws.Sections.Single(s => s.Title == "Mods");
+        WaitUntil(() => ws.VisibleInis.Count == 4);
+        Capture(window, "ini-files");
+        AssertInteractiveControlsLabelled(window, "INI files");
+        window.Width = 1024;
+        window.Height = 700;
+        ws.IniSearch = "leg";
+        Assert.Equal(2, ws.VisibleInis.Count);
+        Capture(window, "ini-files-search-small");
+
+        var row = ws.VisibleInis[0];
+        var opened = _env.Core.OpenIni("inis", "Main", row.Ini);
+        var editor = new IniEditorViewModel(row.FileName, row.Mod.Title, opened with { Note = "This mod is turned off, so the game doesn't use this file." },
+            (from, t) => Task.FromResult(_env.Core.SaveIni("inis", "Main", from, t)));
+        var pending = host.EditIniAsync(editor);
+        Capture(window, "ini-editor-small");
+        window.Width = 1320;
+        window.Height = 840;
+        window.KeyTextInput("x");
+        Assert.True(editor.HasChanges);
+        Assert.StartsWith("x; Setting 1", editor.Text, StringComparison.Ordinal); // typed at the top, without a click first
+        Capture(window, "ini-editor");
+        AssertInteractiveControlsLabelled(window, "INI editor");
+        window.KeyPressQwerty(Avalonia.Input.PhysicalKey.Escape, Avalonia.Input.RawInputModifiers.None);
+        Assert.True(editor.IsConfirming);
+        Capture(window, "ini-editor-unsaved");
+        editor.KeepEditingCommand.Execute(null);
+        window.KeyPressQwerty(Avalonia.Input.PhysicalKey.S, Avalonia.Input.RawInputModifiers.Control);
+        Assert.False(editor.HasChanges);
+        Assert.StartsWith("x; Setting 1", File.ReadAllText(opened.Path), StringComparison.Ordinal);
+        Assert.False(pending.IsCompleted); // still open
+        editor.CloseCommand.Execute(null);
+        Ui.Wait(pending);
+        Assert.Null(host.Ini);
+        window.Close();
+    });
+
     /// <summary>A mod's FOMOD installer: the wizard renders, keeps each group's rule, steps forward and back, and finishes with the choices.</summary>
     [Fact]
     public Task FomodWizard_Renders_AndFinishesWithTheChoices() => Ui.Run(() =>

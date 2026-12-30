@@ -210,6 +210,58 @@
       </Border>
     </Panel>
 
+    <!-- ============================================================ Editing a mod's INI file, as plain text -->
+    <Panel IsVisible="{Binding DialogHost.Ini, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource ScrimBrush}">
+      <Border DataContext="{Binding DialogHost.Ini}" x:DataType="vm:IniEditorViewModel" MaxWidth="900" MaxHeight="760" Margin="24" CornerRadius="16" ClipToBounds="True"
+              Background="{DynamicResource SurfaceOverlayBrush}" BoxShadow="{DynamicResource DialogShadow}">
+        <Border.KeyBindings>
+          <KeyBinding Gesture="Ctrl+S" Command="{Binding SaveCommand}" />
+        </Border.KeyBindings>
+        <Grid RowDefinitions="Auto,*,Auto">
+          <Border Padding="28,22,18,18" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock Classes="caption" Text="{Binding Mod}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding FileName}" FontSize="22" FontWeight="SemiBold" LetterSpacing="-0.2" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FilePath}" />
+                <TextBlock Classes="small muted" Text="{Binding Note}" IsVisible="{Binding HasNote}" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="icon" VerticalAlignment="Top" Command="{Binding CloseCommand}" IsCancel="True"
+                      AutomationProperties.Name="Close the INI file" ToolTip.Tip="Close (Esc)">
+                <PathIcon Data="{StaticResource IconClose}" Width="14" Height="14" />
+              </Button>
+            </Grid>
+          </Border>
+
+          <TextBox x:Name="IniText" Grid.Row="1" Margin="20,16" Text="{Binding Text}" AcceptsReturn="True" TextWrapping="NoWrap" IsReadOnly="{Binding IsSaving}"
+                   VerticalContentAlignment="Top" FontFamily="Consolas, Courier New, monospace" FontSize="13"
+                   ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                   AutomationProperties.Name="{Binding FileName, StringFormat='Text of {0}'}" />
+
+          <Border Grid.Row="2" Padding="28,14,20,16" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0">
+            <Panel>
+              <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !IsConfirming}">
+                <Panel VerticalAlignment="Center" Margin="0,0,12,0">
+                  <TextBlock Classes="caption" Text="Ctrl+S saves without closing." IsVisible="{Binding !HasError}" />
+                  <TextBlock Foreground="{DynamicResource DangerBrush}" Text="{Binding Error}" IsVisible="{Binding HasError}" TextWrapping="Wrap" />
+                </Panel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                  <Button Content="Close" Command="{Binding CloseCommand}" />
+                  <Button Classes="primary" Content="Save" Command="{Binding SaveAndCloseCommand}" ToolTip.Tip="Save and close" />
+                </StackPanel>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsConfirming}">
+                <TextBlock Text="Close without saving your changes?" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                  <Button Content="Discard changes" Command="{Binding DiscardCommand}" />
+                  <Button Classes="primary" Content="Keep editing" Command="{Binding KeepEditingCommand}" />
+                </StackPanel>
+              </Grid>
+            </Panel>
+          </Border>
+        </Grid>
+      </Border>
+    </Panel>
+
     <!-- ============================================================ What's New (once after an update) -->
     <!-- Header (version, date, close), the changes by category in a scrolling body, and a footer that's always reachable. -->
     <Panel IsVisible="{Binding DialogHost.WhatsNew, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource ScrimBrush}">

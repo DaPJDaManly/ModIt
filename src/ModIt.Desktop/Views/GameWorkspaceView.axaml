@@ -75,6 +75,8 @@
                             IsEnabled="{Binding ModlistFolderExists}" ToolTip.Tip="{Binding RootDirectoryTip}" />
                   <MenuItem Header="Open mods folder" Command="{Binding OpenModsFolderCommand}" IsVisible="{Binding HasModsFolder}"
                             ToolTip.Tip="This modlist's mods, one folder each, with their files" />
+                  <MenuItem Header="Add an installed mod…" Command="{Binding AddInstalledModCommand}" IsVisible="{Binding HasProfile}"
+                            ToolTip.Tip="Mods that are in ModIt, but not in this modlist" />
                   <MenuItem Header="-" />
                   <MenuItem Header="Rename this modlist…" Command="{Binding RenameModlistCommand}" IsVisible="{Binding CanDeleteModlist}" />
                   <MenuItem Header="Duplicate this modlist…" Command="{Binding DuplicateModlistCommand}" IsVisible="{Binding CanDuplicateModlist}" />
@@ -446,23 +448,26 @@
         <Border Grid.Row="1" Grid.Column="1" Classes="surface" Margin="16,0,0,0" Padding="18,16">
           <DockPanel>
             <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,12">
-              <TextBlock Classes="subheading" Text="Not in this modlist" />
-              <TextBlock Classes="caption" TextWrapping="Wrap" Text="Installed mods you can add." />
+              <TextBlock Classes="subheading" Text="Edit INI file" />
+              <TextBlock Classes="caption" TextWrapping="Wrap" Text="Settings files of the mods in this modlist." />
+              <TextBox Classes="search" Margin="0,10,0,0" Text="{Binding IniSearch}" PlaceholderText="Find an INI file" IsVisible="{Binding HasInis}"
+                       AutomationProperties.Name="Find an INI file" />
             </StackPanel>
             <Panel>
-              <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding !AvailableMods.Count}" Text="Every installed mod is already in this modlist." />
+              <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding NoVisibleInis}" Text="{Binding NoInisText}" />
               <ScrollViewer>
-                <ItemsControl ItemsSource="{Binding AvailableMods}">
+                <ItemsControl ItemsSource="{Binding VisibleInis}">
                   <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:AvailableMod">
+                    <DataTemplate x:DataType="vm:IniRowViewModel">
                       <Grid ColumnDefinitions="*,Auto" Margin="0,5">
-                        <StackPanel VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                          <TextBlock Classes="caption" Text="{Binding Versions}" TextTrimming="CharacterEllipsis" />
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,10,0" Background="Transparent" ToolTip.Tip="{Binding Ini.RelPath}">
+                          <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Classes="caption" Text="{Binding Mod.Title}" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Classes="caption tertiary" Text="{Binding Folder}" TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowsFolder}" />
                         </StackPanel>
-                        <Button Grid.Column="1" Content="Add" VerticalAlignment="Center"
-                                Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).AddToProfileCommand}" CommandParameter="{Binding}"
-                                AutomationProperties.Name="{Binding Name, StringFormat='Add {0} to profile'}" />
+                        <Button Grid.Column="1" Content="Edit" VerticalAlignment="Center"
+                                Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).EditIniCommand}" CommandParameter="{Binding}"
+                                AutomationProperties.Name="{Binding EditName}" />
                       </Grid>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>

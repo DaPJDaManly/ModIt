@@ -23,6 +23,19 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
+        // The INI popup is ready to type in, at the top of the file; keys don't reach the page behind it.
+        IniText.DataContextChanged += (_, _) =>
+        {
+            if (IniText.DataContext is IniEditorViewModel)
+            {
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    IniText.CaretIndex = 0;
+                    IniText.Focus();
+                }, Avalonia.Threading.DispatcherPriority.Input);
+            }
+        };
+
         // Clicking the selected sidebar item doesn't change the selection, so it's handled here: it returns to that
         // section's main page (e.g. from a game's setups back to My Games).
         AddHandler(TappedEvent, OnTapped, RoutingStrategies.Bubble, handledEventsToo: true);

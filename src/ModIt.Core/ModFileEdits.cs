@@ -11,6 +11,9 @@ namespace ModIt.Core;
 /// </summary>
 public sealed partial class ModItApp
 {
+    /// <summary>The files people edit in the mods folder: those the game's plugin says change in place, and every INI file.</summary>
+    private static List<FilePattern> EditablePatterns(ModlistLayoutSpec layout) => [.. layout.CopyPatterns.Append("*.ini").Select(Pattern)];
+
     /// <summary>A file in a mod's folder that's no longer as the mod brought it.</summary>
     private sealed record EditedFile(string Path, byte[] Xxh128, long Size);
 
@@ -18,8 +21,8 @@ public sealed partial class ModItApp
     public bool HasUndeployedEdits(string gameId, string profileName)
     {
         var profile = ResolveProfile(gameId, profileName);
-        var patterns = LayoutOf(ResolveGame(gameId)).CopyPatterns.Select(Pattern).ToList();
-        if (patterns.Count == 0 || Library.FindDeployment(profile.InstallationId)?.ProfileId != profile.Id)
+        var patterns = EditablePatterns(LayoutOf(ResolveGame(gameId)));
+        if (Library.FindDeployment(profile.InstallationId)?.ProfileId != profile.Id)
         {
             return false;
         }
@@ -58,7 +61,7 @@ public sealed partial class ModItApp
         var folders = ModFoldersOf(profile);
         return desired.Select(d =>
         {
-            if (!d.ForceCopy || !folders.TryGetValue(d.StagingUid, out var folder) || EditOf(folder, d.StagingUid, d.RootId, d.RelPath, d.Xxh128) is not { } edit)
+            if ((!d.ForceCopy && !d.PathKey.EndsWith(".ini", StringComparison.Ordinal)) || !folders.TryGetValue(d.StagingUid, out var folder) || EditOf(folder, d.StagingUid, d.RootId, d.RelPath, d.Xxh128) is not { } edit)
             {
                 return d;
             }
@@ -68,7 +71,7 @@ public sealed partial class ModItApp
                 edit = KeepEdit(installation, edit);
             }
 
-            return d with { Source = edit.Path, Xxh128 = edit.Xxh128, Size = edit.Size };
+            return d with { ForceCopy = true, Source = edit.Path, Xxh128 = edit.Xxh128, Size = edit.Size };
         }).ToList();
     }
 
@@ -172,7 +175,7 @@ public sealed partial class ModItApp
     private void CopyEdits(ProfileRow from, ProfileRow to)
     {
         var target = ModFoldersOf(to);
-        var patterns = LayoutOf(Library.GetGame(Library.GetInstallation(from.InstallationId).GameId)).CopyPatterns.Select(Pattern).ToList();
+        var patterns = EditablePatterns(LayoutOf(Library.GetGame(Library.GetInstallation(from.InstallationId).GameId)));
         foreach (var (uid, folder) in ModFoldersOf(from))
         {
             if (!target.TryGetValue(uid, out var dest))
@@ -182,14 +185,20 @@ public sealed partial class ModItApp
 
             foreach (var (path, rel) in EditsIn(folder, uid, patterns))
             {
-                CopyPrivately(path, Inside(dest, rel));
+                var copy = Inside(dest, rel);
+                if (File.Exists(copy))
+                {
+                    Platform.DeleteFileKeepingLinks(copy); // it may be a link to the stored copy
+                }
+
+                CopyPrivately(path, copy);
             }
         }
     }
 
     /// <summary>A mod folder's edited files (path, and path in the folder).</summary>
     private List<(string Path, string RelPath)> EditsIn(string folder, string stagingUid, IReadOnlyList<FilePattern> patterns) =>
-        patterns.Count == 0 || Library.ListStagings().FirstOrDefault(s => s.Uid == stagingUid) is not { } staging
+        Library.ListStagings().FirstOrDefault(s => s.Uid == stagingUid) is not { } staging
             ? []
             : Library.GetStagingFiles(staging.Id).Where(f => patterns.Any(p => p.Matches(f.RelPath)))
                 .Select(f => (Edit: EditOf(folder, stagingUid, f.RootId, f.RelPath, f.Xxh128), Rel: $"{f.RootId}/{f.RelPath}"))

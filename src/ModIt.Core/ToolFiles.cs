@@ -313,7 +313,7 @@ public sealed partial class ModItApp
     private string? KeepAddedFiles(string modlistFolder, DirectoryInfo dir, ModMarkerData marker, ModlistLayoutSpec layout)
     {
         var files = FilesAddedTo(dir.FullName, marker);
-        files.AddRange(EditsIn(dir.FullName, marker.StagingUid, layout.CopyPatterns.Select(Pattern).ToList()));
+        files.AddRange(EditsIn(dir.FullName, marker.StagingUid, EditablePatterns(layout)));
         if (files.Count == 0)
         {
             return null;

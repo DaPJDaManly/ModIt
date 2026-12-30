@@ -156,6 +156,8 @@ internal sealed class AvaloniaDialogService(Window owner, DialogHost host) : IDi
 
     public Task ShowWhatsNewAsync(ModIt.Desktop.ViewModels.WhatsNewViewModel whatsNew) => host.ShowWhatsNewAsync(whatsNew);
 
+    public Task EditIniAsync(ModIt.Desktop.ViewModels.IniEditorViewModel editor) => host.EditIniAsync(editor);
+
     public void StartProgram(ModIt.Core.ToolCommand command)
     {
         var start = new System.Diagnostics.ProcessStartInfo(command.ExePath) { WorkingDirectory = command.WorkingDirectory, UseShellExecute = false };

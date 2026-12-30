@@ -605,7 +605,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public bool NoVisibleMods => VisibleMods.Count == 0;
 
     public string NoModsText => Mods.Count == 0
-        ? "No mods in this modlist yet. Get some from the Get mods tab, install a file, or add one you already have."
+        ? "No mods in this modlist yet. Get some from the Get mods tab, install a file, or add one you already have from the ⋯ menu."
         : SelectedSection.PathPrefix is not null ? $"Nothing in this modlist goes into {SelectedSection.PathPrefix.TrimEnd('/')}." : "No mods match your search.";
 
     private void ApplyModFilter()
@@ -676,6 +676,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         // Every visit to a browse tab starts fresh: an empty search box and the tab's default list, whatever was
         // searched there or on another tab before.
         ModSearch = ""; // the installed-mods filter too
+        IniSearch = "";
         CollapseRows();
         if (value.Kind == "browse")
         {
@@ -2490,7 +2491,8 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 : Sections.Where(s => s.PathPrefix is not null).Select(s => s.PathPrefix!).Distinct()
                     .ToDictionary(p => p, p => core.Library.StagingsWithPathPrefix(profile.Id, p));
             var pluginless = profile is null ? [] : core.ModsWithoutPlugins(_gameId, profile.Name, preview?.Generated);
-            return (rows, available, preview, deployedFiles, originals, names, byPrefix, doable, dismissed, problems, pluginless);
+            IReadOnlyList<ModIni> inis = profile is null ? [] : core.ModInis(_gameId, profile.Name);
+            return (rows, available, preview, deployedFiles, originals, names, byPrefix, doable, dismissed, problems, pluginless, inis);
         });
 
         if (!ReferenceEquals(profile, SelectedProfile))
@@ -2508,6 +2510,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             Mods.Add(new ModRowViewModel(this, data.rows[i], i) { IsExpanded = open.Contains(data.rows[i].ModName) });
         }
 
+        SetInis(data.inis);
         _stagingsByPrefix.Clear();
         foreach (var (prefix, set) in data.byPrefix)
         {

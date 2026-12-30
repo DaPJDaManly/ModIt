@@ -1996,8 +1996,7 @@ public sealed partial class ModItApp
         // Files games or tools change in place (the plugin's CopyPatterns) are this modlist's private copies, never links
         // to ModIt's stored copy (which every modlist using the mod shares).
         var mutable = LayoutOf(game).CopyPatterns.Select(Pattern).ToList();
-        var resolution = mutable.Count == 0 ? resolved
-            : resolved with { Desired = WithEdits(installation, profile, resolved.Desired.Select(d => mutable.Any(p => p.Matches(d.RelPath)) ? d with { ForceCopy = true } : d), keep: stageGenerated) };
+        var resolution = resolved with { Desired = WithEdits(installation, profile, resolved.Desired.Select(d => mutable.Any(p => p.Matches(d.RelPath)) ? d with { ForceCopy = true } : d), keep: stageGenerated) };
         var definition = GameDefinition.FromJson(game.DefinitionJson);
         var type = definition.GameType is null ? null : Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType);
         if (type is not { GeneratesFiles: true } || !Integrations.IsAvailable(game.PluginId))

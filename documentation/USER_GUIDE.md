@@ -191,7 +191,10 @@ the tool: the tool sees exactly that modlist's mods and no other modlist's.
   (**⋯ → Open mods folder**), in a new folder there. The **Overview** then offers **Add to modlist**, and
   **Update them** after you save again. Your own mod folders put there are offered the same way. If a tool saved inside
   a mod's folder, updating that mod keeps those files, and removing it moves them to the modlist's **overwrite** folder.
-- **Editing a mod's INI or config file:** edit it in the mod's folder in the modlist's **mods** folder. **Deploy** puts
+- **Edit INI file**, beside the list on the **Mods** tab, has the INI files of every mod in the modlist. Search by file or
+  mod name, then **Edit** opens one in a popup: **Save** (or Ctrl+S, which keeps it open), then **Deploy**. To put a mod
+  you removed back in the modlist, use **⋯ → Add an installed mod…**.
+- **Editing a mod's INI or config file yourself:** edit it in the mod's folder in the modlist's **mods** folder. **Deploy** puts
   your version in the game, and **Play** offers to deploy first when it's not there yet. Settings changed in the game stay
   until you edit that file again; ModIt then moves the game's version to **overwrite**. Updating or removing the mod
   moves your edited file there too, and the new version starts with its own.

@@ -30,6 +30,9 @@ public interface IDialogService
     /// <summary>Shows the What's New window; returns when it's closed.</summary>
     Task ShowWhatsNewAsync(ViewModels.WhatsNewViewModel whatsNew) => Task.CompletedTask;
 
+    /// <summary>Shows the popup that edits an INI file; returns when it's closed.</summary>
+    Task EditIniAsync(ViewModels.IniEditorViewModel editor) => Task.CompletedTask;
+
     /// <summary>Shows information with one button (e.g. "Got it"); returns when it's closed.</summary>
     Task ShowInfoAsync(string title, string message, string buttonText) => Task.CompletedTask;
 
@@ -152,6 +155,25 @@ public sealed partial class DialogHost : ObservableObject
         finally
         {
             Fomod = null;
+            _gate.Release();
+        }
+    }
+
+    /// <summary>The popup that edits an INI file, while it's open (one dialog at a time, like the others).</summary>
+    [ObservableProperty]
+    public partial ViewModels.IniEditorViewModel? Ini { get; set; }
+
+    public async Task EditIniAsync(ViewModels.IniEditorViewModel editor)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            Ini = editor;
+            await editor.Closed;
+        }
+        finally
+        {
+            Ini = null;
             _gate.Release();
         }
     }

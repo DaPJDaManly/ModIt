@@ -128,6 +128,11 @@ public sealed class FakeDialogs : IDialogService
         return Task.FromResult(fill is not null);
     }
 
+    /// <summary>What the user does in each INI file popup.</summary>
+    public Queue<Func<ModIt.Desktop.ViewModels.IniEditorViewModel, Task>> IniEdits { get; } = new();
+
+    public Task EditIniAsync(ModIt.Desktop.ViewModels.IniEditorViewModel editor) => IniEdits.Dequeue()(editor);
+
     public Queue<string?> Files { get; } = new();
 
     public Queue<string?> SaveTargets { get; } = new();
