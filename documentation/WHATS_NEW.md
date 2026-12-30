@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-29 · Next version for uploads
+Version: 0.8.0-alpha
+Summary: Upload Files now recommends a version, based on the last one uploaded with the same name.
+
+### Improvements
+- Recommended Versions: See the last uploaded version of a mod, with the next one filled in for you.
+
 ## 2026-12-29 · Arrows open details
 Version: 0.8.0-alpha
 Summary: Rows in your lists now open only from their arrow, so clicking or dragging one never opens it by accident.

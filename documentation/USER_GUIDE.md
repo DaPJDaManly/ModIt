@@ -449,7 +449,7 @@ own work, or mods you have permission to share.
 1. Pick the repository and the **Game** (one entry per game, e.g. Minecraft: Java Edition), then the **Modlist** to add it to. **Also add it to "…"** (on by default) installs it in that modlist after uploading, from your repository, the way friends get it.
 2. Pick the **File type**. The list depends on the game: for Minecraft it's Mods, Resource packs, Shader packs, Config files, or Several (a zip with mods/, config/… folders inside); Skyrim has Mods and Game folder files (ENB, script extender); R.E.P.O. has Mods and Config files. Friends' ModIt puts the file in that place when they install it, even when it couldn't tell from the file itself, and resource and shader packs show on their own **Get** tabs.
 3. **Choose file…**. ModIt fills in the name and version from the mod itself when it can, and shows what friends will also get (e.g. BepInEx or REPOLib from Thunderstore).
-4. Add notes if you like, and click **Upload**. To update a mod, upload it again with a higher version.
+4. Add notes if you like, and click **Upload**. To update a mod, upload it again with a higher version. When something with the same name was uploaded for that game before, by you or a friend, ModIt shows its last version next to **Version** and fills in the next one (1.3.4 after 1.3.3). A version you typed, or that the file states, stays; if it isn't higher than the last one, ModIt says so and offers the next one.
 
 **Friends install** from the game's **Get mods** tab by picking **Group mods (GitHub)** in the source list. Requirements come along automatically.
 

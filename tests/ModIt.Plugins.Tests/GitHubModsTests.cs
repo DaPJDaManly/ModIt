@@ -191,6 +191,11 @@ public sealed class GitHubModsTests : IAsyncDisposable
 
         // The friend uploads 1.2.0; checking for updates (fresh) sees it.
         core.Sources.Publish(Source, key, new ModToPublish(ModZip("Flayed-2.zip", "v2"), "The Flayed", "1.2.0", "fixed multi spawn"), null, CancellationToken.None);
+        // Uploading another one: the last version under that name, however it's written, and only that name's.
+        string? Last(string name, string? type = null) => core.Sources.LastUploaded(Source, key, name, type, false, CancellationToken.None);
+        Assert.Equal(("1.2.0", "1.2.0"), (Last("The Flayed"), Last(" the_flayed", "config")));
+        Assert.Null(Last("Flayed") ?? Last("The Flayed", "resourcepack") ?? Last("!"));
+
         var after = core.InstalledPackages("mygame", "Main", CancellationToken.None, fresh: true)["the-flayed"];
         Assert.Equal("1.2.0", LooseVersion.Newer("1.1.0", after.Package.LatestVersion));
         Assert.True(core.CanChangeVersion("mygame", "Main", "the-flayed"));

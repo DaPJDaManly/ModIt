@@ -88,6 +88,7 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
         SelectedModlist = Modlists.FirstOrDefault(m => m == keep) ?? Modlists.FirstOrDefault();
         OnPropertyChanged(nameof(HasModlists));
         LoadFileTypes();
+        LookUpLastVersion(); // the kinds of file may be the same as the last game's
     }
 
     /// <summary>The kinds of file the selected game takes (from its game plugin, e.g. mods, resource packs, shader packs).</summary>
@@ -163,6 +164,8 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
 
         SelectedGame = Games.FirstOrDefault(g => g.Key == keepGame) ?? (Games.Count == 1 ? Games[0] : null);
         Refresh();
+        _readAgain = true; // friends may have uploaded since
+        LookUpLastVersion();
     }
 
     /// <summary>Finds the upload source and reads its repositories and token status from the plugin host.</summary>
@@ -406,6 +409,8 @@ public sealed partial class UploadViewModel(AppServices services) : PageViewMode
                 FilePath = null;
                 Notes = "";
                 RequiresText = null;
+                _replaceable = Version; // it's taken now
+                LookUpLastVersion();
             }
             else
             {

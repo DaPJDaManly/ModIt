@@ -1244,6 +1244,84 @@ public sealed class RenderingTests : IDisposable
         reposWindow.Close();
     });
 
+    /// <summary>The version box of Upload Files: the one after the last uploaded with that name, unless the user or the file says another.</summary>
+    [Fact]
+    public Task UploadPage_RecommendsTheNextVersion() => Ui.Run(() =>
+    {
+        var uploads = new Uploads();
+        using var env = new DesktopTestEnv(withPlugins: true, withUploadSource: true, sources: uploads);
+        env.Plugins!.SetSettingsAsync("modit.source.github", new Dictionary<string, string> { ["repositories"] = "alex/our-mods" }).GetAwaiter().GetResult();
+        env.Core.AddGame(env.Core.Integrations.GameTypes.Single(t => t.PluginId == "modit.game.generic"), "Test game", env.GameDir, "test-game");
+        var vm = new UploadViewModel(env.Services);
+        Ui.Wait(vm.LoadAsync());
+
+        vm.HasGeneralToken = true;
+
+        // Filled in from the last upload; it follows the name.
+        vm.ModName = "Patpack";
+        WaitUntil(() => vm.LastUploaded == "1.3.3");
+        Assert.Equal(("1.3.4", "Last uploaded: 1.3.3", false), (vm.Version, vm.VersionAdvice, vm.CanUseRecommended));
+        vm.ModName = "Other";
+        WaitUntil(() => vm.LastUploaded == "0.9");
+        Assert.Equal("0.10", vm.Version);
+        vm.ModName = "Brand new";
+        WaitUntil(() => vm.Version.Length == 0);
+        Assert.False(vm.HasVersionAdvice);
+
+        // The file's own version stays, with a note and a button when it isn't higher.
+        env.Dialogs.Archives.Enqueue(env.MakeZip("Patpack", ("manifest.json", """{"name":"Patpack","version_number":"1.3.0"}""")));
+        Ui.Wait(vm.ChooseFileCommand.ExecuteAsync(null));
+        WaitUntil(() => vm.LastUploaded == "1.3.3");
+        Assert.Equal(("1.3.0", true, "Use 1.3.4"), (vm.Version, vm.CanUseRecommended, vm.UseRecommendedText));
+        var window = new Window { Content = new UploadView { DataContext = vm }, Width = 1100, Height = 1000 };
+        window.Show();
+        Capture(window, "page-upload-version");
+        AssertInteractiveControlsLabelled(window, "upload page, version");
+        window.Close();
+        vm.UseRecommendedCommand.Execute(null);
+        Assert.Equal(("1.3.4", false), (vm.Version, vm.CanUseRecommended));
+        vm.Version = "2.0"; // typed
+        Assert.Equal("Last uploaded: 1.3.3", vm.VersionAdvice);
+
+        // Once uploaded, that version is taken: the next is ready.
+        Ui.Wait(vm.UploadCommand.ExecuteAsync(null));
+        WaitUntil(() => vm.LastUploaded == "2.0");
+        Assert.Equal("2.1", vm.Version);
+
+        // Offline: nothing recommended, and nothing the user typed is lost.
+        uploads.Offline = true;
+        vm.Version = "5.0";
+        vm.ModName = "Patpack ";
+        vm.ModName = "Other";
+        Ui.Pump(TimeSpan.FromMilliseconds(700));
+        Assert.Equal(("5.0", false), (vm.Version, vm.HasVersionAdvice));
+    });
+
+    private sealed class Uploads : ModIt.Core.IModSources
+    {
+        private readonly Dictionary<string, string> _latest = new() { ["Patpack"] = "1.3.3", ["Patpack Extra"] = "7.0", ["Other"] = "0.9" };
+
+        public bool Offline { get; set; }
+
+        public IReadOnlyList<ModIt.Core.ModSourceInfo> SourcesFor(string gameKey) => [];
+
+        public IReadOnlyList<ModIt.Core.SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
+            Offline ? throw new ModIt.Core.ModItException("offline")
+            : _latest.Where(p => p.Key.Contains(query, StringComparison.OrdinalIgnoreCase)).Select(p => new ModIt.Core.SourcePackage(p.Key, p.Key, "alex", null, p.Value, 0, [], false, false, null)).ToList();
+
+        public ModIt.Core.PublishedMod Publish(string sourcePluginId, string gameKey, ModIt.Core.ModToPublish mod, IProgress<ModIt.Installation.JobProgress>? progress, CancellationToken cancellationToken)
+        {
+            _latest[mod.Name] = mod.Version;
+            return new ModIt.Core.PublishedMod(mod.Name, mod.Version, null);
+        }
+
+        public ModIt.Core.PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) => throw new NotSupportedException();
+
+        public string Download(string sourcePluginId, string gameKey, ModIt.Core.PackageRelease release, string targetDirectory, IProgress<ModIt.Installation.JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) => throw new NotSupportedException();
+
+        public ModIt.Core.ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
     /// <summary>
     /// A source plugin's download-link card: one scheme another program opens (offering to open it with ModIt), one ModIt
     /// opens (offering to stop). MODIT_SCREENSHOTS=dir saves page-plugins-links.png.

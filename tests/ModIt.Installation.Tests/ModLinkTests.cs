@@ -78,6 +78,19 @@ public sealed class ModLinkTests : IDisposable
     public void Newer_IsTheSitesVersion_OnlyWhenItIsNewer(string installed, string latest, string? expected) =>
         Assert.Equal(expected, LooseVersion.Newer(installed, latest));
 
+    [Theory]
+    [InlineData("1.3.3", "1.3.4")]
+    [InlineData("1.9", "1.10")]
+    [InlineData("v2", "v3")]
+    [InlineData("1.09", "1.10")]
+    [InlineData("1.2.0+mc1.21", "1.2.1+mc1.21")]
+    [InlineData("1.2.3-1.21.1", "1.2.4-1.21.1")]
+    [InlineData("2.0-beta.1", "2.0-beta.2")]
+    [InlineData("1.0.0-rc9", "1.0.0-rc10")]
+    [InlineData("1.0-beta", "1.1-beta")]
+    [InlineData("final", null)]
+    public void NextUploadVersion_RaisesTheLastNumber(string last, string? expected) => Assert.Equal(expected, UploadVersions.Next(last));
+
     [Fact]
     public void Same_IgnoresALeadingVAndModItsFileId()
     {

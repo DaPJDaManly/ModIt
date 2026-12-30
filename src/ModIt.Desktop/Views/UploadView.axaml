@@ -75,8 +75,13 @@
                      Text="{Binding ModName}" PlaceholderText="e.g. Patpack" AutomationProperties.Name="Mod name" />
 
             <TextBlock Grid.Row="6" Text="Version" VerticalAlignment="Center" />
-            <TextBox Grid.Row="6" Grid.Column="1" Margin="0,0,0,10" MaxWidth="200" HorizontalAlignment="Left" MinWidth="160"
-                     Text="{Binding Version}" PlaceholderText="e.g. 1.3.3" AutomationProperties.Name="Version" />
+            <WrapPanel Grid.Row="6" Grid.Column="1" Margin="0,0,0,10">
+              <TextBox MaxWidth="200" MinWidth="160" Margin="0,0,10,0"
+                       Text="{Binding Version}" PlaceholderText="e.g. 1.3.3" AutomationProperties.Name="Version" />
+              <TextBlock Classes="caption" Text="{Binding VersionAdvice}" IsVisible="{Binding HasVersionAdvice}" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <Button Content="{Binding UseRecommendedText}" Command="{Binding UseRecommendedCommand}" IsVisible="{Binding CanUseRecommended}"
+                      ToolTip.Tip="The next version after the last one uploaded with this name" />
+            </WrapPanel>
 
             <TextBlock Grid.Row="7" Text="What's new" VerticalAlignment="Top" Margin="0,6,0,0" />
             <TextBox Grid.Row="7" Grid.Column="1" MinHeight="80" AcceptsReturn="True" TextWrapping="Wrap" Width="560" HorizontalAlignment="Left"
