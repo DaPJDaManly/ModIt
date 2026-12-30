@@ -1848,6 +1848,11 @@ public sealed partial class ModItApp
             }
 
             EnsureModlistDirectory(ResolveGame(gameId), installation, profile, gameCopy: true, progress, cancellationToken);
+            if (copyFrom is not null)
+            {
+                CopyEdits(copyFrom, profile);
+            }
+
             if (copyFrom is not null && ExportPluginOrder(copyFrom) is { } order)
             {
                 ImportPluginOrder(profile, order);
@@ -1992,7 +1997,7 @@ public sealed partial class ModItApp
         // to ModIt's stored copy (which every modlist using the mod shares).
         var mutable = LayoutOf(game).CopyPatterns.Select(Pattern).ToList();
         var resolution = mutable.Count == 0 ? resolved
-            : resolved with { Desired = resolved.Desired.Select(d => mutable.Any(p => p.Matches(d.RelPath)) ? d with { ForceCopy = true } : d).ToList() };
+            : resolved with { Desired = WithEdits(installation, profile, resolved.Desired.Select(d => mutable.Any(p => p.Matches(d.RelPath)) ? d with { ForceCopy = true } : d), keep: stageGenerated) };
         var definition = GameDefinition.FromJson(game.DefinitionJson);
         var type = definition.GameType is null ? null : Integrations.GameTypes.FirstOrDefault(t => t.PluginId == game.PluginId && t.GameType == definition.GameType);
         if (type is not { GeneratesFiles: true } || !Integrations.IsAvailable(game.PluginId))
@@ -2009,7 +2014,7 @@ public sealed partial class ModItApp
         var context = new GenerationContext(
             profile.Name,
             RootsOf(installation),
-            resolution.Desired.Select(d => new GenerationFile(d.RootId, d.RelPath, Paths.StagingFile(d.StagingUid, d.RootId, d.RelPath),
+            resolution.Desired.Select(d => new GenerationFile(d.RootId, d.RelPath, d.Source ?? Paths.StagingFile(d.StagingUid, d.RootId, d.RelPath),
                 modByStaging.GetValueOrDefault(d.StagingId, "?"))).ToList(),
             removed,
             mods.Select(m => (m.ModName, (int)m.Priority)).ToList())
@@ -2293,6 +2298,7 @@ public sealed partial class ModItApp
         var txn = new TxnRow(txnUid, installation.Uid, profile?.Uid, kind, TxnStates.Running, strategy, Clock.NowMs(), null);
         var report = _executor.Execute(txn, installation.Id, profile?.Id, plan, progress, cancellationToken);
         report.Timings["plan"] = planTime;
+        DropOldEdits(installation);
         return report;
     }
 

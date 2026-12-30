@@ -516,7 +516,8 @@ public sealed class DeploymentExecutor(
                 if (!File.Exists(op.Target) && op.Source is not null && File.Exists(op.Source))
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(op.Target)!);
-                    if (!platform.TryCreateHardLink(op.Target, op.Source, out _))
+                    // Stored copies are read-only; a writable source is a kept edit, which the game's own copy mustn't share.
+                    if ((File.GetAttributes(op.Source) & FileAttributes.ReadOnly) == 0 || !platform.TryCreateHardLink(op.Target, op.Source, out _))
                     {
                         CopyAtomically(op.Source, op.Target);
                     }

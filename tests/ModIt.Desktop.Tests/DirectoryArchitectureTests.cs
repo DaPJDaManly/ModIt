@@ -254,6 +254,116 @@ public sealed class DirectoryArchitectureTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(a, "mods", "Shared")));
     }
 
+    // ------------------------------------------------------------------ files edited in the mods folder
+
+    [Fact]
+    public void AnEditedIni_IsDeployed_AndUndoingTheEditBringsTheOriginalBack()
+    {
+        var (a, b) = TwoModlists();
+        _core.Deploy("copy", "Vanilla Plus");
+        Assert.False(_core.HasUndeployedEdits("copy", "Vanilla Plus"));
+
+        Write(a, "mods/Shared/data/Shared.ini", "setting=5"); // the same length: only its time and content differ
+        Assert.True(_core.HasUndeployedEdits("copy", "Vanilla Plus"));
+        Assert.NotEmpty(_core.PreviewDeploy("copy", "Vanilla Plus").Plan.Ops); // so the page says there's a change to deploy
+        _core.Deploy("copy", "Vanilla Plus");
+        Assert.Equal("setting=5", Read(a, "root/Data/Shared.ini"));
+        Assert.False(_core.HasUndeployedEdits("copy", "Vanilla Plus"));
+        Assert.True(_core.Deploy("copy", "Vanilla Plus").NoChanges);
+        Assert.True(_core.Verify("copy", repair: false).Healthy);
+
+        // What the game changes stays, also through a deploy, until the mods folder's copy is edited again.
+        Write(a, "root/Data/Shared.ini", "from the game");
+        Assert.False(_core.HasUndeployedEdits("copy", "Vanilla Plus"));
+        _core.Deploy("copy", "Vanilla Plus");
+        Assert.Equal("from the game", Read(a, "root/Data/Shared.ini"));
+        Write(a, "mods/Shared/data/Shared.ini", "setting=66");
+        Assert.Single(_core.Deploy("copy", "Vanilla Plus").Quarantined);
+        Assert.Equal("setting=66", Read(a, "root/Data/Shared.ini"));
+        Assert.Contains(AllFiles(Path.Combine(a, "overwrite")), f => File.ReadAllText(f) == "from the game"); // set aside, not lost
+
+        // Repairing puts back the edited file, not the mod's original.
+        File.Delete(Path.Combine(a, "root", "Data", "Shared.ini"));
+        _core.Verify("copy", repair: true);
+        Assert.Equal("setting=66", Read(a, "root/Data/Shared.ini"));
+
+        Write(a, "mods/Shared/data/Shared.ini", "setting=1");
+        Assert.True(_core.HasUndeployedEdits("copy", "Vanilla Plus"));
+        _core.Deploy("copy", "Vanilla Plus");
+        Assert.Equal("setting=1", Read(a, "root/Data/Shared.ini"));
+        Assert.Empty(AllFiles(Path.Combine(Home, "store", "edits"))); // no copies left behind
+
+        Assert.Equal("setting=1", Read(b, "mods/Shared/data/Shared.ini")); // the other modlist and the stored copy: untouched
+        Assert.Equal("setting=1", File.ReadAllText(StoredFile("Shared", "data", "Shared.ini")));
+    }
+
+    /// <summary>The file is edited while the page is open, so the page still says everything is deployed.</summary>
+    [Fact]
+    public async Task Play_OffersToDeployAnIniEditedSinceThePageLooked()
+    {
+        var (a, _) = TwoModlists();
+        _core.Deploy("copy", "Vanilla Plus");
+        var dialogs = new FakeDialogs();
+        var services = new Services.AppServices(_core, dialogs, new FakeTheme(), new Services.NotificationsViewModel(TimeSpan.FromMilliseconds(50)));
+        var ws = new ViewModels.GameWorkspaceViewModel(services, "copy");
+        await ws.LoadAsync();
+        ws.SelectedProfile = ws.Profiles.Single(p => p.Name == "Vanilla Plus");
+        await ws.RefreshProfileAsync();
+        Assert.False(ws.HasPendingChanges);
+
+        Write(a, "mods/Shared/data/Shared.ini", "setting=5");
+        dialogs.Choices.Enqueue(null); // closed: nothing is deployed or started
+        await ws.PlayCommand.ExecuteAsync(null);
+        Assert.Single(dialogs.ChooseMessages);
+        Assert.True(ws.HasPendingChanges);
+        Assert.Equal("setting=1", Read(a, "root/Data/Shared.ini"));
+
+        await ws.DeployCommand.ExecuteAsync(null);
+        Assert.Equal("setting=5", Read(a, "root/Data/Shared.ini"));
+        Assert.False(ws.HasPendingChanges);
+    }
+
+    [Fact]
+    public void AFailedDeploy_PutsTheEditedIniBack()
+    {
+        var (a, _) = TwoModlists();
+        Write(a, "mods/Shared/data/Shared.ini", "setting=5");
+        _core.Deploy("copy", "Vanilla Plus");
+        Write(a, "mods/Shared/data/Shared.ini", "setting=6");
+        Install("Broken", ("zz.nif", "z"));
+        _core.AddModToProfile("copy", "Vanilla Plus", "Broken");
+        var stored = StoredFile("Broken", "data", "zz.nif");
+        File.SetAttributes(stored, FileAttributes.Normal);
+        File.Delete(stored);
+        Assert.Throws<DeploymentFailedException>(() => _core.Deploy("copy", "Vanilla Plus"));
+        var live = Path.Combine(a, "root", "Data", "Shared.ini");
+        Assert.Equal("setting=5", File.ReadAllText(live));
+        Assert.Equal(1, _platform.GetHardLinkCount(live)); // the game's own, writable copy
+        File.WriteAllText(live, "from the game");
+    }
+
+    [Fact]
+    public void AnEditedIni_GoesWithACopiedModlist_AndIsKeptInOverwriteWhenTheModChanges()
+    {
+        var (a, _) = TwoModlists();
+        Write(a, "mods/Shared/data/Shared.ini", "setting=5");
+        _core.DuplicateProfile("copy", "Vanilla Plus", "Second");
+        Assert.Equal("setting=5", Read(Path.Combine(Games, "Copy Game", "Second"), "mods/Shared/data/Shared.ini"));
+
+        var zip = Path.Combine(_root, "shared2.zip");
+        using (var z = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            using var s = new StreamWriter(z.CreateEntry("Shared.ini").Open());
+            s.Write("setting=2");
+        }
+
+        _core.InstallMod("copy", zip, "Shared", "2", InstallPlan.Everything("data"));
+        _core.AddModToProfile("copy", "Vanilla Plus", "Shared", "2");
+        _core.Deploy("copy", "Vanilla Plus");
+        Assert.Equal("setting=2", Read(a, "root/Data/Shared.ini")); // the new version's
+        Assert.Equal("setting=5", Read(a, "overwrite/Shared/data/Shared.ini"));
+    }
+
     // ------------------------------------------------------------------ rename, duplicate
 
     [Fact]

@@ -944,6 +944,21 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     [RelayCommand(CanExecute = nameof(CanStartPlaying))]
     private async Task Play()
     {
+        // A mod's INI edited since the page last looked would otherwise start the game with the old one.
+        if (!HasPendingChanges && SelectedProfile is { Name: var edited })
+        {
+            var check = await Services.Jobs.Run("Check edited files", (core, _, _) => core.HasUndeployedEdits(_gameId, edited));
+            if (!check.Succeeded)
+            {
+                return; // its error is already shown
+            }
+
+            if (check.Value)
+            {
+                await RefreshProfileAsync();
+            }
+        }
+
         if (HasPendingChanges && SelectedProfile is not null)
         {
             var choice = await Services.Dialogs.ChooseAsync("The game folder isn't up to date",

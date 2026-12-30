@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-30 · Your INI edits apply
+Version: 0.8.0-alpha
+Summary: INI and config files you edit in a modlist's mods folder now reach the game when you deploy or play.
+
+### Fixes
+- Edited INI Files: Deploy now puts your edited version in the game, and Play offers to deploy it first.
+
 ## 2026-12-29 · Next version for uploads
 Version: 0.8.0-alpha
 Summary: Upload Files now recommends a version, based on the last one uploaded with the same name.

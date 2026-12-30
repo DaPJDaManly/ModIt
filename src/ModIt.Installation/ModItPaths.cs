@@ -44,6 +44,11 @@ public sealed class ModItPaths
     public string BaselineBlob(string installationUid, string sha256Hex) =>
         Path.Combine(BackupsDir, installationUid, "baseline", sha256Hex);
 
+    /// <summary>Copies of the mod files edited in a modlist's mods folder that are deployed at an installation, by content.</summary>
+    public string EditsPath(string installationUid) => Path.Combine(StoreRoot, "edits", installationUid);
+
+    public string EditedFile(string installationUid, string xxh128Hex) => Path.Combine(EditsPath(installationUid), xxh128Hex);
+
     /// <summary>
     /// The overwrite folder of the modlist deployed at an installation (its Games\&lt;Game&gt;\&lt;Modlist&gt;\overwrite), when it
     /// has one; null: ModIt's shared one. Set by the core.

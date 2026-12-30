@@ -307,12 +307,13 @@ public sealed partial class ModItApp
     }
 
     /// <summary>
-    /// Before a mod's folder is deleted or rebuilt: files that weren't the mod's own (a tool's saves) go to the modlist's
-    /// overwrite folder, so they're never lost. Returns where, or null when there were none.
+    /// Before a mod's folder is deleted or rebuilt: files that weren't the mod's own (a tool's saves), and its own that were
+    /// edited, go to the modlist's overwrite folder, so they're never lost. Returns where, or null when there were none.
     /// </summary>
-    private string? KeepAddedFiles(string modlistFolder, DirectoryInfo dir, ModMarkerData marker)
+    private string? KeepAddedFiles(string modlistFolder, DirectoryInfo dir, ModMarkerData marker, ModlistLayoutSpec layout)
     {
         var files = FilesAddedTo(dir.FullName, marker);
+        files.AddRange(EditsIn(dir.FullName, marker.StagingUid, layout.CopyPatterns.Select(Pattern).ToList()));
         if (files.Count == 0)
         {
             return null;

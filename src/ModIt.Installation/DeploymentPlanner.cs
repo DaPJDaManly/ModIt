@@ -33,6 +33,9 @@ public sealed record DesiredFile(string RootId, string PathKey, string RelPath, 
 {
     /// <summary>Always copied, never hard-linked (files the game itself rewrites, such as generated load-order files).</summary>
     public bool ForceCopy { get; init; }
+
+    /// <summary>Where its content is when that isn't the mod's stored copy (a file edited in the modlist's mods folder).</summary>
+    public string? Source { get; init; }
 }
 
 /// <summary>A path provided by more than one enabled mod.</summary>
@@ -146,7 +149,7 @@ public sealed class DeploymentPlanner(ModItPaths paths)
 
             var target = Abs(input, cur.RootId, cur.RelPath);
             ops.Add(NewOp(input, ops.Count, OpKinds.Remove, target, cur.RootId, cur.RelPath,
-                source: StagingFileOrNull(input, cur), stagingId: cur.StagingId, hash: cur.Xxh128, size: cur.Size));
+                source: DeployedSourceOrNull(input, cur, probe), stagingId: cur.StagingId, hash: cur.Xxh128, size: cur.Size));
 
             if (!desired.ContainsKey(key) && baselines.TryGetValue(key, out var original))
             {
@@ -231,15 +234,16 @@ public sealed class DeploymentPlanner(ModItPaths paths)
             }
 
             ops.Add(NewOp(input, ops.Count, input.Strategy == Strategies.Hardlink && !d.ForceCopy ? OpKinds.Link : OpKinds.Copy, target, d.RootId, d.RelPath,
-                paths.StagingFile(d.StagingUid, d.RootId, d.RelPath), d.StagingId, d.Xxh128, d.Size));
+                d.Source ?? paths.StagingFile(d.StagingUid, d.RootId, d.RelPath), d.StagingId, d.Xxh128, d.Size));
         }
 
         return new DeploymentPlan(ops, unchanged.Count);
     }
 
-    // Recorded so rollback can re-create a removed deployed file from staging.
-    private string? StagingFileOrNull(DeploymentPlanInput input, DeployedFileRow cur) =>
-        input.StagingUids.TryGetValue(cur.StagingId, out var uid) ? paths.StagingFile(uid, cur.RootId, cur.RelPath) : null;
+    // Recorded so rollback can re-create a removed deployed file: from the kept copy of its edit, or from staging.
+    private string? DeployedSourceOrNull(DeploymentPlanInput input, DeployedFileRow cur, IFileProbe probe) =>
+        cur.Method == Strategies.Copy && paths.EditedFile(input.InstallationUid, Hashing.Hex(cur.Xxh128)) is var edited && probe.FileExists(edited) ? edited
+        : input.StagingUids.TryGetValue(cur.StagingId, out var uid) ? paths.StagingFile(uid, cur.RootId, cur.RelPath) : null;
 
     private static IEnumerable<string> Ancestors(string relPath)
     {

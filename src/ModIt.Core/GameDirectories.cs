@@ -213,7 +213,7 @@ public sealed partial class ModItApp
 
             if (!wanted.TryGetValue(dir.Name, out var keep) || keep.StagingUid != marker.StagingUid)
             {
-                var kept = KeepAddedFiles(folder, dir, marker);
+                var kept = KeepAddedFiles(folder, dir, marker, layout);
                 if (kept is not null && wanted.ContainsKey(dir.Name))
                 {
                     putBack[dir.Name] = kept; // only its version changed
