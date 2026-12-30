@@ -275,6 +275,15 @@ public sealed class MorrowindTests : IAsyncDisposable
         Assert.Contains("TurnedOff.esp", content);
         Assert.Contains("Quest.esp", content);
         Assert.DoesNotContain("Lib.esp", content);
+
+        // Moved here: the user's order is written, with the game's own files first and what a plugin needs before it.
+        core.SetPluginEnabled("morrowind", "Main", "Lib.esp", true);
+        core.SetPluginOrder("morrowind", "Main", ["TurnedOff.esp", "Quest.esp", "Lib.esp"]);
+        Assert.True(List() is var moved && moved["Lib.esp"].Movable && !moved["Morrowind.esm"].Movable);
+        core.Deploy("morrowind", "Main");
+        content = Lines(Path.Combine(config, "openmw.cfg"), "content");
+        Assert.Equal("Morrowind.esm", content[0]);
+        Assert.Equal(["TurnedOff.esp", "Lib.esp", "Quest.esp"], content.Where(c => c is "TurnedOff.esp" or "Lib.esp" or "Quest.esp"));
     }
 
     [Fact]

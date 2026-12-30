@@ -118,7 +118,12 @@ its kind (such as **Master** or **Light**) and any problem, such as a master tha
 see which mod it's from, what it needs and what each problem means. The switch turns off one plugin in that modlist
 without turning off its mod; **Deploy** to use the change. The search box and the list next to it show only what you're looking for,
 such as disabled plugins or ones **With problems**. Copies of the modlist, and modlists you share, keep your choices.
-Change the order with LOOT, or by moving mods in the **Mods** tab.
+
+To change the order, drag a plugin to its new place, or point at it and use the arrows on its right (**Alt+Up** and
+**Alt+Down** on the keyboard). Hold **Ctrl** and click to pick several, or **Shift** and click for all of them up to
+there; they move together. **Deploy** to use the order. Masters still load first, and a plugin always loads after the ones
+it needs, so ModIt puts it back there if you move it too far. New plugins go last. **Use automatic order** forgets your
+order. If you sort with LOOT afterwards, its order is used until you move something here again.
 
 **Sorting the Mods tab.** **Sort by** shows the mods in load order (the default: lower in the list wins when two mods replace the same file), by name A–Z or Z–A, turned-on or turned-off first, or mods from a mod site or added from a file first. The up and down buttons only show in load order.
 

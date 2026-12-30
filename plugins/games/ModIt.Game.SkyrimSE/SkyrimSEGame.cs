@@ -338,12 +338,24 @@ public sealed class SkyrimSEGame : GamePlugin
         bool IsLight(string n) => headers[n].IsLightFlagged || n.EndsWith(".esl", StringComparison.OrdinalIgnoreCase);
         int Priority(string n) => providedBy.TryGetValue(n, out var mod) && priorityOf.TryGetValue(mod, out var p) ? p : -1;
 
-        // Others: masters before regular plugins; within each group as a tool sorted them (new ones last), else by mod
-        // priority; masters of a plugin before it.
+        // Others: masters before regular plugins; within each group as the user ordered them in ModIt or a tool sorted them,
+        // whichever came last (new ones at the end), else by mod priority; masters of a plugin before it.
         var sorted = SortedOrder(request.Kept.FirstOrDefault(f => f.RootId == "local" && f.RelPath.Equals("Plugins.txt", StringComparison.OrdinalIgnoreCase))?.Content);
+        Dictionary<string, int>? chosen = null;
+        if (request.LoadOrder.Count > 0 && (sorted is null || !request.KeptChanged))
+        {
+            sorted = null;
+            chosen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var name in request.LoadOrder)
+            {
+                chosen.TryAdd(name, chosen.Count);
+            }
+        }
+
+        var places = chosen ?? sorted;
         var implicitSet = implicitOrder.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var candidates = headers.Keys.Where(n => !implicitSet.Contains(n))
-            .OrderBy(n => IsMaster(n) ? 0 : 1).ThenBy(n => sorted?.GetValueOrDefault(n, int.MaxValue) ?? 0).ThenBy(Priority).ThenBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+            .OrderBy(n => IsMaster(n) ? 0 : 1).ThenBy(n => places?.GetValueOrDefault(n, int.MaxValue) ?? 0).ThenBy(Priority).ThenBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
         var ordered = new List<string>();
         var placed = new HashSet<string>(implicitSet, StringComparer.OrdinalIgnoreCase);
         var visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -398,6 +410,7 @@ public sealed class SkyrimSEGame : GamePlugin
                 Kind = (IsMaster(name), IsLight(name)) switch { (true, true) => "Light master", (true, _) => "Master", (_, true) => "Light", _ => "Plugin" },
                 Mod = providedBy.GetValueOrDefault(name),
                 Required = implicitSet.Contains(name),
+                Movable = !implicitSet.Contains(name),
                 Masters = headers[name].Masters,
                 Notes = notes,
             };

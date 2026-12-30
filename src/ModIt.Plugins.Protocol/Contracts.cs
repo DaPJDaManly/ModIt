@@ -387,6 +387,15 @@ public sealed record GenerateFilesParams
 
     /// <summary>Entries of GenerateFilesResult.LoadOrder the user turned on (true) or off (false) in this modlist, by name.</summary>
     public IReadOnlyDictionary<string, bool> LoadOrderStates { get; init; } = new Dictionary<string, bool>();
+
+    /// <summary>
+    /// The order the user put the Movable entries of GenerateFilesResult.LoadOrder in, first loaded first; empty when they
+    /// didn't. Follow it as far as the game allows. It may name entries that are gone and miss new ones.
+    /// </summary>
+    public IReadOnlyList<string> LoadOrder { get; init; } = [];
+
+    /// <summary>Whether Kept changed since the user set LoadOrder: by the last deploy, or by a tool that sorted it later.</summary>
+    public bool KeptChanged { get; init; }
 }
 
 /// <summary>
@@ -406,6 +415,9 @@ public sealed record LoadOrderEntryDto(string Name, string State)
 
     /// <summary>The game loads it whatever the user chooses.</summary>
     public bool Required { get; init; }
+
+    /// <summary>The user can move it; see GenerateFilesParams.LoadOrder. The entries that can move are next to each other.</summary>
+    public bool Movable { get; init; }
 
     public IReadOnlyList<string> Masters { get; init; } = [];
 

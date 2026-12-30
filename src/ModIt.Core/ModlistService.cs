@@ -138,10 +138,15 @@ public sealed class ModlistService(ModItApp app)
         };
     }
 
-    /// <summary>Load order entries turned on or off: { "modit": { "loadOrder": { "File.esp": false } } }.</summary>
+    /// <summary>
+    /// Load order entries turned on or off, and the order the user put them in:
+    /// { "modit": { "loadOrder": { "File.esp": false }, "pluginOrder": ["File.esp"] } }.
+    /// </summary>
     private JsonObject? WithPluginStates(JsonObject? extensions, Storage.ProfileRow profile)
     {
-        if (app.ExportPluginStates(profile) is not { } states)
+        var states = app.ExportPluginStates(profile);
+        var order = app.ExportPluginOrder(profile);
+        if (states is null && order is null)
         {
             return extensions;
         }
@@ -152,11 +157,25 @@ public sealed class ModlistService(ModItApp app)
             extensions["modit"] = own = [];
         }
 
-        own["loadOrder"] = states;
+        if (states is not null)
+        {
+            own["loadOrder"] = states;
+        }
+
+        if (order is not null)
+        {
+            own["pluginOrder"] = order;
+        }
+
         return extensions;
     }
 
-    private static JsonNode? PluginStatesIn(Modlist list) => (list.Extensions?["modit"] as JsonObject)?["loadOrder"];
+    private void ImportPluginChoices(Storage.ProfileRow profile, Modlist list)
+    {
+        var own = list.Extensions?["modit"] as JsonObject;
+        app.ImportPluginStates(profile, own?["loadOrder"]);
+        app.ImportPluginOrder(profile, own?["pluginOrder"]);
+    }
 
     /// <summary>
     /// The game's settings that make the setup what it is (e.g. its mod loader and game version), so a friend's import can
@@ -402,7 +421,7 @@ public sealed class ModlistService(ModItApp app)
             ContentStore.DeleteDirectoryPublic(downloadDir);
         }
 
-        app.ImportPluginStates(app.ResolveProfile(gameId, profileName), PluginStatesIn(list));
+        ImportPluginChoices(app.ResolveProfile(gameId, profileName), list);
         Remember(list, "imported");
         app.Library.LinkProfileToModlist(app.ResolveProfile(gameId, profileName).Id, list.Id, list.Revision);
         return new ModlistImportResult(profileName, results);
@@ -450,7 +469,7 @@ public sealed class ModlistService(ModItApp app)
                 app.MoveMod(gameId, profileName, wanted[i], i);
             }
 
-            app.ImportPluginStates(profile, PluginStatesIn(list));
+            ImportPluginChoices(profile, list);
             Remember(list, "imported");
             app.Library.LinkProfileToModlist(profile.Id, list.Id, list.Revision);
         }

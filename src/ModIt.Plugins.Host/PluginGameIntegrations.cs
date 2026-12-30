@@ -591,6 +591,8 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
                 Kept = context.Kept.Select(k => new GeneratedFileDto(k.RootId, k.RelPath, k.Content)).ToList(),
                 GameFileVersion = context.GameFileVersion,
                 LoadOrderStates = context.LoadOrderStates,
+                LoadOrder = context.LoadOrder,
+                KeptChanged = context.KeptChanged,
             };
             var node = manager.RequestAsync(pluginId, Methods.GameGenerateFiles, request, TimeSpan.FromSeconds(60), cancellationToken).GetAwaiter().GetResult();
             var result = ProtocolJson.Read<GenerateFilesResult>(node);
@@ -637,6 +639,7 @@ public sealed class PluginGameIntegrations(PluginManager manager) : IGameIntegra
         Kind = e.Kind is { Length: > 0 } kind ? Clip(kind, 24) : null,
         Mod = e.Mod is { Length: > 0 } mod ? Clip(mod, 200) : null,
         Required = e.Required,
+        Movable = e.Movable && !e.Required && e.State != LoadOrderPlugin.Failed,
         Masters = e.Masters.Take(300).Select(m => Clip(m, 260)).ToList(),
         Notes = e.Notes.Where(n => n.Severity is "error" or "warning" or "info" && n.Text.Length > 0).Take(50).Select(n => (n.Severity, Clip(n.Text, 500))).ToList(),
     };

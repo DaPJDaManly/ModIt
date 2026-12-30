@@ -137,6 +137,12 @@ public sealed record GenerationContext(
 
     /// <summary>Load order entries the user turned on or off in this modlist, by name.</summary>
     public IReadOnlyDictionary<string, bool> LoadOrderStates { get; init; } = new Dictionary<string, bool>();
+
+    /// <summary>The order the user put this modlist's load order entries in; empty when they didn't.</summary>
+    public IReadOnlyList<string> LoadOrder { get; init; } = [];
+
+    /// <summary>Whether <see cref="Kept"/> changed since the user set <see cref="LoadOrder"/>.</summary>
+    public bool KeptChanged { get; init; }
 }
 
 /// <summary>An original file ModIt backed up (BlobPath) that returns to RootId/PathKey when the deployed file there goes.</summary>
@@ -184,6 +190,9 @@ public sealed record LoadOrderPlugin(string Name, string State)
     public string? Mod { get; init; }
 
     public bool Required { get; init; }
+
+    /// <summary>The user can move it in the order.</summary>
+    public bool Movable { get; init; }
 
     public IReadOnlyList<string> Masters { get; init; } = [];
 

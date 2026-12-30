@@ -1848,6 +1848,10 @@ public sealed partial class ModItApp
             }
 
             EnsureModlistDirectory(ResolveGame(gameId), installation, profile, gameCopy: true, progress, cancellationToken);
+            if (copyFrom is not null && ExportPluginOrder(copyFrom) is { } order)
+            {
+                ImportPluginOrder(profile, order);
+            }
         }
         catch
         {
@@ -1872,6 +1876,7 @@ public sealed partial class ModItApp
 
         Library.DeleteProfile(profile.Id);
         ImportPluginStates(profile, null);
+        ImportPluginOrder(profile, null);
         RemoveModlistFolder(Library.GetInstallation(profile.InstallationId), ResolveGame(gameId), profile); // its own game folder too
     }
 
@@ -1993,6 +1998,8 @@ public sealed partial class ModItApp
         var modByStaging = mods.ToDictionary(m => m.StagingId, m => m.ModName);
         var desiredKeys = resolution.Desired.Select(d => (d.RootId, d.PathKey)).ToHashSet();
         var removed = Library.GetDeployedFiles(installation.Id).Select(f => (f.RootId, f.PathKey)).Where(k => !desiredKeys.Contains(k)).ToHashSet();
+        var kept = KeptProfileFiles(game, installation, profile);
+        var order = PluginOrderOf(profile);
         var context = new GenerationContext(
             profile.Name,
             RootsOf(installation),
@@ -2004,9 +2011,11 @@ public sealed partial class ModItApp
             Settings = settingsOverride is null ? definition.Settings : definition.Settings.Concat(settingsOverride).GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Last().Value, StringComparer.Ordinal),
             Originals = Library.GetBaselines(installation.Id).Where(b => removed.Contains((b.RootId, b.PathKey)))
                 .Select(b => new GenerationOriginal(b.RootId, b.PathKey, Paths.BaselineBlob(installation.Uid, Hashing.Hex(b.Sha256)))).ToList(),
-            Kept = KeptProfileFiles(game, installation, profile),
+            Kept = kept,
             GameFileVersion = GameFileVersion(gameId),
             LoadOrderStates = PluginStatesOf(profile),
+            LoadOrder = order?.Order ?? [],
+            KeptChanged = order is not null && order.Kept != FingerprintOf(kept),
         };
 
         var generated = Integrations.GenerateFiles(game.PluginId, definition.GameType!, context, cancellationToken);

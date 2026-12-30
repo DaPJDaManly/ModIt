@@ -2,7 +2,7 @@
   "id": "modit.game.morrowind",
   "kind": "game",
   "name": "The Elder Scrolls III: Morrowind",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": { "id": "modit", "name": "ModIt" },
   "license": "MPL-2.0",
   "description": "Morrowind (Steam or GOG), played through OpenMW: installs mods into Data Files, orders plugins (masters first, dependencies respected), writes the load order into OpenMW's openmw.cfg while keeping your other settings, checks for missing masters, and downloads OpenMW itself from its official releases.",

@@ -57,6 +57,12 @@ public sealed partial class PluginRowViewModel : ExpandableRow
 
     public bool CanToggle => !Required && !Failed;
 
+    public bool CanMove => _plugin.Movable;
+
+    /// <summary>It's being dragged to another place.</summary>
+    [ObservableProperty]
+    public partial bool IsDragged { get; set; }
+
     public string ToggleTip => Required ? "The game always loads it" : Failed ? "It can't be loaded" : Enabled ? "Turn off this plugin; its mod's other files stay" : "Turn on this plugin";
 
     public string ModText => _plugin.Mod is { } mod ? $"From {mod}" : Required ? "Part of the game or its setup" : "Not from a mod in this modlist";
@@ -152,23 +158,23 @@ public sealed partial class GameWorkspaceViewModel
         // A game plugin that only gives the names in order: they're listed, without switches.
         var plugins = generated is { Plugins.Count: > 0 } ? generated.Plugins
             : (generated?.Order ?? []).Select((name, i) => new LoadOrderPlugin(name, LoadOrderPlugin.Active) { Index = $"{i:X2}", Required = true }).ToList();
-        if (_plugins.Select(p => p.Name).SequenceEqual(plugins.Select(p => p.Name), StringComparer.Ordinal))
+        // A plugin keeps its row wherever it goes, so it stays open and picked.
+        var rows = _plugins.DistinctBy(p => p.Name).ToDictionary(p => p.Name, StringComparer.Ordinal);
+        _plugins.Clear();
+        foreach (var plugin in plugins)
         {
-            for (var i = 0; i < _plugins.Count; i++)
+            if (rows.Remove(plugin.Name, out var row))
             {
-                _plugins[i].Update(plugins[i]);
+                row.Update(plugin);
             }
-        }
-        else
-        {
-            var open = _plugins.Where(p => p.IsExpanded).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            _plugins.Clear();
-            _plugins.AddRange(plugins.Select(p => new PluginRowViewModel(this, p) { IsExpanded = open.Contains(p.Name) }));
+
+            _plugins.Add(row ?? new PluginRowViewModel(this, plugin));
         }
 
         _modsWithoutPlugins = modsWithoutPlugins;
+        HasPluginOrder = CanMovePlugins && SelectedProfile is { } profile && Services.Core.HasPluginOrder(_gameId, profile.Name);
         ApplyPluginFilter();
-        foreach (var name in new[] { nameof(HasModsWithoutPlugins), nameof(ModsWithoutPluginsText), nameof(ModsWithoutPluginsNames), nameof(HasLoadOrder), nameof(EnabledPluginCount), nameof(DisabledPluginCount), nameof(PluginErrorCount), nameof(PluginWarningCount) })
+        foreach (var name in new[] { nameof(HasModsWithoutPlugins), nameof(ModsWithoutPluginsText), nameof(ModsWithoutPluginsNames), nameof(HasLoadOrder), nameof(HasPluginOrder), nameof(CanMovePlugins), nameof(EnabledPluginCount), nameof(DisabledPluginCount), nameof(PluginErrorCount), nameof(PluginWarningCount) })
         {
             OnPropertyChanged(name);
         }
@@ -187,10 +193,40 @@ public sealed partial class GameWorkspaceViewModel
             .Where(p => search.Length == 0 || p.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || p.ModText.Contains(search, StringComparison.OrdinalIgnoreCase)).ToList();
         if (!VisiblePlugins.SequenceEqual(wanted))
         {
-            VisiblePlugins.Clear();
-            foreach (var plugin in wanted)
+            // Only what changed, so the list stays where it's scrolled to. The list drops moved rows from the picked ones.
+            var picked = SelectedPlugins.ToList();
+            var keep = wanted.ToHashSet();
+            for (var i = VisiblePlugins.Count - 1; i >= 0; i--)
             {
-                VisiblePlugins.Add(plugin);
+                if (!keep.Contains(VisiblePlugins[i]))
+                {
+                    VisiblePlugins.RemoveAt(i);
+                }
+            }
+
+            for (var i = 0; i < wanted.Count; i++)
+            {
+                if (i < VisiblePlugins.Count && ReferenceEquals(VisiblePlugins[i], wanted[i]))
+                {
+                    continue;
+                }
+
+                if (VisiblePlugins.IndexOf(wanted[i]) is >= 0 and var from)
+                {
+                    VisiblePlugins.RemoveAt(from);
+                }
+
+                VisiblePlugins.Insert(i, wanted[i]);
+            }
+
+            foreach (var gone in SelectedPlugins.Where(p => !keep.Contains(p)).ToList())
+            {
+                SelectedPlugins.Remove(gone);
+            }
+
+            foreach (var plugin in picked.Where(p => keep.Contains(p) && !SelectedPlugins.Contains(p)))
+            {
+                SelectedPlugins.Add(plugin);
             }
         }
 

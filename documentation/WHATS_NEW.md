@@ -3,6 +3,15 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-29 · Your own plugin order
+Version: 0.8.0-alpha
+Summary: Move plugins in the Plugins tab by dragging them or with arrows, one at a time or several together.
+
+### New Features
+- Move Plugins [Skyrim, Morrowind]: Drag a plugin to its new place, or point at it and use its arrows. Deploy to use it.
+- Move Several Plugins [Skyrim, Morrowind]: Hold Ctrl or Shift and click to pick plugins, then move them all at once.
+- Automatic Order [Skyrim, Morrowind]: Go back to the order ModIt works out with one button in the Plugins tab.
+
 ## 2026-12-29 · Nemesis finishes its work
 Version: 0.8.0-alpha
 Summary: Nemesis can replace skeleton files too, and pressing Play no longer undoes the animation files it made.

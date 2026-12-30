@@ -253,7 +253,14 @@ public sealed class MorrowindGame : GamePlugin
             ordered.Add(plugin);
         }
 
-        foreach (var plugin in valid.OrderBy(n => IsMaster(n) ? 0 : 1).ThenBy(Priority).ThenBy(n => n, StringComparer.OrdinalIgnoreCase))
+        // Where the user put them in ModIt (new ones at the end), else by mod priority.
+        var chosen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in request.LoadOrder)
+        {
+            chosen.TryAdd(name, chosen.Count);
+        }
+
+        foreach (var plugin in valid.OrderBy(n => IsMaster(n) ? 0 : 1).ThenBy(n => chosen.GetValueOrDefault(n, int.MaxValue)).ThenBy(Priority).ThenBy(n => n, StringComparer.OrdinalIgnoreCase))
         {
             Place(plugin);
         }
@@ -269,6 +276,7 @@ public sealed class MorrowindGame : GamePlugin
             Kind = name.EndsWith(".omwscripts", StringComparison.OrdinalIgnoreCase) ? "Scripts" : IsMaster(name) ? "Master" : "Plugin",
             Mod = providedBy.GetValueOrDefault(name),
             Required = !byName.ContainsKey(name) || official.Contains(name),
+            Movable = byName.ContainsKey(name) && !official.Contains(name),
             Masters = MastersOf(name),
             Notes = byName.ContainsKey(name) ? problems[name].ToList() : [new LoadOrderNoteDto("info", "It's in another of OpenMW's data folders. Turn it off in OpenMW's launcher.")],
         }).Concat(failed.Select(name => new LoadOrderEntryDto(name, "failed")

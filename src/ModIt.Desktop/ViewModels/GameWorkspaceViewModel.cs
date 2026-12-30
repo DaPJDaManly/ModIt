@@ -2382,6 +2382,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     {
         var profile = SelectedProfile;
         _loadRun++;
+        var pluginMoves = _pluginMoves;
         UpdateModlistFolder();
         var data = await Task.Run(() =>
         {
@@ -2482,7 +2483,10 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
 
         // Game-plugin output: load order (as its own section) and diagnostics (on the overview).
-        ShowLoadOrder(data.preview?.Generated, data.pluginless);
+        if (pluginMoves == _pluginMoves) // else a plugin moved meanwhile, and what's shown is newer; that move refreshes too
+        {
+            ShowLoadOrder(data.preview?.Generated, data.pluginless);
+        }
         Diagnostics.Clear();
 
         ShowDismissals();

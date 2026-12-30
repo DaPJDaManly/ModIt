@@ -394,6 +394,33 @@ public sealed class SkyrimTests : IAsyncDisposable
         core.Deploy("skyrimse", "Main");
         Assert.Equal(["Cc", "Aa", "Bb", "Ab"], Order("Main"));
         Assert.StartsWith("*Cc.esp\n", File.ReadAllText(Path.Combine(local, "Plugins.txt")), StringComparison.Ordinal);
+
+        // Moved in ModIt after that: the user's order counts, before and after the deploy, until the tool sorts again.
+        core.SetPluginOrder("skyrimse", "Main", ["Bb.esp", "Ab.esp", "Cc.esp", "Aa.esp"]);
+        Assert.Equal(["Bb", "Ab", "Cc", "Aa"], Order("Main"));
+        core.Deploy("skyrimse", "Main");
+        Assert.Equal(["Bb", "Ab", "Cc", "Aa"], Order("Main"));
+        Assert.Equal(["*Bb.esp", "*Ab.esp", "*Cc.esp", "*Aa.esp"], File.ReadAllLines(Path.Combine(local, "Plugins.txt")).Where(l => l.Length == 7));
+        File.WriteAllText(Path.Combine(local, "Plugins.txt"), "*Aa.esp\n*Ab.esp\n*Bb.esp\n*Cc.esp\n");
+        Assert.Equal(["Aa", "Ab", "Bb", "Cc"], Order("Main"));
+        core.SetPluginOrder("skyrimse", "Main", ["Cc.esp"]); // the others weren't placed
+        Assert.Equal("Cc", Order("Main")[0]);
+        core.SetPluginOrder("skyrimse", "Main", []);
+        Assert.Equal(["Aa", "Ab", "Bb", "Cc"], Order("Main"));
+    }
+
+    /// <summary>The user's order never breaks the game's rules: masters first, and a plugin after the ones it needs.</summary>
+    [Fact]
+    public void PluginOrder_KeepsMastersFirst_AndGameFilesInPlace()
+    {
+        var (core, _, _) = Start(modlistFolders: true);
+        Add(core, "All", ZipTo(Path.Combine(_root, "all.zip"), ("Lib.esm", Plugin(1, "Skyrim.esm")), ("Base.esp", Plugin(0, "Skyrim.esm")),
+            ("Patch.esp", Plugin(0, "Skyrim.esm", "Base.esp")), ("Solo.esp", Plugin(0, "Skyrim.esm"))));
+        core.SetPluginOrder("skyrimse", "Main", ["Solo.esp", "Patch.esp", "Base.esp", "Lib.esm", "Skyrim.esm"]);
+        var plugins = core.PreviewDeploy("skyrimse", "Main").Generated!.Plugins;
+        Assert.Equal(["Lib.esm", "Solo.esp", "Base.esp", "Patch.esp"], plugins.Where(p => p.Mod == "All").Select(p => p.Name));
+        Assert.True(plugins[0] is { Name: "Skyrim.esm", Movable: false });
+        Assert.All(plugins.Where(p => p.Mod == "All"), p => Assert.True(p.Movable));
     }
 
     [Fact]
