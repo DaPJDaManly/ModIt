@@ -252,15 +252,17 @@
           <StackPanel Spacing="3" VerticalAlignment="Center">
             <TextBlock Classes="heading" Text="{Binding ModsHeading}" />
             <TextBlock Classes="caption" TextWrapping="Wrap"
-                       Text="{Binding SectionDescription, FallbackValue='Lower in the list wins when two mods replace the same file. Alt+↑ / Alt+↓ reorders.', TargetNullValue='Lower in the list wins when two mods replace the same file. Alt+↑ / Alt+↓ reorders.'}" />
+                       Text="{Binding ModsCaption}" />
           </StackPanel>
           <!-- Find and sort, on their own row so they fit at any window size. -->
           <StackPanel Grid.Row="1" Grid.ColumnSpan="4" Orientation="Horizontal" Spacing="10" Margin="0,14,0,0">
             <TextBox Classes="search" Width="260" VerticalAlignment="Center"
                      Text="{Binding ModSearch}" PlaceholderText="Find a mod" AutomationProperties.Name="Find a mod in this modlist" />
-            <TextBlock Classes="caption" Text="Sort by" VerticalAlignment="Center" Margin="8,0,0,0" />
+            <Button Command="{Binding SwitchModViewCommand}" Content="{Binding ModViewText}" VerticalAlignment="Center"
+                    ToolTip.Tip="Switch between your categories and a sorted list" />
             <ComboBox ItemsSource="{Binding ModSortOptions}" SelectedItem="{Binding ModSort}" MinWidth="200" VerticalAlignment="Center"
-                      AutomationProperties.Name="Sort mods by" />
+                      IsVisible="{Binding IsSortView}" AutomationProperties.Name="Sort mods by" />
+            <Button Command="{Binding AddCategoryCommand}" Content="Add category" VerticalAlignment="Center" IsVisible="{Binding IsCategoryView}" />
             <Button Command="{Binding CheckForUpdatesCommand}" IsVisible="{Binding HasModSites}" VerticalAlignment="Center"
                     ToolTip.Tip="Ask each mod's site again for its newest version, including updates friends uploaded since ModIt opened"
                     AutomationProperties.Name="Check for updates">
@@ -276,8 +278,8 @@
                 <TextBlock Text="Link Imports" />
               </StackPanel>
             </Button>
-            <TextBlock Classes="caption" VerticalAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding !IsLoadOrderSort}"
-                       Text="Switch to Load order to move mods up or down." />
+            <TextBlock Classes="caption" VerticalAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding ShowSortHint}"
+                       Text="Right-click a mod to change its load order." />
           </StackPanel>
           <Button Grid.Column="2" Command="{Binding CheckDependenciesCommand}" IsVisible="{Binding CanCheckDependencies}" Margin="0,0,10,0" VerticalAlignment="Center"
                   ToolTip.Tip="Ask each mod's site what it requires, and add anything this modlist is missing">
@@ -296,16 +298,58 @@
 
         <Border Grid.Row="1" Classes="surface" Padding="6">
           <Panel>
-            <TextBlock Classes="muted" Margin="16" TextWrapping="Wrap" IsVisible="{Binding NoVisibleMods}" Text="{Binding NoModsText}" />
-            <ListBox Classes="rows" ItemsSource="{Binding VisibleMods}" SelectedItem="{Binding SelectedMod}" Tapped="OnRowTapped" DoubleTapped="OnRowTapped" AutomationProperties.Name="Mods in profile">
+            <TextBlock Classes="muted" Margin="16" TextWrapping="Wrap" IsVisible="{Binding NoModItems}" Text="{Binding NoModsText}" />
+            <ListBox x:Name="ModList" Classes="rows" ItemsSource="{Binding ModItems}" SelectionMode="Multiple" SelectedItems="{Binding SelectedModItems}"
+                     Tapped="OnPickableRowTapped" DoubleTapped="OnPickableRowTapped" AutomationProperties.Name="Mods in profile">
+              <ListBox.Styles>
+                <Style Selector="Grid.dragged"><Setter Property="Opacity" Value="0.45" /></Style>
+                <Style Selector="Border.category"><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="2" /><Setter Property="CornerRadius" Value="8" /></Style>
+                <Style Selector="Border.category.target"><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" /></Style>
+              </ListBox.Styles>
               <ListBox.KeyBindings>
                 <KeyBinding Gesture="Alt+Up" Command="{Binding MoveUpCommand}" CommandParameter="{Binding SelectedMod}" />
                 <KeyBinding Gesture="Alt+Down" Command="{Binding MoveDownCommand}" CommandParameter="{Binding SelectedMod}" />
               </ListBox.KeyBindings>
-              <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:ModRowViewModel">
+              <ListBox.DataTemplates>
+                <!-- A category's heading: clicking it shows or hides its mods. -->
+                <DataTemplate DataType="vm:ModCategoryViewModel">
+                  <Border Classes="category" Classes.target="{Binding IsDropTarget}">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="8,8" Command="{Binding ToggleCommand}" AutomationProperties.Name="{Binding ToggleName}">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                          <Panel VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconChevronRight}" Width="12" Height="12" IsVisible="{Binding IsCollapsed}" />
+                            <PathIcon Data="{StaticResource IconChevronRight}" Width="12" Height="12" IsVisible="{Binding !IsCollapsed}" RenderTransform="rotate(90deg)" />
+                          </Panel>
+                          <TextBlock Classes="subheading" Text="{Binding Title}" VerticalAlignment="Center" />
+                          <TextBlock Classes="caption" Text="{Binding CountText}" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                      <Button Grid.Column="1" Classes="icon" VerticalAlignment="Center" IsVisible="{Binding CanEdit}" ToolTip.Tip="Rename, move or delete this category"
+                              AutomationProperties.Name="{Binding Title, StringFormat='Options of the category {0}'}">
+                        <PathIcon Data="{StaticResource IconMore}" />
+                        <Button.Flyout>
+                          <MenuFlyout>
+                            <MenuItem Header="Rename…" Command="{Binding RenameCommand}" />
+                            <MenuItem Header="Move up" Command="{Binding MoveUpCommand}" />
+                            <MenuItem Header="Move down" Command="{Binding MoveDownCommand}" />
+                            <MenuItem Header="Delete category" Command="{Binding DeleteCommand}" />
+                          </MenuFlyout>
+                        </Button.Flyout>
+                      </Button>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+                <DataTemplate DataType="vm:ModRowViewModel">
                   <!-- Collapsed: icon and name. Clicking the row (or its arrow) shows the rest. -->
-                  <Grid ColumnDefinitions="Auto,30,Auto,Auto,*,Auto,Auto" Background="Transparent">
+                  <Grid ColumnDefinitions="Auto,30,Auto,Auto,*,Auto,Auto" Background="Transparent" Classes.dragged="{Binding IsDragged}">
+                    <Grid.ContextFlyout>
+                      <MenuFlyout>
+                        <MenuItem Header="Change load order…" Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ChangeModPlaceCommand}" CommandParameter="{Binding}" />
+                        <MenuItem Header="Move to category…" Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).MoveToCategoryCommand}" CommandParameter="{Binding}" />
+                        <MenuItem Header="Dismiss update…" IsVisible="{Binding HasUpdate}" Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).DismissUpdateCommand}" CommandParameter="{Binding}" />
+                      </MenuFlyout>
+                    </Grid.ContextFlyout>
                     <Button Classes="icon" Margin="0,0,4,0" VerticalAlignment="Center" Command="{Binding ToggleDetailsCommand}"
                             ToolTip.Tip="{Binding ExpandTip}" AutomationProperties.Name="{Binding ExpandName}">
                       <Panel>
@@ -333,13 +377,18 @@
                           <TextBlock Classes="caption" Text="{Binding Owner, StringFormat='by {0}'}" VerticalAlignment="Center" IsVisible="{Binding HasOwner}" />
                         </StackPanel>
                         <!-- An update stays in sight while the row is collapsed. -->
-                        <Panel Grid.Column="1" IsVisible="{Binding !IsExpanded}">
-                        <Button Classes="primary" Padding="10,3" Margin="10,0" IsVisible="{Binding HasUpdate}" ToolTip.Tip="Install the newer version from its mod site in place of this one"
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" IsVisible="{Binding !IsExpanded}">
+                        <Button Classes="primary" Padding="10,3" Margin="10,0,2,0" IsVisible="{Binding HasUpdate}" ToolTip.Tip="Install the newer version from its mod site in place of this one"
                                 Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).UpdateModCommand}" CommandParameter="{Binding}"
                                 AutomationProperties.Name="{Binding Title, StringFormat='Update {0}'}">
                           <TextBlock Text="{Binding UpdateVersion, StringFormat='Update to {0}'}" />
                         </Button>
-                        </Panel>
+                        <Button Classes="icon" Margin="0,0,8,0" IsVisible="{Binding HasUpdate}" ToolTip.Tip="Dismiss this update: it doesn't suit your game version or other mods"
+                                Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).DismissUpdateCommand}" CommandParameter="{Binding}"
+                                AutomationProperties.Name="{Binding Title, StringFormat='Dismiss the update of {0}'}">
+                          <PathIcon Data="{StaticResource IconClose}" Width="12" Height="12" />
+                        </Button>
+                        </StackPanel>
                       </Grid>
                       <StackPanel Spacing="3" IsVisible="{Binding IsExpanded}">
                       <TextBlock Classes="muted small" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" MaxLines="2" TextWrapping="Wrap"
@@ -357,6 +406,9 @@
                                 AutomationProperties.Name="{Binding Title, StringFormat='Update {0}'}">
                           <TextBlock Text="{Binding UpdateVersion, StringFormat='Update to {0}'}" />
                         </Button>
+                        <Button Padding="10,3" Content="Dismiss update…" IsVisible="{Binding HasUpdate}" ToolTip.Tip="Stop offering it: it doesn't suit your game version or other mods"
+                                Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).DismissUpdateCommand}" CommandParameter="{Binding}"
+                                AutomationProperties.Name="{Binding Title, StringFormat='Dismiss the update of {0}'}" />
                         <Button Padding="10,3" Content="Dependencies" ToolTip.Tip="What this mod needs, from its mod site page, and whether this modlist has it"
                                 Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ShowModDependenciesCommand}" CommandParameter="{Binding}"
                                 AutomationProperties.Name="{Binding Title, StringFormat='Dependencies of {0}'}" />
@@ -366,7 +418,7 @@
                       </StackPanel>
                       </StackPanel>
                     </StackPanel>
-                    <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="0" VerticalAlignment="Center" IsVisible="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).IsLoadOrderSort}">
+                    <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="0" VerticalAlignment="Center" IsVisible="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).ShowModArrows}">
                       <Button Classes="icon" ToolTip.Tip="Lower priority"
                               Command="{Binding $parent[UserControl].((vm:GameWorkspaceViewModel)DataContext).MoveUpCommand}" CommandParameter="{Binding}"
                               AutomationProperties.Name="{Binding Name, StringFormat='Move {0} up'}">
@@ -385,8 +437,9 @@
                     </Button>
                   </Grid>
                 </DataTemplate>
-              </ListBox.ItemTemplate>
+              </ListBox.DataTemplates>
             </ListBox>
+            <Border x:Name="ModDropLine" IsVisible="False" IsHitTestVisible="False" />
           </Panel>
         </Border>
 
@@ -447,7 +500,7 @@
           <Panel>
             <TextBlock Classes="muted" Margin="16" IsVisible="{Binding NoVisiblePlugins}" Text="{Binding NoPluginsText}" />
             <ListBox x:Name="PluginList" Classes="rows" ItemsSource="{Binding VisiblePlugins}" SelectionMode="Multiple" SelectedItems="{Binding SelectedPlugins}"
-                     Tapped="OnPluginTapped" DoubleTapped="OnPluginTapped" AutomationProperties.Name="Load order">
+                     Tapped="OnPickableRowTapped" DoubleTapped="OnPickableRowTapped" AutomationProperties.Name="Load order">
               <ListBox.Styles>
                 <!-- A row's arrows show while the pointer or the keyboard is on it. -->
                 <Style Selector="StackPanel.rowArrows"><Setter Property="Opacity" Value="0" /></Style>

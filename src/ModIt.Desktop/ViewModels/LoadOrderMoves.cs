@@ -57,6 +57,26 @@ public sealed partial class GameWorkspaceViewModel
         return PluginMove = ReorderPluginsAsync(moving, order);
     }
 
+    /// <summary>Dragging in the plugin list.</summary>
+    internal IRowDragOwner PluginDrag => new PluginDragOwner(this);
+
+    private sealed class PluginDragOwner(GameWorkspaceViewModel workspace) : IRowDragOwner
+    {
+        public bool ShowsLine => true;
+
+        public IReadOnlyList<IDraggableRow> MovingWith(IDraggableRow row) => row is PluginRowViewModel plugin ? workspace.MovingWith(plugin) : [];
+
+        public bool IsOneOfSeveral(IDraggableRow row) => row is PluginRowViewModel plugin && workspace.SelectedPlugins.Count > 1 && workspace.SelectedPlugins.Contains(plugin);
+
+        public int TargetFor(int gap, int row) => workspace.NearestDrop(gap);
+
+        public void ShowTarget(int target)
+        {
+        }
+
+        public Task DropAsync(IReadOnlyList<IDraggableRow> rows, int target) => workspace.DropPluginsAsync(rows.OfType<PluginRowViewModel>().ToList(), target);
+    }
+
     /// <summary>The nearest gap in the list a dragged row can go to: after the game's own files, before broken ones.</summary>
     public int NearestDrop(int index)
     {

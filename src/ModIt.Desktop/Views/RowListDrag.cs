@@ -9,28 +9,30 @@ using ModIt.Desktop.ViewModels;
 namespace ModIt.Desktop.Views;
 
 /// <summary>
-/// Dragging rows of the plugin list: press on a row, move, and let go where the line shows. The picked rows move together.
+/// Dragging rows of a list: press on a row, move, and let go. The picked rows move together; the owner says where they can go.
 /// Escape cancels. Near the top or bottom edge, the list scrolls.
 /// </summary>
-internal sealed class PluginListDrag
+internal sealed class RowListDrag
 {
     private const double Threshold = 6;
     private const double ScrollEdge = 36;
 
     private readonly ListBox _list;
     private readonly Control _line;
+    private readonly Func<IRowDragOwner?> _owner;
     private readonly DispatcherTimer _scroll;
     private TopLevel? _keys;
-    private PluginRowViewModel? _pressed;
+    private IDraggableRow? _pressed;
     private bool _pickOnRelease;
     private Point _start;
     private Point _last;
-    private IReadOnlyList<PluginRowViewModel> _moving = [];
+    private IReadOnlyList<IDraggableRow> _moving = [];
     private int _target = -1;
 
-    public PluginListDrag(ListBox list, Control line)
+    public RowListDrag(ListBox list, Control line, Func<IRowDragOwner?> owner)
     {
         _list = list;
+        _owner = owner;
         _line = line;
         _scroll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
         _scroll.Tick += (_, _) => ScrollAtEdge();
@@ -45,8 +47,6 @@ internal sealed class PluginListDrag
 
     /// <summary>The last press became a drag, or only picked a row: not a click that opens the row.</summary>
     public bool SuppressClick { get; private set; }
-
-    private GameWorkspaceViewModel? Workspace => _list.DataContext as GameWorkspaceViewModel;
 
     private void OnPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -63,7 +63,7 @@ internal sealed class PluginListDrag
         {
             SuppressClick = true;
         }
-        else if (Workspace is { SelectedPlugins.Count: > 1 } workspace && workspace.SelectedPlugins.Contains(row))
+        else if (_owner()?.IsOneOfSeveral(row) == true)
         {
             // Several are picked: keep them, as they may be about to be dragged. Without a drag, letting go picks this one.
             _pickOnRelease = SuppressClick = true;
@@ -74,7 +74,7 @@ internal sealed class PluginListDrag
 
     private void OnMoved(object? sender, PointerEventArgs e)
     {
-        if (_pressed is null || Workspace is not { } workspace)
+        if (_pressed is null || _owner() is not { } owner)
         {
             return;
         }
@@ -93,10 +93,10 @@ internal sealed class PluginListDrag
                 return;
             }
 
-            _moving = workspace.MovingWith(_pressed);
+            _moving = owner.MovingWith(_pressed);
             if (!Dragging)
             {
-                Stop(); // the game's own files don't move
+                Stop(); // this one stays where it is
                 return;
             }
 
@@ -134,7 +134,7 @@ internal sealed class PluginListDrag
             e.Handled = true;
             if (target >= 0)
             {
-                _ = Workspace?.DropPluginsAsync(moving, target);
+                _ = _owner()?.DropAsync(moving, target);
             }
         }
         else if (pick)
@@ -167,13 +167,18 @@ internal sealed class PluginListDrag
         _moving = [];
         _pressed = null;
         _pickOnRelease = false;
-        _target = -1;
+        if (_target >= 0)
+        {
+            _target = -1;
+            _owner()?.ShowTarget(-1);
+        }
+
         _line.IsVisible = false;
         _list.Cursor = null;
     }
 
     /// <summary>The row under a press, unless it's on one of the row's own controls.</summary>
-    private PluginRowViewModel? RowAt(object? source)
+    private IDraggableRow? RowAt(object? source)
     {
         foreach (var visual in (source as Visual)?.GetSelfAndVisualAncestors() ?? [])
         {
@@ -184,26 +189,31 @@ internal sealed class PluginListDrag
 
             if (visual is ListBoxItem item)
             {
-                return item.DataContext as PluginRowViewModel;
+                return item.DataContext as IDraggableRow;
             }
         }
 
         return null;
     }
 
-    /// <summary>Finds the gap nearest to the pointer and draws the line there.</summary>
+    /// <summary>Finds the gap nearest to the pointer and the row under it, and shows where the rows would go.</summary>
     private void ShowTarget()
     {
         var rows = _list.GetRealizedContainers()
             .Select(c => (Index: _list.IndexFromContainer(c), Top: c.TranslatePoint(default, _list)?.Y ?? 0, c.Bounds.Height)).Where(r => r.Index >= 0).OrderBy(r => r.Index).ToList();
         double? line = null;
         _target = -1;
-        if (rows.Count > 0 && Workspace is { } workspace)
+        if (rows.Count > 0 && _owner() is { } owner)
         {
-            var under = rows.FindIndex(r => _last.Y < r.Top + r.Height / 2);
-            _target = workspace.NearestDrop(under >= 0 ? rows[under].Index : rows[^1].Index + 1);
-            var next = rows.FindIndex(r => r.Index >= _target);
-            line = next >= 0 ? rows[next].Top : rows[^1].Top + rows[^1].Height;
+            var gap = rows.FindIndex(r => _last.Y < r.Top + r.Height / 2);
+            var under = rows.FindIndex(r => _last.Y < r.Top + r.Height);
+            _target = owner.TargetFor(gap >= 0 ? rows[gap].Index : rows[^1].Index + 1, rows[under >= 0 ? under : ^1].Index);
+            owner.ShowTarget(_target);
+            if (owner.ShowsLine)
+            {
+                var next = rows.FindIndex(r => r.Index >= _target);
+                line = next >= 0 ? rows[next].Top : rows[^1].Top + rows[^1].Height;
+            }
         }
 
         _line.IsVisible = line is not null;

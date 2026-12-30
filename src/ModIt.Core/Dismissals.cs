@@ -14,6 +14,7 @@ public sealed record DismissedNotice(string Key, string Message);
 public sealed partial class ModItApp
 {
     private const string UpdateCode = "update:";
+    private const string SkipCode = "update-skip:";
     private const string ModlistUpdateCode = "modlist-update";
 
     private readonly Lock _dismissedLock = new();
@@ -30,7 +31,7 @@ public sealed partial class ModItApp
     private static string Identity(string key)
     {
         var (code, message) = Split(key);
-        return code.StartsWith(ToolRerunCode, StringComparison.Ordinal) || code.StartsWith(UpdateCode, StringComparison.Ordinal) || code == ModlistUpdateCode
+        return code.StartsWith(ToolRerunCode, StringComparison.Ordinal) || code.StartsWith(UpdateCode, StringComparison.Ordinal) || code.StartsWith(SkipCode, StringComparison.Ordinal) || code == ModlistUpdateCode
             ? code : KeyOf(code, LeadingCount().Replace(message, "#"));
     }
 
@@ -100,6 +101,23 @@ public sealed partial class ModItApp
 
     /// <summary>Stops telling the user about new versions of a mod in this modlist.</summary>
     public void DismissModUpdates(string gameId, string profileName, string modName, string title) => Dismiss(gameId, profileName, KeyOf(UpdateCode + modName, $"Updates for {title}"));
+
+    /// <summary>
+    /// Hides one version of a mod the user doesn't want in this modlist (e.g. it's for another game version). A later version
+    /// is told about again. Replaces the version skipped before.
+    /// </summary>
+    public void SkipModUpdate(string gameId, string profileName, string modName, string title, string version) => ChangeDismissed(gameId, profileName, mine =>
+    {
+        mine.RemoveAll(k => k.StartsWith(SkipCode + modName + "\t", StringComparison.Ordinal));
+        mine.Insert(0, KeyOf(SkipCode + modName + "\t" + version, $"{title} {version}, a version you skipped"));
+    });
+
+    /// <summary>Whether the user hid an update in this modlist, by the mod's name and its new version.</summary>
+    public Func<string, string, bool> HiddenModUpdates(string gameId, string profileName)
+    {
+        var codes = DismissedIn(gameId, ResolveProfile(gameId, profileName)).Select(k => Split(k).Code).ToHashSet(StringComparer.Ordinal);
+        return (mod, version) => codes.Contains(UpdateCode + mod) || codes.Contains(SkipCode + mod + "\t" + version);
+    }
 
     /// <summary>Stops telling the user about new versions of the shared modlist this one follows.</summary>
     public void DismissModlistUpdates(string gameId, string profileName, string sharedName) =>

@@ -208,7 +208,7 @@ public sealed class DiagnosticActionViewModel(GameDiagnosticAction action, bool 
     };
 }
 
-public sealed partial class ModRowViewModel : ExpandableRow
+public sealed partial class ModRowViewModel : ExpandableRow, IDraggableRow
 {
     private readonly GameWorkspaceViewModel _owner;
     private bool _loading = true;
@@ -275,10 +275,17 @@ public sealed partial class ModRowViewModel : ExpandableRow
 
     public bool HasUpdate => UpdateVersion is not null;
 
+    /// <summary>A newer version is out, and the user dismissed it.</summary>
+    public bool UpdateHidden { get; set; }
+
     /// <summary>ModIt can install the update itself (from a site it installs from, not one it only browses).</summary>
     public bool CanUpdate => HasUpdate && FromSite;
 
     public string UpdateText => UpdateVersion is { } v ? $"{v} is out" : "";
+
+    /// <summary>It's being dragged to a category.</summary>
+    [ObservableProperty]
+    public partial bool IsDragged { get; set; }
 
     /// <summary>The icon arrived after Info was set.</summary>
     public void IconLoaded()
@@ -315,6 +322,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         _gameId = gameId;
         _openProfile = profile;
         SelectedSection = Sections[0];
+        SelectedModItems.CollectionChanged += (_, _) => OnPropertyChanged(nameof(SelectedMod));
     }
 
     public override string Title => DisplayName;
@@ -515,7 +523,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     ];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsMods), nameof(IsFiles), nameof(IsBrowse), nameof(IsLoadOrder), nameof(IsGameSettings), nameof(SectionDescription), nameof(ModsHeading))]
+    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsMods), nameof(IsFiles), nameof(IsBrowse), nameof(IsLoadOrder), nameof(IsGameSettings), nameof(SectionDescription), nameof(ModsCaption), nameof(ModsHeading))]
     public partial WorkspaceSection SelectedSection { get; set; }
 
     public bool IsOverview => SelectedSection.Kind is "overview" or "settings";
@@ -618,11 +626,17 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             "Added from a file first" => matching.OrderBy(m => m.FromSite ? 1 : 0).ThenBy(m => m.Title, byTitle),
             _ => matching, // load order: lowest priority first
         };
-        VisibleMods.Clear();
-        foreach (var m in sorted)
+        var shown = (IsCategoryView ? matching : sorted).ToList();
+        if (!VisibleMods.SequenceEqual(shown))
         {
-            VisibleMods.Add(m);
+            VisibleMods.Clear();
+            foreach (var m in shown)
+            {
+                VisibleMods.Add(m);
+            }
         }
+
+        ShowModItems();
 
         OnPropertyChanged(nameof(NoVisibleMods));
         OnPropertyChanged(nameof(NoModsText));
@@ -633,7 +647,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         ["Load order", "Name (A–Z)", "Name (Z–A)", "Turned on first", "Turned off first", "From a mod site first", "Added from a file first"];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsLoadOrderSort))]
+    [NotifyPropertyChangedFor(nameof(IsLoadOrderSort), nameof(ShowModArrows), nameof(ShowSortHint))]
     public partial string ModSort { get; set; } = "Load order";
 
     partial void OnModSortChanged(string value) => ApplyModFilter();
@@ -1543,6 +1557,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             }
 
             var icons = new List<(ModRowViewModel Row, BrowseItemViewModel Item, string Source)>();
+            var hidden = Services.Core.HiddenModUpdates(_gameId, profile);
             foreach (var row in rows)
             {
                 row.FromSite = fromSite.Contains(row.Name);
@@ -1550,7 +1565,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                 {
                     var item = new BrowseItemViewModel(p.Package, true) { SourcePluginId = p.Source, DetailsFetched = true, HasFiles = ListsFiles(p.Source) };
                     row.Info = item;
-                    row.UpdateVersion = ModIt.Core.LooseVersion.Newer(row.Version, p.Package.LatestVersion);
+                    ShowUpdate(row, hidden);
                     if (item.IconUrl is not null)
                     {
                         icons.Add((row, item, p.Source));
@@ -1766,9 +1781,14 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
         CollapseRows();
         await LoadModInfoAsync(selected.Name, Mods.ToList(), fresh: true);
+        var dismissed = Mods.Count(m => m.UpdateHidden);
         if (Mods.Any(m => m.HasUpdate))
         {
             await OfferModUpdatesAsync(askedByUser: true);
+        }
+        else if (dismissed > 0)
+        {
+            Services.Notifications.Show(NotificationLevel.Info, "No other updates", $"Updates you dismissed: {dismissed}. This modlist's Settings can show them again.");
         }
         else
         {
@@ -1788,7 +1808,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
 
         var profile = selected.Name;
-        var updates = Mods.Where(m => m.HasUpdate && (askedByUser || !Services.Core.AreModUpdatesDismissed(_gameId, profile, m.Name))).ToList();
+        var updates = Mods.Where(m => m.HasUpdate).ToList(); // without the dismissed ones
         var fresh = updates.Where(m => UpdatePrompts.FirstTime($"mod|{_gameId}|{profile}|{m.Name}|{m.UpdateVersion}")).ToList();
         if (updates.Count == 0 || (!askedByUser && fresh.Count == 0))
         {
@@ -1802,19 +1822,19 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                       + (installable.Count > 0 ? "\n\nUpdate them now? Deploy afterwards to apply them to the game." : "");
         if (installable.Count == 0)
         {
-            if (await Services.Dialogs.ChooseAsync("Updates available", message, ["Close", UpdatePrompts.DontNotify]) == 1)
+            if (await Services.Dialogs.ChooseAsync("Updates available", message, ["Close", UpdatePrompts.DontNotify, SkipText(updates)]) is (1 or 2) and var answer)
             {
-                await DismissUpdatesAsync(profile, updates);
+                await DismissUpdatesAsync(profile, updates, onlyThisVersion: answer == 2);
             }
 
             return;
         }
 
         var choice = await Services.Dialogs.ChooseAsync("Updates available", message,
-            [installable.Count == 1 ? $"Update {installable[0].Title}" : $"Update all {installable.Count}", "Not now", UpdatePrompts.DontNotify]);
-        if (choice == 2)
+            [installable.Count == 1 ? $"Update {installable[0].Title}" : $"Update all {installable.Count}", "Not now", UpdatePrompts.DontNotify, SkipText(updates)]);
+        if (choice is 2 or 3)
         {
-            await DismissUpdatesAsync(profile, updates);
+            await DismissUpdatesAsync(profile, updates, onlyThisVersion: choice == 3);
         }
 
         if (choice != 0)
@@ -1838,16 +1858,63 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
     }
 
-    /// <summary>No more update notices for these mods in this modlist. Their cards still say when a version is out.</summary>
-    private async Task DismissUpdatesAsync(string profile, IReadOnlyList<ModRowViewModel> mods)
+    private static string SkipText(IReadOnlyList<ModRowViewModel> updates) => updates.Count == 1 ? "Skip this version" : "Skip these versions";
+
+    /// <summary>
+    /// Hides these mods' updates in this modlist, on their rows too: only the versions out now, or all of them. Settings lists them.
+    /// </summary>
+    private async Task DismissUpdatesAsync(string profile, IReadOnlyList<ModRowViewModel> mods, bool onlyThisVersion)
     {
-        var hidden = mods.Select(m => (m.Name, m.Title)).ToList();
-        await Services.Jobs.Run("Dismiss update notices", (core, _, _) =>
+        var hide = mods.Where(m => m.HasUpdate).Select(m => (m.Name, m.Title, Version: m.UpdateVersion!)).ToList();
+        await Services.Jobs.Run(hide.Count == 1 ? $"Dismiss the update of {hide[0].Title}" : "Dismiss updates", (core, _, _) =>
         {
-            hidden.ForEach(m => core.DismissModUpdates(_gameId, profile, m.Name, m.Title));
+            foreach (var (name, title, version) in hide)
+            {
+                if (onlyThisVersion)
+                {
+                    core.SkipModUpdate(_gameId, profile, name, title, version);
+                }
+                else
+                {
+                    core.DismissModUpdates(_gameId, profile, name, title);
+                }
+            }
+
             return true;
         });
+        var hidden = Services.Core.HiddenModUpdates(_gameId, profile);
+        foreach (var row in Mods)
+        {
+            ShowUpdate(row, hidden);
+        }
+
         ShowDismissals();
+    }
+
+    /// <summary>Says on a mod's row that a newer version is out, unless the user dismissed it.</summary>
+    private void ShowUpdate(ModRowViewModel row, Func<string, string, bool> hidden)
+    {
+        var newer = _modInfo.TryGetValue(row.Name, out var p) ? ModIt.Core.LooseVersion.Newer(row.Version, p.Package.LatestVersion) : null;
+        row.UpdateHidden = newer is not null && hidden(row.Name, newer);
+        row.UpdateVersion = row.UpdateHidden ? null : newer;
+    }
+
+    /// <summary>A mod's row: the newer version isn't wanted here (e.g. it's for another game version, or another mod needs this one).</summary>
+    [RelayCommand]
+    private async Task DismissUpdate(ModRowViewModel mod)
+    {
+        if (SelectedProfile is not { } selected || mod.UpdateVersion is not { } version)
+        {
+            return;
+        }
+
+        var choice = await Services.Dialogs.ChooseAsync($"Dismiss the update of {mod.Title}?",
+            $"Version {version} is out and you have {mod.Version}. If it doesn't suit your game version or your other mods, ModIt can stop offering it in this modlist. Settings can show it again.",
+            [$"Skip version {version}, and tell me about later ones", "Don't tell me about any update of this mod"]);
+        if (choice is { } picked)
+        {
+            await DismissUpdatesAsync(selected.Name, [mod], onlyThisVersion: picked == 0);
+        }
     }
 
     /// <summary>The cards' site details, then (when a newer version of a mod is out that wasn't offered yet) the update question.</summary>
@@ -2245,9 +2312,6 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public ObservableCollection<ConflictRow> Conflicts { get; } = [];
 
     [ObservableProperty]
-    public partial ModRowViewModel? SelectedMod { get; set; }
-
-    [ObservableProperty]
     public partial int EnabledCount { get; set; }
 
     [ObservableProperty]
@@ -2435,7 +2499,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             _stagingsByPrefix[prefix] = set;
         }
 
-        ApplyModFilter();
+        LoadCategories();
         if (profile is not null)
         {
             _ = LoadInfoThenOfferUpdatesAsync(profile.Name);
@@ -2595,7 +2659,12 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             return;
         }
 
-        await Services.Jobs.Run($"Reorder {mod.Name}", (core, _, _) => core.MoveMod(_gameId, profile.Name, mod.Name, target));
+        await MoveToAsync(profile.Name, mod, target);
+    }
+
+    private async Task MoveToAsync(string profile, ModRowViewModel mod, int target)
+    {
+        await Services.Jobs.Run($"Reorder {mod.Name}", (core, _, _) => core.MoveMod(_gameId, profile, mod.Name, target));
         await RefreshProfileAsync();
         SelectedMod = Mods.FirstOrDefault(m => m.Name == mod.Name);
     }

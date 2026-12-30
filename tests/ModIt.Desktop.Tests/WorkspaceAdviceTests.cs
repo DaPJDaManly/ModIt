@@ -225,9 +225,50 @@ public sealed class WorkspaceAdviceTests
         var asked = env.Dialogs.ChooseMessages.Count;
         site.Latest = "3.0";
         ws = Open(env);
-        Until(() => ws.Mods.Any(m => m.HasUpdate), "the card still says so");
+        Until(() => ws.Mods.Any(m => m.UpdateHidden), "the update is known, and hidden");
         Ui.Pump(TimeSpan.FromMilliseconds(200));
         Assert.Equal(asked, env.Dialogs.ChooseMessages.Count);
+        Assert.False(ws.Mods.Single().HasUpdate);
+    });
+
+    /// <summary>An update that doesn't suit the setup: that version is skipped in this modlist, and a later one is told about again.</summary>
+    [Fact]
+    public Task AnUpdate_CanBeSkipped_UntilALaterVersion() => Ui.Run(() =>
+    {
+        var site = new Site();
+        using var env = Env(site);
+        env.Core.InstallFromSource("tg", "test.site", "Base-12", null, "Main");
+        site.Latest = "2.5";
+        env.Dialogs.Choices.Enqueue(1); // the question when it opens: not now
+        var ws = Open(env);
+        Until(() => ws.Mods.Any(m => m.HasUpdate) && env.Dialogs.Choices.Count == 0, "it's offered");
+        ws.SelectedSection = ws.Sections.Single(s => s.Kind == "mods");
+        var window = new Avalonia.Controls.Window { Content = new Views.GameWorkspaceView { DataContext = ws }, Width = 1280, Height = 860 };
+        window.Show();
+        RenderingTests.Capture(window, "mods-update-dismiss");
+        RenderingTests.AssertInteractiveControlsLabelled(window, "update on a mod's row");
+        window.Close();
+
+        env.Dialogs.Choices.Enqueue(null); // cancelled
+        Ui.Wait(ws.DismissUpdateCommand.ExecuteAsync(ws.Mods.Single()));
+        Assert.True(ws.Mods.Single().HasUpdate);
+        env.Dialogs.Choices.Enqueue(0);
+        Ui.Wait(ws.DismissUpdateCommand.ExecuteAsync(ws.Mods.Single()));
+        Assert.True(ws.Mods.Single() is { HasUpdate: false, UpdateHidden: true });
+        Assert.Equal("Base 2.5, a version you skipped", Assert.Single(ws.Dismissals).Message);
+        var asked = env.Dialogs.ChooseMessages.Count;
+        Ui.Wait(ws.CheckForUpdatesCommand.ExecuteAsync(null));
+        Assert.Equal(asked, env.Dialogs.ChooseMessages.Count); // not offered, and not called up to date either
+        Assert.Equal("No other updates", env.Services.Notifications.History[0].Title);
+
+        site.Latest = "2.6";
+        env.Dialogs.Choices.Enqueue(3); // skipped from the question this time; replaces the first
+        Ui.Wait(ws.CheckForUpdatesCommand.ExecuteAsync(null));
+        Assert.Equal("Base 2.6, a version you skipped", Assert.Single(ws.Dismissals).Message);
+        env.Dialogs.Choices.Enqueue(1);
+        Ui.Wait(ws.RestoreDismissalCommand.ExecuteAsync(ws.Dismissals[0]));
+        Until(() => ws.Mods.Any(m => m.HasUpdate), "Show again brings it back");
+        Ui.Pump(TimeSpan.FromMilliseconds(200));
     });
 
     [Fact]

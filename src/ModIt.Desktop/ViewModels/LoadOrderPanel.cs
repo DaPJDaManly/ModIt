@@ -15,7 +15,7 @@ public sealed record PluginNoteViewModel(string Severity, string Text)
 }
 
 /// <summary>A plugin in the load order: its place, switch, name and problems; its mod and masters once opened.</summary>
-public sealed partial class PluginRowViewModel : ExpandableRow
+public sealed partial class PluginRowViewModel : ExpandableRow, IDraggableRow
 {
     private readonly GameWorkspaceViewModel _owner;
     private LoadOrderPlugin _plugin;
@@ -191,45 +191,7 @@ public sealed partial class GameWorkspaceViewModel
                 _ => true,
             })
             .Where(p => search.Length == 0 || p.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || p.ModText.Contains(search, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (!VisiblePlugins.SequenceEqual(wanted))
-        {
-            // Only what changed, so the list stays where it's scrolled to. The list drops moved rows from the picked ones.
-            var picked = SelectedPlugins.ToList();
-            var keep = wanted.ToHashSet();
-            for (var i = VisiblePlugins.Count - 1; i >= 0; i--)
-            {
-                if (!keep.Contains(VisiblePlugins[i]))
-                {
-                    VisiblePlugins.RemoveAt(i);
-                }
-            }
-
-            for (var i = 0; i < wanted.Count; i++)
-            {
-                if (i < VisiblePlugins.Count && ReferenceEquals(VisiblePlugins[i], wanted[i]))
-                {
-                    continue;
-                }
-
-                if (VisiblePlugins.IndexOf(wanted[i]) is >= 0 and var from)
-                {
-                    VisiblePlugins.RemoveAt(from);
-                }
-
-                VisiblePlugins.Insert(i, wanted[i]);
-            }
-
-            foreach (var gone in SelectedPlugins.Where(p => !keep.Contains(p)).ToList())
-            {
-                SelectedPlugins.Remove(gone);
-            }
-
-            foreach (var plugin in picked.Where(p => keep.Contains(p) && !SelectedPlugins.Contains(p)))
-            {
-                SelectedPlugins.Add(plugin);
-            }
-        }
-
+        RowList.Update(VisiblePlugins, wanted, SelectedPlugins);
         OnPropertyChanged(nameof(NoVisiblePlugins));
         OnPropertyChanged(nameof(NoPluginsText));
     }

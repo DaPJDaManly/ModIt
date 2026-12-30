@@ -127,6 +127,19 @@ order. If you sort with LOOT afterwards, its order is used until you move someth
 
 **Sorting the Mods tab.** **Sort by** shows the mods in load order (the default: lower in the list wins when two mods replace the same file), by name A–Z or Z–A, turned-on or turned-off first, or mods from a mod site or added from a file first. The up and down buttons only show in load order.
 
+**Categories.** The **View** button in the **Mods** tab switches between **Sort by** and **Category**. In the category
+view, **Add category** makes one; drag mods onto it, or right-click a mod and pick **Move to category…**. Hold **Ctrl** or
+**Shift** and click to pick several mods first. Click a category's name to hide or show its mods; its **⋯** button renames,
+moves or deletes it (its mods stay in the modlist). Categories only change how the list looks: the number on each mod is
+still its place in the load order. Each modlist has its own, copies of it keep them, and they aren't part of a shared modlist.
+
+**Setting a mod's place by number.** Right-click a mod in either view, pick **Change load order…** and enter the number you
+want. The other mods move over to make room.
+
+**Dismissing an update.** When an update doesn't suit your game version or another mod, press the **×** next to it (or
+right-click the mod and pick **Dismiss update…**). You can skip only that version, so ModIt tells you about the next one, or
+every update of that mod. It's no longer offered in that modlist; **Settings** → **Dismissals** brings it back.
+
 **Turning mods off.** Turning off a mod that other mods need also turns those off (and anything that needs them), and ModIt tells you which. It knows what needs what from the mods' own files (Minecraft) and from what the mod site said when the mod was installed. Turning a mod back on doesn't turn the others back on.
 
 To **delete** a modlist, right-click its tile and choose **Delete…**, or use **⋯ → Delete this modlist…** on its page. You can delete its folder too (worlds and configs included, which can't be undone), or remove it from ModIt and keep the folder, with ModIt's files taken out. Its entry in the launcher is removed as well.
@@ -306,7 +319,7 @@ sometimes called its profile.)
 - Before deploying, the **Overview** shows what will change and any problems the game's plugin found. For Skyrim, that includes missing masters, too many plugins, and SKSE notes.
 
 **Dismiss** on a problem or warning, or **Don't notify me again** on an update question, hides it in that modlist for
-good. The modlist's **Settings** tab lists them under **Dismissals**; **Show again** brings one back.
+good. **Skip this version** on an update question hides only that version. The modlist's **Settings** tab lists them under **Dismissals**; **Show again** brings one back.
 
 If ModIt or your PC stops mid-operation, ModIt finds the interrupted operation at the next start and offers to undo
 it or finish it. Nothing is left half-done.

@@ -1852,6 +1852,11 @@ public sealed partial class ModItApp
             {
                 ImportPluginOrder(profile, order);
             }
+
+            if (copyFrom is not null && CategoriesOf(copyFrom) is { } categories && categories != ModCategories.None)
+            {
+                SaveCategories(profile, categories);
+            }
         }
         catch
         {
@@ -1877,6 +1882,7 @@ public sealed partial class ModItApp
         Library.DeleteProfile(profile.Id);
         ImportPluginStates(profile, null);
         ImportPluginOrder(profile, null);
+        SaveCategories(profile, null);
         RemoveModlistFolder(Library.GetInstallation(profile.InstallationId), ResolveGame(gameId), profile); // its own game folder too
     }
 

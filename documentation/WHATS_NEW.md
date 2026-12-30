@@ -3,6 +3,18 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-29 · Categories for your mods
+Version: 0.8.0-alpha
+Summary: Group mods into your own categories, type a mod's place in the load order, and dismiss updates you don't want.
+
+### New Features
+- Mod Categories: Press View in the Mods tab to group mods your own way. It never changes the load order.
+- Change Load Order: Right-click a mod and enter its place in the load order. It works in both views of the Mods tab.
+- Dismiss Updates: Skip a version that doesn't suit your game or other mods, or every update of that mod.
+
+### Improvements
+- Picking Several Mods: Hold Ctrl or Shift and click to pick mods, then move them to a category together.
+
 ## 2026-12-29 · Your own plugin order
 Version: 0.8.0-alpha
 Summary: Move plugins in the Plugins tab by dragging them or with arrows, one at a time or several together.
