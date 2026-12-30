@@ -67,6 +67,35 @@ public sealed class SandboxTests : IDisposable
         return read.Result ?? "<eof>";
     }
 
+    /// <summary>Windows refuses a sandbox profile that's being set up twice at the same moment; starts take turns instead.</summary>
+    [Fact]
+    public void StartsAtTheSameMoment_AllSucceed()
+    {
+        var problems = new System.Collections.Concurrent.ConcurrentBag<string>();
+        for (var round = 0; round < 5; round++)
+        {
+            AppContainerSandbox.DeleteProfile("test.sandbox.probe");
+            using var go = new Barrier(8);
+            var threads = Enumerable.Range(0, 8).Select(_ => new Thread(() =>
+            {
+                go.SignalAndWait();
+                try
+                {
+                    using var p = StartProbe();
+                    p.Kill();
+                }
+                catch (Exception ex)
+                {
+                    problems.Add(ex.Message);
+                }
+            })).ToList();
+            threads.ForEach(t => t.Start());
+            threads.ForEach(t => t.Join());
+        }
+
+        Assert.Empty(problems);
+    }
+
     [Fact]
     public void Probe_InSandbox_CanTalkButCannotEscape()
     {

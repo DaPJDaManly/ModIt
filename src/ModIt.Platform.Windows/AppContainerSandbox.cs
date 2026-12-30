@@ -20,6 +20,34 @@ public sealed class AppContainerSandbox : IProcessSandbox
 
     public ISandboxedProcess Start(SandboxSpec spec)
     {
+        // Windows refuses a profile (E_UNEXPECTED) that another process is setting up at the same moment, so starts of the
+        // same plugin take turns, across every ModIt process of this user.
+        using var turn = new Mutex(false, $@"Local\{Sanitize(spec.ProfileName)}.start");
+        var mine = false;
+        try
+        {
+            try
+            {
+                mine = turn.WaitOne(TimeSpan.FromSeconds(10)); // after that, try anyway: at worst this start fails and says so
+            }
+            catch (AbandonedMutexException)
+            {
+                mine = true; // the process that had it ended
+            }
+
+            return StartNow(spec);
+        }
+        finally
+        {
+            if (mine)
+            {
+                turn.ReleaseMutex();
+            }
+        }
+    }
+
+    private static SandboxedProcess StartNow(SandboxSpec spec)
+    {
         var sid = AppContainerSid(spec.ProfileName);
         foreach (var path in spec.ReadOnlyPaths)
         {
