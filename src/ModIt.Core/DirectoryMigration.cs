@@ -105,8 +105,8 @@ public sealed partial class ModItApp
 
     /// <summary>
     /// games\&lt;type&gt;\Instances\&lt;name&gt; → Games\&lt;type&gt;\&lt;name&gt; and games\&lt;type&gt;\Install → runtimes\&lt;type&gt;\Install, then
-    /// every saved path (installations, their roots, the game's saved launch settings) follows. The launcher profile
-    /// in the runtime is rewritten from the saved settings at the next start.
+    /// every saved path (installations, their roots, the game's saved launch settings) follows. What the game's own
+    /// launcher saved follows at the next start (<see cref="FollowMovedFolders"/>).
     /// </summary>
     private void MoveManagedGames(List<string> moved)
     {
@@ -180,6 +180,50 @@ public sealed partial class ModItApp
         foreach (var (_, to) in moves)
         {
             File.Delete(Path.Combine(to, ".modit-moved-from"));
+        }
+    }
+
+    /// <summary>
+    /// The launcher's entry for each of this type's installations (the objects its start edits, e.g. a launcher profile) may
+    /// still name the folders from before the move: they're pointed at where the installation and its runtime are now. All of
+    /// them, not only the one being started, as they share the launcher and any can be picked there.
+    /// </summary>
+    private void FollowMovedFolders(GameTypeDescriptor type, string allowed)
+    {
+        var old = Path.Combine(GamesRoot, type.ManagedFolder!);
+        var oldInstances = Path.Combine(old, "Instances") + Path.DirectorySeparatorChar;
+        foreach (var game in Library.ListGames())
+        {
+            var definition = GameDefinition.FromJson(game.DefinitionJson);
+            if (game.PluginId != type.PluginId || definition.GameType != type.GameType || definition is not { Managed: true, Launch: { } launch } ||
+                Library.ListInstallations(game.Id).FirstOrDefault() is not { } installation)
+            {
+                continue;
+            }
+
+            var here = Path.GetFullPath(installation.RootPath);
+            string Follow(string text)
+            {
+                if (!Path.IsPathFullyQualified(text) || !string.Equals(Relocated(text, here, old), text, StringComparison.Ordinal))
+                {
+                    return text; // no path, or already in the installation's folder
+                }
+
+                var full = Path.GetFullPath(text);
+                if (full.StartsWith(oldInstances, StringComparison.OrdinalIgnoreCase))
+                {
+                    var name = full[oldInstances.Length..].Split(Path.DirectorySeparatorChar)[0];
+                    return name.Length == 0 ? text : Relocated(text, oldInstances + name, here);
+                }
+
+                return Relocated(text, Path.Combine(old, "Install"), Path.Combine(ManagedRoot(type), "Install"));
+            }
+
+            foreach (var edit in launch.Before.Where(e => e.Pointer.Count > 1 && Path.GetFullPath(e.File).StartsWith(allowed, StringComparison.OrdinalIgnoreCase))
+                         .DistinctBy(e => (e.File, string.Join('\n', e.Pointer.SkipLast(1)))))
+            {
+                JsonFileEdit.ChangeTexts(edit.File, edit.Pointer.SkipLast(1).ToList(), Follow);
+            }
         }
     }
 

@@ -123,6 +123,38 @@ public static class JsonFileEdit
         File.Move(temp, file, overwrite: true);
     }
 
+    /// <summary>Changes the texts directly in the object at <paramref name="pointer"/>, if the file has it. Written only when one changes.</summary>
+    public static void ChangeTexts(string file, IReadOnlyList<string> pointer, Func<string, string> change)
+    {
+        if (!File.Exists(file) || new FileInfo(file).Length > MaxFileBytes)
+        {
+            return;
+        }
+
+        JsonNode? node;
+        try
+        {
+            node = JsonNode.Parse(File.ReadAllText(file), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        }
+        catch (JsonException)
+        {
+            return; // not ours to repair
+        }
+
+        foreach (var key in pointer)
+        {
+            node = (node as JsonObject)?[key];
+        }
+
+        foreach (var (key, value) in (node as JsonObject)?.ToList() ?? [])
+        {
+            if (value is JsonValue v && v.TryGetValue<string>(out var text) && change(text) is var changed && !string.Equals(changed, text, StringComparison.Ordinal))
+            {
+                Set(file, [.. pointer, key], JsonValue.Create(changed));
+            }
+        }
+    }
+
     /// <summary>A copy of <paramref name="value"/> with every string's placeholders replaced.</summary>
     public static JsonNode? Replace(JsonNode? value, Func<string, string> replace) => value switch
     {

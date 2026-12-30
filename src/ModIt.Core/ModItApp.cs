@@ -560,6 +560,11 @@ public sealed partial class ModItApp
                 }
             }
 
+            if (type is not null)
+            {
+                FollowMovedFolders(type, allowed);
+            }
+
             foreach (var edit in command.Before)
             {
                 if (!Path.GetFullPath(edit.File).StartsWith(allowed, StringComparison.OrdinalIgnoreCase))

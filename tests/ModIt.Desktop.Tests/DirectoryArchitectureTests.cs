@@ -687,6 +687,67 @@ public sealed class DirectoryArchitectureTests : IDisposable
         Assert.True(_core.Deploy("copy", "Survival").NoChanges);
     }
 
+    /// <summary>Found in use: the launcher said "Unable to create directory …\Instances\TEST", its own profile naming the old folder.</summary>
+    [Fact]
+    public void Play_PointsTheLaunchersEntries_AtTheMovedFolders()
+    {
+        var launcher = new StartedPrograms();
+        _core = ModItApp.Open(Home, _platform, integrations: new Types(), services: new ModItServices { Launcher = launcher });
+        var install = Path.Combine(_core.ManagedRoot(BlockGame), "Install");
+        var profiles = Path.Combine(install, "launcher_profiles.json");
+        var old = Path.Combine(Home, "games", "Block Game");
+        var entries = new System.Text.Json.Nodes.JsonObject();
+        foreach (var (id, name) in new[] { ("one", "TEST"), ("two", "VISTA TEST"), ("three", "Install") })
+        {
+            _core.CreateManagedGame(BlockGame, name, id);
+            var game = _core.ResolveGame(id);
+            var definition = GameDefinition.FromJson(game.DefinitionJson);
+            _core.Library.UpdateGameDefinition(game.Id, new GameDefinition
+            {
+                Roots = definition.Roots,
+                DefaultInstallPlan = definition.DefaultInstallPlan,
+                GameType = definition.GameType,
+                Settings = definition.Settings,
+                Managed = true,
+                Launch = new LaunchCommand { Program = Path.Combine(install, "launcher.exe"), Before = [new JsonEdit(profiles, ["profiles", id, "lastUsed"], "\"${now}\"")] },
+            }.ToJson());
+            entries[id] = new System.Text.Json.Nodes.JsonObject
+            {
+                ["name"] = name,
+                ["gameDir"] = id == "three" ? _core.ResolveInstallation(id).RootPath : Path.Combine(old, "Instances", name),
+                ["javaDir"] = (id == "three" ? install : Path.Combine(old, "Install")) + "\\java/bin/javaw.exe", // "Install" can only be a modlist made after the move
+            };
+        }
+
+        entries["own"] = new System.Text.Json.Nodes.JsonObject { ["gameDir"] = Path.Combine(old, "Instances", "Mine") }; // the person's own: not ModIt's to change
+        Directory.CreateDirectory(install);
+        File.WriteAllText(Path.Combine(install, "launcher.exe"), "launcher");
+        File.WriteAllText(profiles, new System.Text.Json.Nodes.JsonObject { ["profiles"] = entries, ["version"] = 3 }.ToJsonString());
+
+        _core.Launch("one");
+
+        Assert.Single(launcher.Programs);
+        var saved = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(profiles))!;
+        string Text(string id, string key) => saved["profiles"]![id]![key]!.GetValue<string>();
+        foreach (var id in new[] { "one", "two", "three" })
+        {
+            Assert.Equal(_core.ResolveInstallation(id).RootPath, Text(id, "gameDir")); // also one that's called "Install"
+            Assert.Equal(Path.Combine(install, "java", "bin", "javaw.exe"), Path.GetFullPath(Text(id, "javaDir")));
+        }
+
+        Assert.Equal(("TEST", 3), (Text("one", "name"), saved["version"]!.GetValue<int>()));
+        Assert.Equal(Path.Combine(old, "Instances", "Mine"), Text("own", "gameDir"));
+    }
+
+    private sealed class StartedPrograms : IUriLauncher
+    {
+        public List<string> Programs { get; } = [];
+
+        public void Open(Uri uri) => throw new NotSupportedException();
+
+        public void Start(string program, IReadOnlyList<string> args, string? workingDirectory) => Programs.Add(program);
+    }
+
     [Fact]
     public void Migration_FinishesSavedPaths_WhenItStoppedBetweenMovingAndUpdating()
     {

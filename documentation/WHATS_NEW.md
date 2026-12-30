@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-30 · Minecraft starts again
+Version: 0.8.0-alpha
+Summary: Minecraft modlists made before the folder change start again, with their worlds and settings.
+
+### Fixes
+- Unable To Create Directory [Minecraft]: Play now points the Minecraft launcher at each modlist's current folder.
+
 ## 2026-12-30 · Tidier repositories
 Version: 0.8.0-alpha
 Summary: Uploading a new version of a mod now removes its earlier versions, so your repository stays easy to browse.
