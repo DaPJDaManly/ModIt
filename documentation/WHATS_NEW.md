@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-29 · Arrows open details
+Version: 0.8.0-alpha
+Summary: Rows in your lists now open only from their arrow, so clicking or dragging one never opens it by accident.
+
+### Improvements
+- Open With Arrows: Click the arrow on a mod, plugin, pack or search result to show its details. Clicking elsewhere doesn't.
+
 ## 2026-12-29 · Categories for your mods
 Version: 0.8.0-alpha
 Summary: Group mods into your own categories, type a mod's place in the load order, and dismiss updates you don't want.

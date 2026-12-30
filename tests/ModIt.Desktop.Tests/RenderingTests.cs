@@ -685,11 +685,11 @@ public sealed class RenderingTests : IDisposable
         ws.SelectedSection = ws.Sections.Single(s => s.Title == "Mods");
         WaitUntil(() => ws.VisibleMods.Count == 4);
         Assert.All(ws.VisibleMods, m => Assert.Equal("Added from a file.", m.Summary));
-        Assert.All(ws.VisibleMods, m => Assert.False(m.IsExpanded)); // just names until clicked
+        Assert.All(ws.VisibleMods, m => Assert.False(m.IsExpanded)); // just names until opened
         Capture(window, "workspace-mods-collapsed");
         AssertInteractiveControlsLabelled(window, "mods collapsed");
 
-        // A click on a row shows its details; a click on its switch doesn't; another click hides them again.
+        // Only a row's arrow shows its details, and hides them again; a click elsewhere on it just picks it.
         void ClickRow(string name, Func<ListBoxItem, Avalonia.Point> at)
         {
             Avalonia.Threading.Dispatcher.UIThread.RunJobs();
@@ -707,11 +707,19 @@ public sealed class RenderingTests : IDisposable
             return toggle.TranslatePoint(new Avalonia.Point(toggle.Bounds.Width / 2, toggle.Bounds.Height / 2), window)!.Value;
         }
 
+        Avalonia.Point Arrow(ListBoxItem row) => MiddleOf(window, ArrowOf(row));
+
         bool Open(string name) => ws.VisibleMods.Single(m => m.Name == name).IsExpanded;
         var (first, second) = (ws.VisibleMods[0].Name, ws.VisibleMods[1].Name);
         ClickRow(first, Middle);
+        ClickRow(first, Middle); // nor a double-click
+        Assert.False(Open(first));
+        Assert.Equal(first, ws.SelectedMod?.Name);
+        ClickRow(first, Arrow);
         Assert.True(Open(first));
         Assert.False(Open(second));
+        ClickRow(first, Middle);
+        Assert.True(Open(first));
         Capture(window, "workspace-mods-cards");
         AssertInteractiveControlsLabelled(window, "mods cards");
         ClickRow(second, Switch);
@@ -719,15 +727,15 @@ public sealed class RenderingTests : IDisposable
         ClickRow(second, Switch);
 
         // Two quick clicks open and close it (the second counts, though it arrives as a double-click).
-        ClickRow(second, Middle);
+        ClickRow(second, Arrow);
         Assert.True(Open(second));
-        ClickRow(second, Middle);
+        ClickRow(second, Arrow);
         Assert.False(Open(second));
 
         // It stays open when the list is redrawn after a change, and closes on another click.
         Ui.Wait(ws.RefreshProfileAsync());
         Assert.True(Open(first));
-        ClickRow(first, Middle);
+        ClickRow(first, Arrow);
         Assert.False(Open(first));
 
         // Leaving the tab, checking for updates or loading the page again collapses every row.
@@ -761,10 +769,16 @@ public sealed class RenderingTests : IDisposable
         window.Close();
     });
 
+    /// <summary>The arrow that shows a row's details.</summary>
+    internal static Button ArrowOf(Control row) => row.GetVisualDescendants().OfType<Button>()
+        .First(b => Avalonia.Automation.AutomationProperties.GetName(b)?.Contains(" details of ", StringComparison.Ordinal) == true);
+
+    private static Point MiddleOf(Window window, Control control) => control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+
     internal static void ClickMiddle(Window window, Control control)
     {
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-        var point = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+        var point = MiddleOf(window, control);
         window.MouseDown(point, Avalonia.Input.MouseButton.Left);
         window.MouseUp(point, Avalonia.Input.MouseButton.Left);
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
@@ -804,11 +818,13 @@ public sealed class RenderingTests : IDisposable
         Assert.DoesNotContain("Dependencies of Glow Shaders", Buttons());
         var result = window.GetVisualDescendants().OfType<ListBoxItem>().First(i => i.DataContext == ws.BrowseResults[0]);
         ClickMiddle(window, result);
+        Assert.All(ws.BrowseResults, r => Assert.False(r.IsExpanded)); // only its arrow opens it
+        ClickMiddle(window, ArrowOf(result));
         Assert.Equal([true, false, false], ws.BrowseResults.Select(r => r.IsExpanded));
         Assert.Contains("Dependencies of Glow Shaders", Buttons());
         Capture(window, "browse-shaderpacks");
         AssertInteractiveControlsLabelled(window, "shader pack browse");
-        ClickMiddle(window, result);
+        ClickMiddle(window, ArrowOf(result));
         Assert.False(ws.BrowseResults[0].IsExpanded);
 
         // A refresh collapses everything.

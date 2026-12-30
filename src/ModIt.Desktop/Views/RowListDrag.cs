@@ -45,13 +45,9 @@ internal sealed class RowListDrag
 
     private bool Dragging => _moving.Count > 0;
 
-    /// <summary>The last press became a drag, or only picked a row: not a click that opens the row.</summary>
-    public bool SuppressClick { get; private set; }
-
     private void OnPressed(object? sender, PointerPressedEventArgs e)
     {
         Stop();
-        SuppressClick = false;
         if (!e.GetCurrentPoint(_list).Properties.IsLeftButtonPressed || e.Pointer.Type == PointerType.Touch || RowAt(e.Source) is not { } row)
         {
             return; // touch scrolls the list
@@ -59,14 +55,10 @@ internal sealed class RowListDrag
 
         _pressed = row;
         _start = e.GetPosition(_list);
-        if (e.KeyModifiers != KeyModifiers.None)
-        {
-            SuppressClick = true;
-        }
-        else if (_owner()?.IsOneOfSeveral(row) == true)
+        if (e.KeyModifiers == KeyModifiers.None && _owner()?.IsOneOfSeveral(row) == true)
         {
             // Several are picked: keep them, as they may be about to be dragged. Without a drag, letting go picks this one.
-            _pickOnRelease = SuppressClick = true;
+            _pickOnRelease = true;
             e.Handled = true;
             _list.Focus();
         }
@@ -100,7 +92,6 @@ internal sealed class RowListDrag
                 return;
             }
 
-            SuppressClick = true;
             _pickOnRelease = false;
             foreach (var row in _moving)
             {

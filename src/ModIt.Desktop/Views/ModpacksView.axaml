@@ -116,10 +116,10 @@
       <TextBlock Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding HasStatus}" />
 
       <Border Classes="surface" Padding="6" IsVisible="{Binding HasResults}">
-        <ItemsControl ItemsSource="{Binding Results}" Tapped="OnRowTapped" DoubleTapped="OnRowTapped">
+        <ItemsControl ItemsSource="{Binding Results}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:PackItemViewModel">
-              <!-- Collapsed: icon, name and Install. Clicking the row (or its arrow) shows the rest. -->
+              <!-- Collapsed: icon, name and Install. Its arrow shows the rest. -->
               <Grid ColumnDefinitions="Auto,Auto,*,Auto" Margin="10,6" Background="Transparent">
                 <Button Classes="icon" Margin="0,0,6,0" VerticalAlignment="Center" Command="{Binding Item.ToggleDetailsCommand}"
                         ToolTip.Tip="{Binding Item.ExpandTip}" AutomationProperties.Name="{Binding Item.ExpandName}">

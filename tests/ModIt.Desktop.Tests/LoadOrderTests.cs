@@ -173,6 +173,13 @@ public sealed class LoadOrderTests
         Assert.Equal("Quest Old", Picked());
         Assert.All(ws.VisiblePlugins, p => Assert.False(p.IsExpanded));
 
+        // Only a row's arrow opens it.
+        var lib = window.GetVisualDescendants().OfType<ListBoxItem>().Single(i => i.DataContext is PluginRowViewModel { Name: "Lib.esm" });
+        RenderingTests.ClickMiddle(window, RenderingTests.ArrowOf(lib));
+        Assert.Equal("Lib.esm", ws.VisiblePlugins.Single(p => p.IsExpanded).Name);
+        RenderingTests.ClickMiddle(window, RenderingTests.ArrowOf(lib));
+        Assert.Equal("Quest Old", Picked()); // and doesn't change what's picked
+
         // They move together, stay picked, and a plain click picks one again.
         Click(At("Old.esp"), RawInputModifiers.Control);
         Click(At("Lib.esm"), RawInputModifiers.Control);
