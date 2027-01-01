@@ -33,6 +33,9 @@
         <Border Classes="chip" Margin="0,0,6,6" IsVisible="{Binding SettingsText, Converter={x:Static ObjectConverters.IsNotNull}}">
           <TextBlock Text="{Binding SettingsText}" />
         </Border>
+        <Border Classes="chip" Margin="0,0,6,6" IsVisible="{Binding VersionText, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <TextBlock Text="{Binding VersionText}" />
+        </Border>
       </WrapPanel>
       <Grid ColumnDefinitions="Auto,*,Auto">
         <Ellipse Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,8,0"

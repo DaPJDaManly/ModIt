@@ -2485,6 +2485,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         SelectedProfile = Profiles.FirstOrDefault(p => p.Name == keep) ?? Profiles.FirstOrDefault();
         _suppressProfileReload = false;
         await RefreshProfileAsync();
+        _ = OfferModlistUpdatesAsync();
     }
 
     /// <summary>Reloads the selected profile's mods, the installed-but-unused mods, and the pending deployment plan.</summary>
@@ -2522,7 +2523,8 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
                     .ToDictionary(p => p, p => core.Library.StagingsWithPathPrefix(profile.Id, p));
             var pluginless = profile is null ? [] : core.ModsWithoutPlugins(_gameId, profile.Name, preview?.Generated);
             IReadOnlyList<ModIni> inis = profile is null ? [] : core.ModInis(_gameId, profile.Name);
-            return (rows, available, preview, deployedFiles, originals, names, byPrefix, doable, dismissed, problems, pluginless, inis);
+            var version = profile is null ? null : core.ModlistVersionOf(_gameId, profile.Name);
+            return (rows, available, preview, deployedFiles, originals, names, byPrefix, doable, dismissed, problems, pluginless, inis, version);
         });
 
         if (!ReferenceEquals(profile, SelectedProfile))
@@ -2541,6 +2543,8 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         }
 
         SetInis(data.inis);
+        Version = data.version;
+        _ = FindModlistUpdateAsync();
         _stagingsByPrefix.Clear();
         foreach (var (prefix, set) in data.byPrefix)
         {

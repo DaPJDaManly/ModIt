@@ -73,6 +73,11 @@ public sealed record GameSummary(string GameId, string Name, string Path, string
     /// <summary>Where this modlist was shared before (sharing it again updates that one); null if never.</summary>
     public SharedModlist? SharedAs { get; init; }
 
+    /// <summary>The shared version this modlist is, if it was shared or imported from a shared one.</summary>
+    public ModlistVersion? Version { get; init; }
+
+    public string? VersionText => Version?.Text;
+
     /// <summary>Being imported (a placeholder tile): the job, for its progress and to cancel it.</summary>
     public Services.JobItem? Importing { get; init; }
 

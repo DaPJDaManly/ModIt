@@ -32,6 +32,24 @@ public static partial class UploadVersions
             .FirstOrDefault();
     }
 
+    /// <summary>Whether sources take two names for the same one (see <see cref="LastUploaded"/>).</summary>
+    public static bool SameName(string a, string b) => Words(a) == Words(b);
+
+    /// <summary>
+    /// The version to share a modlist as: 1.0.0 the first time, then the one after the last. One that has a date for its
+    /// version (as ModIt suggested before) goes on with dates, since 1.0.0 would be lower and nobody would be asked to update.
+    /// </summary>
+    public static string NextForModlist(string? last, DateTime now)
+    {
+        if (string.IsNullOrWhiteSpace(last))
+        {
+            return "1.0.0";
+        }
+
+        var next = DatePattern().IsMatch(last) ? now.ToString("yyyy.M.d-HHmm", CultureInfo.InvariantCulture) : Next(last);
+        return next is not null && LooseVersion.Newer(last, next) is not null ? next : last.Trim() + ".1";
+    }
+
     private static string Words(string name) => string.Join(' ', WordPattern().Matches(name.ToLowerInvariant()).Select(m => m.Value));
 
     /// <summary>
@@ -55,6 +73,9 @@ public static partial class UploadVersions
         var next = (BigInteger.Parse(number, NumberStyles.None, CultureInfo.InvariantCulture) + 1).ToString(CultureInfo.InvariantCulture);
         return match.Groups["before"].Value + next.PadLeft(number.Length, '0') + match.Groups["after"].Value;
     }
+
+    [GeneratedRegex(@"^\s*20[0-9]{2}\.[0-9]{1,2}\.[0-9]{1,2}(-[0-9]{1,4})?(\.[0-9]+)?\s*$")]
+    private static partial Regex DatePattern();
 
     [GeneratedRegex("[a-z0-9]+")]
     private static partial Regex WordPattern();

@@ -5,7 +5,13 @@ using ModIt.Modlists;
 namespace ModIt.Core;
 
 /// <summary>A modlist imported from a shared one (e.g. Community Modlists), followed so its updates can be offered.</summary>
-public sealed record FollowedModlist(string Source, string PackageId, string Name, string Version);
+public sealed record FollowedModlist(string Source, string PackageId, string Name, string Version)
+{
+    /// <summary>The saved list this version is, to tell whether the modlist was changed since (see ModlistVersions).</summary>
+    public string? ListUid { get; init; }
+
+    public int? Revision { get; init; }
+}
 
 /// <summary>A followed modlist whose shared version is newer than the one the profile was made from.</summary>
 public sealed record ModlistUpdate(string GameId, string ProfileName, FollowedModlist Followed, string NewVersion);
@@ -39,7 +45,9 @@ public sealed partial class ModItApp
     public void Follow(string gameId, string profileName, FollowedModlist followed)
     {
         var all = ReadFollowed();
-        all[ResolveProfile(gameId, profileName).Uid] = followed;
+        var profile = ResolveProfile(gameId, profileName);
+        var list = Library.GetProfileModlistLink(profile.Id);
+        all[profile.Uid] = followed with { ListUid = list?.ListUid, Revision = list?.Revision };
         SaveFollowed(all);
     }
 
@@ -48,15 +56,17 @@ public sealed partial class ModItApp
         ReadFollowed().GetValueOrDefault(ResolveProfile(gameId, profileName).Uid);
 
     /// <summary>
-    /// Followed modlists (of one game, or all) whose shared version is newer than the one their profile has: one search
+    /// Followed modlists, and ones shared from here (a friend may have updated those), of one game or all, whose shared version is newer than the one their profile has: one search
     /// per source and game. A source that can't be reached is skipped.
     /// </summary>
     public IReadOnlyList<ModlistUpdate> ModlistUpdates(string? gameId = null, bool fresh = false, CancellationToken cancellationToken = default)
     {
         var updates = new List<ModlistUpdate>();
         var followed = new List<(string GameId, string GameKey, string Profile, FollowedModlist Followed)>();
-        foreach (var (uid, f) in ReadFollowed())
+        var (imported, sharedFromHere) = (ReadFollowed(), ReadShared());
+        foreach (var uid in imported.Keys.Union(sharedFromHere.Keys))
         {
+            var f = VersionOf(imported.GetValueOrDefault(uid), sharedFromHere.GetValueOrDefault(uid))!;
             if (Library.FindProfileByUid(uid) is not { } profile)
             {
                 continue; // the profile was deleted

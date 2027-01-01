@@ -1419,6 +1419,144 @@ public sealed class RenderingTests : IDisposable
         Assert.Equal(("5.0", false), (vm.Version, vm.HasVersionAdvice));
     });
 
+    /// <summary>
+    /// Versions of shared modlists: 1.0.0 first, then the next one; only higher ones, under the same name; a friend's newer one
+    /// is pointed out; and the version shows on the tile and the modlist's page, with a button to update.
+    /// </summary>
+    [Fact]
+    public Task SharedModlists_HaveVersions_LikeMods() => Ui.Run(() =>
+    {
+        var lists = new SharedLists();
+        using var env = new DesktopTestEnv(withPlugins: true, withUploadSource: true, sources: lists);
+        env.Plugins!.SetSettingsAsync("modit.source.github", new Dictionary<string, string> { ["repositories"] = "alex/our-mods" }).GetAwaiter().GetResult();
+        env.Plugins.SetSecret("modit.source.github", "token", "test-token");
+        env.Core.AddGame(env.Core.Integrations.GameTypes.Single(t => t.PluginId == "modit.game.generic"), "Test game", env.GameDir, "test-game");
+        env.Core.CreateProfile("test-game", "Party");
+        env.Core.InstallMod("test-game", env.MakeZip("Extra", ("extra.txt", "x")), "Extra", "1.0");
+
+        var page = new GameGroupViewModel(env.Services, GameGroupViewModel.SingleGamePrefix + "test-game");
+        void Share(Action<IReadOnlyList<SettingFieldViewModel>>? fill = null)
+        {
+            Ui.Wait(page.LoadAsync());
+            env.Dialogs.SettingsForms.Enqueue(fill ?? (_ => { }));
+            Ui.Wait(page.ShareModlistCommand.ExecuteAsync(page.Instances.Single(i => i.Name == "Party")));
+        }
+
+        string Shown(string key) => env.Dialogs.ShownForms[^1].Single(f => f.Key == key).Value;
+        Share();
+        Assert.Equal(("1.0.0", "Party", "1.0.0"), (Shown("version"), Shown("name"), lists.Latest));
+        Assert.Equal("Version 1.0.0", page.Instances.Single().VersionText);
+
+        env.Dialogs.Confirms.Enqueue(true);
+        Share();
+        Assert.Equal(("1.0.1", "1.0.1", "party"), (Shown("version"), lists.Latest, lists.Replaced));
+
+        // Not higher: refused, or friends would never be asked.
+        Share(fields => fields.Single(f => f.Key == "version").Text = "1.0.1");
+        Assert.Equal(("1.0.1", 2), (lists.Latest, lists.Posts));
+
+        // A friend shared 1.1.0 meanwhile: the next one is after that, and the warning says so.
+        lists.Latest = "1.1.0";
+        env.Dialogs.Choices.Enqueue(1); // asked to update when the page opens: not now
+        env.Dialogs.Confirms.Enqueue(false);
+        Share();
+        Assert.Equal(("1.1.1", 2), (Shown("version"), lists.Posts));
+        WaitUntil(() => env.Dialogs.ChooseMessages.Any(m => m.Contains("Version 1.1.0 of the shared modlist", StringComparison.Ordinal)));
+
+        // Community Modlists says which version you have.
+        Ui.Wait(page.LoadSharedAsync());
+        Assert.Contains("you have version 1.0.1", Assert.Single(page.SharedModlists).Details, StringComparison.Ordinal);
+
+        // The modlist's page: its version, that it was changed, and the update that's out (also after "Not now").
+        env.Core.AddModToProfile("test-game", "Party", "Extra");
+        var shell = new MainWindowViewModel(env.Services, new DialogHost());
+        var window = new MainWindow { DataContext = shell, Width = 1320, Height = 840 };
+        window.Show();
+        shell.OpenGame("test-game");
+        var ws = (GameWorkspaceViewModel)shell.CurrentPage!;
+        Ui.Wait(ws.LoadAsync());
+        WaitUntil(() => ws.HasModlistUpdate);
+        Assert.Equal(("Version 1.0.1 · changed", "Update to 1.1.0"), (ws.VersionText, ws.ModlistUpdateText));
+        Capture(window, "modlist-version");
+        AssertInteractiveControlsLabelled(window, "modlist version");
+        window.Close();
+        var tiles = new Window { Content = new GameGroupView { DataContext = page }, Width = 1100, Height = 800 };
+        Ui.Wait(page.LoadAsync());
+        tiles.Show();
+        Capture(tiles, "modlist-version-tile");
+        tiles.Close();
+
+        env.Dialogs.Confirms.Enqueue(true); // its own change goes
+        Ui.Wait(ws.UpdateModlistCommand.ExecuteAsync(null));
+        WaitUntil(() => !ws.HasModlistUpdate);
+        Assert.Equal("Version 1.1.0", ws.VersionText);
+        Assert.Empty(ws.Mods);
+
+        // Importing it while it's here asks: replace, copy or cancel (also when it was renamed here).
+        env.Dialogs.Choices.Enqueue(null);
+        Ui.Wait(page.LoadAsync());
+        Ui.Wait(page.LoadSharedAsync());
+        Ui.Wait(page.ImportSharedCommand.ExecuteAsync(page.SharedModlists.Single()));
+        Assert.Contains("Yours is version 1.1.0; this is version 1.1.0.", env.Dialogs.ChooseMessages[^1], StringComparison.Ordinal);
+        Assert.Single(env.Core.Library.ListProfiles(env.Core.ResolveInstallation("test-game").Id));
+        var host = new DialogHost();
+        var asking = new MainWindow { DataContext = new MainWindowViewModel(env.Services, host), Width = 1100, Height = 760 };
+        asking.Show();
+        var answer = host.ShowAsync(new DialogViewModel { Title = "Replace your modlist?", Message = env.Dialogs.ChooseMessages[^1], ConfirmText = "Continue", Options = ["Replace \"Party\"", "Make a copy"] });
+        Capture(asking, "modlist-replace");
+        host.Current!.CancelCommand.Execute(null);
+        Assert.Null(Ui.Wait(answer));
+        asking.Close();
+
+        // Another modlist can't take the name; one imported from it can be shared as its next version.
+        env.Core.CreateProfile("test-game", "Other");
+        Ui.Wait(page.LoadAsync());
+        env.Dialogs.SettingsForms.Enqueue(fields => fields.Single(f => f.Key == "name").Text = "party");
+        Ui.Wait(page.ShareModlistCommand.ExecuteAsync(page.Instances.Single(i => i.Name == "Other")));
+        Assert.Equal(2, lists.Posts);
+        env.Core.Follow("test-game", "Other", new ModIt.Core.FollowedModlist("modit.source.github", "party", "Party", "1.1.0"));
+        env.Dialogs.Choices.Enqueue(0);
+        env.Dialogs.Confirms.Enqueue(true);
+        Ui.Wait(page.ShareModlistCommand.ExecuteAsync(page.Instances.Single(i => i.Name == "Other")));
+        Assert.Equal(("1.1.1", 3, "party"), (lists.Latest, lists.Posts, lists.Replaced));
+    });
+
+    /// <summary>A repository with one shared modlist, "Party".</summary>
+    private sealed class SharedLists : ModIt.Core.IModSources
+    {
+        private byte[] _file = [];
+
+        public string? Latest { get; set; }
+
+        public string? Replaced { get; private set; }
+
+        public int Posts { get; private set; }
+
+        public IReadOnlyList<ModIt.Core.ModSourceInfo> SourcesFor(string gameKey) => [];
+
+        public IReadOnlyList<ModIt.Core.SourcePackage> Search(string sourcePluginId, string gameKey, string query, int limit, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
+            Latest is null ? [] : [new("party", "Party", "alex", null, Latest, 0, ["alex/our-mods"], false, false, null)];
+
+        public ModIt.Core.PublishedMod Publish(string sourcePluginId, string gameKey, ModIt.Core.ModToPublish mod, IProgress<ModIt.Installation.JobProgress>? progress, CancellationToken cancellationToken)
+        {
+            (Latest, Replaced, _file) = (mod.Version, mod.Replaces, File.ReadAllBytes(mod.ArchivePath));
+            Posts++;
+            return new ModIt.Core.PublishedMod("party", mod.Version, null);
+        }
+
+        public ModIt.Core.PackageRelease Resolve(string sourcePluginId, string gameKey, string packageId, string? version, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null) =>
+            new(packageId, version!, [], null);
+
+        public string Download(string sourcePluginId, string gameKey, ModIt.Core.PackageRelease release, string targetDirectory, IProgress<ModIt.Installation.JobProgress>? progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? context = null)
+        {
+            var path = Path.Combine(targetDirectory, "party.mwlist");
+            File.WriteAllBytes(path, _file);
+            return path;
+        }
+
+        public ModIt.Core.ForeignProfile ReadForeignProfile(string sourcePluginId, string gameKey, string folder, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
     private sealed class Uploads : ModIt.Core.IModSources
     {
         private readonly Dictionary<string, string> _latest = new() { ["Patpack"] = "1.3.3", ["Patpack Extra"] = "7.0", ["Other"] = "0.9" };

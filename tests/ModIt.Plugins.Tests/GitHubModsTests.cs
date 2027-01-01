@@ -296,6 +296,42 @@ public sealed class GitHubModsTests : IAsyncDisposable
         Assert.Equal(friend, mine); // same mods, versions and order; Old Mod is out
         Assert.Equal("2026.12.21-0900", core.FollowedBy("mygame", "Mine")!.Version);
         Assert.Empty(core.ModlistUpdates(fresh: true));
+
+        // Its version is the shared one, until mods are changed here.
+        Assert.Equal("Version 2026.12.21-0900", core.ModlistVersionOf("mygame", "Mine")!.Text);
+        core.SetModEnabled("mygame", "Mine", "cool-mod", false);
+        Assert.Equal("Version 2026.12.21-0900 · changed", core.ModlistVersionOf("mygame", "Mine")!.Text);
+
+        // Shared from here as the next version: whoever shared the earlier one is asked to update too, and is then the same.
+        Assert.Null(core.ModlistVersionOf("mygame", "Friend")); // shared above without ModIt's page
+        core.RecordShared("mygame", "Friend", new SharedModlist(Source, "alex/our-mods", "party", "Party", "2026.12.21-0900"));
+        Assert.False(core.ModlistVersionOf("mygame", "Friend")!.Changed);
+        Assert.Empty(core.ModlistUpdates(fresh: true));
+        var v3 = Path.Combine(_root, "party-3.mwlist");
+        core.Modlists.Export("mygame", "Mine", v3, "Party");
+        core.Sources.Publish(Source, key, new ModToPublish(v3, "Party", "2026.12.22-0900", null) { FileType = "modlist", Replaces = "party" }, null, CancellationToken.None);
+        core.RecordShared("mygame", "Mine", new SharedModlist(Source, "alex/our-mods", "party", "Party", "2026.12.22-0900"));
+        Assert.Equal("Version 2026.12.22-0900", core.ModlistVersionOf("mygame", "Mine")!.Text);
+        update = Assert.Single(core.ModlistUpdates(fresh: true));
+        Assert.Equal(("Friend", "2026.12.21-0900", "2026.12.22-0900"), (update.ProfileName, update.Followed.Version, update.NewVersion));
+        Assert.True(core.UpdateFollowedModlist(update).Complete);
+        Assert.Equal("Version 2026.12.22-0900", core.ModlistVersionOf("mygame", "Friend")!.Text);
+        Assert.False(core.Library.ListProfileMods(core.ResolveProfile("mygame", "Friend").Id).Single(m => m.ModName == "cool-mod").Enabled);
+        Assert.Empty(core.ModlistUpdates(fresh: true));
+    }
+
+    [Theory]
+    [InlineData(null, "1.0.0")]
+    [InlineData("1.0.0", "1.0.1")]
+    [InlineData("1.9", "1.10")]
+    [InlineData("first", "first.1")]
+    [InlineData("2026.12.21-0900", "2026.12.31-1405")] // dates go on: 1.0.0 would be lower
+    [InlineData("2026.12.31-1405", "2026.12.31-1405.1")] // again in the same minute
+    public void TheNextVersionOfASharedModlist_IsAlwaysHigher(string? last, string expected)
+    {
+        var next = UploadVersions.NextForModlist(last, new DateTime(2026, 12, 31, 14, 5, 0));
+        Assert.Equal(expected, next);
+        Assert.True(last is null || LooseVersion.Newer(last, next) == next);
     }
 
     [Fact]

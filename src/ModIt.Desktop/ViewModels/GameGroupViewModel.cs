@@ -93,7 +93,7 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
             var core = Services.Core;
             var found = SingleGameId is { } id ? GameQueries.ModlistsOf(core, id) : GameQueries.Summaries(core).Where(g => g.GroupKey == TypeKey).ToList();
             // Which were shared before: sharing one again updates it.
-            return found.Select(g => (g.ProfileName ?? g.ActiveProfile) is { } p ? g with { SharedAs = core.SharedAs(g.GameId, p) } : g).ToList();
+            return found.Select(g => (g.ProfileName ?? g.ActiveProfile) is { } p ? g with { SharedAs = core.SharedAs(g.GameId, p), Version = core.ModlistVersionOf(g.GameId, p) } : g).ToList();
         });
         Instances.Clear();
         foreach (var g in all)
@@ -113,7 +113,15 @@ public sealed partial class GameGroupViewModel(AppServices services, string type
         // A followed shared modlist of this game with a newer version: offered once per version per session.
         if (Instances.Count > 0)
         {
-            _ = UpdatePrompts.OfferModlistUpdatesAsync(Services, SingleGameId);
+            _ = OfferModlistUpdatesAsync();
+        }
+    }
+
+    private async Task OfferModlistUpdatesAsync()
+    {
+        if (await UpdatePrompts.OfferModlistUpdatesAsync(Services, SingleGameId) > 0)
+        {
+            await LoadAsync(); // the tiles show the new version
         }
     }
 
@@ -265,9 +273,20 @@ internal static class GameAdding
             name = $"{baseName} {i}";
         }
 
-        if (!await services.Dialogs.ConfirmAsync($"Create \"{name}\"?",
-                $"{pack.Format}: {pack.Mods.Count} mod(s).\n\n{string.Join("\n\n", pack.Notes.Take(4))}\n\nModIt will make it a new modlist and install its mods.".Replace("\n\n\n\n", "\n\n", StringComparison.Ordinal),
-                "Create"))
+        string? replace = null;
+        if (existing.FirstOrDefault(e => string.Equals(e, pack.Name ?? Path.GetFileNameWithoutExtension(path), StringComparison.OrdinalIgnoreCase)) is { } same)
+        {
+            if (await GameGroupViewModel.AskToReplaceAsync(services, same, name) is not { } replaces)
+            {
+                return false;
+            }
+
+            replace = replaces ? same : null;
+        }
+
+        if (!await services.Dialogs.ConfirmAsync(replace is null ? $"Create \"{name}\"?" : $"Replace \"{replace}\"?",
+                $"{pack.Format}: {pack.Mods.Count} mod(s).\n\n{string.Join("\n\n", pack.Notes.Take(4))}\n\n{(replace is null ? "ModIt will make it a new modlist and install its mods." : $"Its mods take the place of the ones in \"{replace}\".")}".Replace("\n\n\n\n", "\n\n", StringComparison.Ordinal),
+                replace is null ? "Create" : "Replace"))
         {
             return false;
         }
@@ -275,6 +294,11 @@ internal static class GameAdding
         var outcome = await services.Jobs.Run($"Import {name}", (core, progress, ct) => core.Modlists.ImportForeignProfile(gameId, source.PluginId, pack, name, progress, ct));
         if (outcome.Succeeded)
         {
+            if (replace is not null && outcome.Value is { } result)
+            {
+                name = await GameGroupViewModel.FinishReplacingAsync(services, gameId, replace, name, result);
+            }
+
             services.Navigator.OpenGame(gameId, name);
         }
 

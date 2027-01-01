@@ -3,6 +3,20 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-31 · Modlist versions
+Version: 0.8.0-alpha
+Summary: Shared modlists now have versions like mods do, so you and your friends can stay on the same one.
+
+### New Features
+- Modlist Versions: A shared modlist's page and tile show its version, and say when your copy was changed since.
+- Update Button: When a newer version is out, update from the modlist's page at any time, even after choosing Not now.
+- Share A Friend's Modlist: Changed a modlist you imported? Share it as the next version for everyone who has it.
+- Replace Or Copy: Importing a modlist you already have asks whether to replace it, make a copy, or cancel.
+
+### Improvements
+- Next Version Suggested: Sharing starts at 1.0.0 and then suggests the next version, which must be higher than the last.
+- Everyone Is Asked: Whoever shared a modlist first is now also asked to update when a friend shares a newer version.
+
 ## 2026-12-31 · Deploy progress
 Version: 0.8.0-alpha
 Summary: Deploying a modlist now shows a progress bar on its page, so you can see how far it is.

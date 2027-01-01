@@ -401,16 +401,28 @@ added from files on your PC are listed (**Copy list**) and nothing is shared unt
 or remove them. A modlist you shared before shows **Update Modlist**: updating replaces the shared version in the same
 repository, after a warning that this can't be undone and that what you upload is final for that version.
 
+**Versions.** Shared modlists have versions like mods, so everyone can be on the same one. The first is 1.0.0, and each
+update suggests the next (a modlist that had a date for its version goes on with dates). Updates must have a higher
+version and keep the name, or friends wouldn't be asked to update. The version shows on the modlist's page and tile, with
+**changed** when its mods, their versions, order or on/off switches aren't the shared version's any more. If a friend
+shared a newer version than yours, ModIt warns you before you replace it. A modlist you imported can be shared as its next
+version too (with a token for that repository), or as a new modlist.
+
 **Community Modlists** lists what was shared for this game in your repositories; **Import** gets one. **Import…** asks
 what you're importing: a modlist file (`.mwlist`) someone sent you, another manager's pack (a CurseForge modpack for
 Minecraft, an r2modman profile for R.E.P.O.), or for Minecraft an instance folder you already have.
 
 **Updates.** A modlist imported from Community Modlists keeps following the shared one. When it's shared again with a
-newer version, ModIt asks whether to update your copy: when ModIt starts, every 30 minutes while it's open, and when
+newer version, ModIt asks whether to update your copy (also if you shared it first and a friend updated it): when ModIt starts, every 30 minutes while it's open, and when
 you open the game's page. **Update now** installs, updates or takes out mods to match, in its order; deploy afterwards.
+After **Not now**, the modlist's page keeps an **Update to …** button.
 When you open a modlist and newer versions of its mods are out (including updates friends uploaded), ModIt asks too:
 **Update all** installs them in place. Each new version is asked about once per session; **Check for updates** on the
 Mods page asks the sites again and shows the question whenever there's something to update.
+
+Importing a modlist you already have (the same shared one, or one with its name) asks first. **Replace** makes yours the
+same as the imported one: its mods are installed, updated or taken out to match, and its folder and saves stay. **Make a
+copy** adds it next to yours. If some mods can't be installed, yours isn't replaced, and cancelling puts it back as it was.
 
 Importing starts at once: the new modlist appears as a tile with a progress bar. Point at it and click **Cancel import**
 to stop; everything it made is removed, including the files it downloaded (files you already had stay). For Minecraft

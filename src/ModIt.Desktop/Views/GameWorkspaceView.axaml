@@ -57,6 +57,10 @@
               <Border Classes="chip" Background="#33FFFFFF" IsVisible="{Binding HasSettings}">
                 <TextBlock Text="{Binding SettingsSummary}" Foreground="White" />
               </Border>
+              <Border Classes="chip" Background="#33FFFFFF" IsVisible="{Binding VersionText, Converter={x:Static ObjectConverters.IsNotNull}}"
+                      ToolTip.Tip="{Binding VersionTip}">
+                <TextBlock Text="{Binding VersionText}" Foreground="White" />
+              </Border>
             </StackPanel>
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Bottom">
@@ -122,13 +126,15 @@
     <Border DockPanel.Dock="Top" Padding="32,14,32,0">
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12,0,0,0">
-          <Border Classes="chip success" IsVisible="{Binding SelectedProfileIsDeployed}">
+          <Button Classes="primary" Content="{Binding ModlistUpdateText}" Command="{Binding UpdateModlistCommand}" IsVisible="{Binding HasModlistUpdate}" Padding="12,4" MinHeight="28" Margin="0,0,0,4"
+                  ToolTip.Tip="Installs, updates or takes out mods to match the shared modlist's newest version" />
+          <Border Classes="chip success" VerticalAlignment="Center" IsVisible="{Binding SelectedProfileIsDeployed}">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <PathIcon Data="{StaticResource IconCheck}" Foreground="{DynamicResource SuccessBrush}" />
               <TextBlock Text="Deployed" />
             </StackPanel>
           </Border>
-          <Border Classes="chip warning" IsVisible="{Binding HasPendingChanges}">
+          <Border Classes="chip warning" VerticalAlignment="Center" IsVisible="{Binding HasPendingChanges}">
             <TextBlock Text="{Binding PendingChip}" />
           </Border>
         </StackPanel>

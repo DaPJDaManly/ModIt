@@ -1304,7 +1304,7 @@ public sealed partial class ModItApp
     public SharedModlist? SharedAs(string gameId, string profileName) =>
         ReadShared().GetValueOrDefault(ResolveProfile(gameId, profileName).Uid);
 
-    /// <summary>Remembers where a modlist was shared (replacing what was remembered before).</summary>
+    /// <summary>Remembers where a modlist was shared (replacing what was remembered before), and which version it now is.</summary>
     public void RecordShared(string gameId, string profileName, SharedModlist shared)
     {
         var all = ReadShared();
@@ -1312,6 +1312,7 @@ public sealed partial class ModItApp
         var temp = SharedFile + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(all));
         File.Move(temp, SharedFile, overwrite: true);
+        Follow(gameId, profileName, new FollowedModlist(shared.Source, shared.PackageId, shared.Name, shared.Version));
     }
 
     /// <summary>The mod came from a mod source that's available, so its version can be changed from there.</summary>

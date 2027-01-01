@@ -237,6 +237,7 @@ public sealed class DesktopTestEnv : IDisposable
                     ? [Path.Combine(AppContext.BaseDirectory, "plugins"), Path.Combine(AppContext.BaseDirectory, "samples")]
                     : [Path.Combine(AppContext.BaseDirectory, "plugins")],
                 Sandbox = new AppContainerSandbox(),
+                Secrets = new ModIt.Platform.InMemorySecretStore(),
             });
             Plugins.InstallBundledAndDiscover();
             integrations = new ModIt.Plugins.Host.PluginGameIntegrations(Plugins);

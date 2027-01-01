@@ -365,10 +365,51 @@ public sealed class BrowseAndPlayTests : IDisposable
         Assert.Equal([Services.UiSound.ModlistImported], _sounds.Played); // once for the whole list, never per mod
         Assert.Equal(["Test-Lib", "Test-Main"], _core.Library.ListProfileMods(_core.ResolveProfile("tg", "Shared setup").Id).Select(m => m.ModName));
 
-        // The same list again gets a name of its own.
-        _dialogs.Files.Enqueue(file);
-        await page.ImportModlistFileCommand.ExecuteAsync(null);
-        Assert.NotNull(_core.Library.FindProfile(_core.ResolveInstallation("tg").Id, "Shared setup 2"));
+        // The same list again: it asks. Cancel changes nothing, and a copy gets a name of its own.
+        var shared = _core.ResolveProfile("tg", "Shared setup");
+        int Count() => _core.Library.ListProfiles(shared.InstallationId).Count;
+        async Task ImportAgain(int? choice)
+        {
+            _dialogs.Files.Enqueue(file);
+            _dialogs.Choices.Clear(); // with one kind of import, "what are you importing" was never asked
+            _dialogs.Choices.Enqueue(choice);
+            await page.ImportModlistFileCommand.ExecuteAsync(null);
+        }
+
+        await ImportAgain(null);
+        Assert.Equal(2, Count());
+        Assert.Contains("already have a modlist called \"Shared setup\"", _dialogs.ChooseMessages[^1], StringComparison.Ordinal);
+        await ImportAgain(1);
+        Assert.NotNull(_core.Library.FindProfile(shared.InstallationId, "Shared setup 2"));
+
+        // Replaced in place: the same modlist (its folder and what's in it stay) with exactly the list's mods, versions and order.
+        _core.ChangeModVersion("tg", "Shared setup", "Test-Main", "1.1.0");
+        _core.RemoveModFromProfile("tg", "Shared setup", "Test-Lib");
+        _core.InstallMod("tg", MakeExtra(), "Extra", "1.0.0", ModIt.Installation.InstallPlan.Everything("game"));
+        _core.AddModToProfile("tg", "Shared setup", "Extra");
+        string Mods() => string.Join(", ", _core.Library.ListProfileMods(shared.Id).Select(m => $"{m.ModName} {m.Version}"));
+        var before = Mods();
+        Assert.Equal("Test-Main 1.1.0, Extra 1.0.0", before);
+
+        // Cancelled on the way: as it was.
+        using (var cts = new CancellationTokenSource())
+        {
+            var list = ModIt.Modlists.ModlistFile.Read(file);
+            var stop = new CancelAfterFirst(cts);
+            Assert.ThrowsAny<OperationCanceledException>(() => _core.ReplaceWithImport("tg", "Shared setup", _core.Modlists.Preview(list), null, stop, cts.Token));
+            Assert.Equal(before, Mods());
+        }
+
+        await ImportAgain(0);
+        Assert.Equal(3, Count());
+        Assert.Equal(shared.Id, _core.ResolveProfile("tg", "Shared setup").Id);
+        Assert.Equal("Test-Lib 2.0.0, Test-Main 1.0.0", Mods());
+
+        // Another manager's import replaces it only once all of its mods are in; the import itself doesn't stay.
+        _core.CreateProfile("tg", "Fresh");
+        _core.AddModToProfile("tg", "Fresh", "Extra");
+        _core.ReplaceWithModlist("tg", "Shared setup", "Fresh");
+        Assert.Equal(("Extra 1.0.0", 3), (Mods(), Count()));
 
         // Before sharing, every mod must be downloadable by friends: one added from a file isn't.
         Assert.Empty(_core.Modlists.NotDownloadable("tg", "Main"));
@@ -394,6 +435,27 @@ public sealed class BrowseAndPlayTests : IDisposable
         Assert.True(page.IsSharing);
         await page.OpenInstanceCommand.ExecuteAsync(page.Instances[0]); // in share mode, choosing a modlist shares it
         Assert.False(page.IsSharing);
+    }
+
+    private string MakeExtra()
+    {
+        var path = Path.Combine(_root, "Extra-1.0.0.zip");
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        using var w = new StreamWriter(zip.CreateEntry("extra.txt").Open());
+        w.Write("extra");
+        return path;
+    }
+
+    /// <summary>Cancels once the second mod is reached, when the first is changed already.</summary>
+    private sealed class CancelAfterFirst(CancellationTokenSource cts) : IProgress<JobProgress>
+    {
+        public void Report(JobProgress value)
+        {
+            if (value is { Stage: "update", Current: 2 })
+            {
+                cts.Cancel();
+            }
+        }
     }
 
     private static async Task WaitUntil(Func<bool> condition)
