@@ -35,6 +35,9 @@ public sealed partial class JobItem : ObservableObject
 
     public bool HasSource => !string.IsNullOrEmpty(Source);
 
+    /// <summary>The game this deploys a modlist for: its pages show the progress.</summary>
+    public string? DeploysGame { get; internal set; }
+
     public DateTime Started { get; }
 
     [ObservableProperty]
@@ -59,6 +62,10 @@ public sealed partial class JobItem : ObservableObject
 
     [ObservableProperty]
     public partial string? Message { get; set; }
+
+    /// <summary>How far the current step is, e.g. "1,200 of 5,000"; null when that isn't known.</summary>
+    [ObservableProperty]
+    public partial string? CountText { get; set; }
 
     /// <summary>Size and speed while downloading, e.g. "3.1 MB of 12 MB · 2.4 MB/s".</summary>
     [ObservableProperty]
@@ -92,6 +99,12 @@ public sealed partial class JobItem : ObservableObject
         "resolve" => "Resolving dependencies",
         "upload" => "Uploading",
         "extract" => "Extracting",
+        "prepare" => "Checking mods",
+        "modlist-folder" => "Making the modlist's game folder",
+        "deploy" => "Deploying files",
+        "purge" => "Restoring the game's own files",
+        "rollback" => "Undoing",
+        "finish" => "Finishing",
         null or "" => "Working",
         var s => char.ToUpperInvariant(s[0]) + s[1..],
     };
@@ -118,6 +131,7 @@ public sealed partial class JobItem : ObservableObject
         Stage = p.Stage;
         IsIndeterminate = p.Total <= 0;
         Percent = p.Total > 0 ? 100.0 * p.Current / p.Total : 0;
+        CountText = p.Total > 0 && p.Stage != "download" ? $"{p.Current:N0} of {p.Total:N0}" : null;
         if (p.Stage == "download")
         {
             var now = DateTime.UtcNow;
@@ -205,6 +219,17 @@ public sealed partial class JobsViewModel(ModItApp core, NotificationsViewModel 
         OnPropertyChanged(nameof(CompletedCount));
         OnPropertyChanged(nameof(ProblemCount));
     }
+
+    /// <summary>Deploys a modlist; <paramref name="started"/> gets the job, for a page to show its progress.</summary>
+    public Task<JobOutcome<DeploymentReport>> Deploy(string gameId, string modlist, Action<JobItem> started) =>
+        Run($"Deploy {modlist}", (app, progress, ct) => app.Deploy(gameId, modlist, progress, ct), started: job =>
+        {
+            job.DeploysGame = gameId;
+            started(job);
+        });
+
+    /// <summary>The deploy running for a game, also one started on another page.</summary>
+    public JobItem? Deploying(string gameId) => Active.FirstOrDefault(j => j.IsRunning && j.DeploysGame == gameId);
 
     public async Task<JobOutcome<T>> Run<T>(string title, Func<ModItApp, IProgress<JobProgress>, CancellationToken, T> work, bool notifySuccess = false, string? source = null,
         Action<JobItem>? started = null)

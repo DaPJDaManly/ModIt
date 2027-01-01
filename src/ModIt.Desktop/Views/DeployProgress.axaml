@@ -1,0 +1,18 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:s="using:ModIt.Desktop.Services"
+             x:Class="ModIt.Desktop.Views.DeployProgress"
+             x:DataType="s:JobItem"
+             IsVisible="{Binding IsRunning, FallbackValue=False}">
+  <!-- What a deploy is doing now and how far it is; only there while it runs. -->
+  <Border Classes="surface" Padding="16,12">
+    <StackPanel Spacing="8">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="{Binding StageText}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+        <TextBlock Grid.Column="1" Classes="muted" Text="{Binding CountText}" Margin="16,0,0,0" />
+      </Grid>
+      <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}" IsIndeterminate="{Binding IsIndeterminate}"
+                   AutomationProperties.Name="Deploy progress" />
+    </StackPanel>
+  </Border>
+</UserControl>

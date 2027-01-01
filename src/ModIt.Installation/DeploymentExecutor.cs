@@ -44,7 +44,7 @@ public sealed class DeploymentExecutor(
         {
             try
             {
-                Rollback(txn.Uid);
+                Rollback(txn.Uid, progress);
             }
             catch (Exception rollbackError)
             {
@@ -115,6 +115,16 @@ public sealed class DeploymentExecutor(
             .GroupBy(o => o.Target, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.MaxBy(o => o.Seq)!, StringComparer.OrdinalIgnoreCase);
 
+        // Told as files are placed (not only per batch, or a small deploy with large files would seem stuck), about 200 times.
+        var stage = txn.Kind == "purge" ? "purge" : "deploy";
+        var done = 0;
+        var step = Math.Max(1, pending.Count / 200);
+        var gate = new Lock();
+        if (pending.Count > 0)
+        {
+            progress?.Report(new JobProgress(stage, 0, pending.Count));
+        }
+
         for (var start = 0; start < pending.Count; start += BatchSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -132,6 +142,13 @@ public sealed class DeploymentExecutor(
                 var skipped = !(possiblyPerformed.Contains(op.Seq) && SuccessorAlreadyApplied(op, lastFileOp)) && Perform(txn, op, report);
                 op.State = skipped ? OpStates.Skipped : OpStates.Done;
                 _crash.Checkpoint("op-performed", op.Seq);
+                lock (gate) // in order, though files are placed in parallel
+                {
+                    if (++done % step == 0 || done == pending.Count)
+                    {
+                        progress?.Report(new JobProgress(stage, done, pending.Count));
+                    }
+                }
             }
 
             var i = 0;
@@ -155,7 +172,6 @@ public sealed class DeploymentExecutor(
             }
 
             journal.UpdateOps(batch);
-            progress?.Report(new JobProgress("deploy", Math.Min(start + BatchSize, pending.Count), pending.Count));
         }
     }
 

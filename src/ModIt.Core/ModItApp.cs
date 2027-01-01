@@ -2141,6 +2141,7 @@ public sealed partial class ModItApp
         using var _ = InstallationLock.Acquire(Paths, installation.Uid, LockTimeout);
         EnsureNoInterrupted(installation);
 
+        progress?.Report(new JobProgress("prepare", 0, 0));
         EnsureStoredFiles(p);
         var files = Library.GetProfileFiles(p.Id);
         var corrupt = files.Select(f => f.File.StagingId).Distinct().Select(Library.GetStaging).Where(s => s.State != "ready").ToList();
@@ -2157,6 +2158,7 @@ public sealed partial class ModItApp
 
         // Where this modlist plays from: its own copy of the game folder (made now if needed) when the game uses them.
         (installation, var fresh) = PrepareModlistFolder(installation, p, progress, cancellationToken);
+        progress?.Report(new JobProgress("prepare", 0, 0));
         var (desired, _, generated) = BuildDesired(gameId, installation, p, stageGenerated: true, cancellationToken);
         var force = fresh ? desired.Select(d => (d.RootId, d.PathKey)).ToHashSet() : null; // a new copy has none of them yet
         var report = Run(installation, p, "deploy", desired, p.Strategy, force, progress, cancellationToken);
@@ -2166,6 +2168,7 @@ public sealed partial class ModItApp
         }
 
         // The modlist folder stays whole (e.g. one from before this layout) and keeps what this deploy generated for it.
+        progress?.Report(new JobProgress("finish", 0, 0));
         var game = Library.GetGame(installation.GameId);
         EnsureModlistDirectory(game, installation, p, gameCopy: false, null, cancellationToken);
         KeepProfileFiles(game, installation, p);

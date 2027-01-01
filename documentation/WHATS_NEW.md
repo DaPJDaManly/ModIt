@@ -3,6 +3,13 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2026-12-31 · Deploy progress
+Version: 0.8.0-alpha
+Summary: Deploying a modlist now shows a progress bar on its page, so you can see how far it is.
+
+### Improvements
+- Deploy Progress Bar: See what a deploy is doing and how many files are left, on every tab and on the Tools page.
+
 ## 2026-12-30 · Damaged mods named
 Version: 0.8.0-alpha
 Summary: A modlist still opens when a mod's files were removed outside ModIt, for example by an antivirus.

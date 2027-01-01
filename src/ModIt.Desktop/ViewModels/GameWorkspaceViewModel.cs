@@ -2358,6 +2358,35 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     [NotifyCanExecuteChangedFor(nameof(DeployCommand), nameof(PurgeCommand), nameof(VerifyCommand))]
     public partial bool IsBusy { get; set; }
 
+    /// <summary>The deploy whose progress the page shows while it runs.</summary>
+    [ObservableProperty]
+    public partial JobItem? Deploying { get; set; }
+
+    /// <summary>A deploy started before this page was opened (e.g. after going to another page and back) shows here too.</summary>
+    private void FollowRunningDeploy()
+    {
+        if (Deploying is { IsRunning: true } || Services.Jobs.Deploying(_gameId) is not { } job)
+        {
+            return;
+        }
+
+        Deploying = job;
+        IsBusy = true;
+        job.PropertyChanged += Finished;
+
+        async void Finished(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName != nameof(JobItem.State))
+            {
+                return;
+            }
+
+            job.PropertyChanged -= Finished;
+            IsBusy = false;
+            await LoadAsync();
+        }
+    }
+
     private bool _suppressProfileReload;
 
     /// <summary>
@@ -2384,6 +2413,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
     public override async Task LoadAsync()
     {
         CollapseRows();
+        FollowRunningDeploy();
         var data = await Task.Run(() =>
         {
             var core = Services.Core;
@@ -2730,7 +2760,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
         IsBusy = true;
         try
         {
-            var outcome = await Services.Jobs.Run($"Deploy {profile.Name}", (core, progress, ct) => core.Deploy(_gameId, profile.Name, progress, ct));
+            var outcome = await Services.Jobs.Deploy(_gameId, profile.Name, job => Deploying = job);
             if (outcome.Succeeded && outcome.Value is { } r)
             {
                 ReportDeployment($"Deployed \"{profile.Name}\"", r);

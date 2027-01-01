@@ -542,7 +542,7 @@ internal static class GameAdding
             if (pack is { } p)
             {
                 imported = core.Modlists.ImportForeignProfile(gameId, p.SourceId, p.Pack, "Main", progress, ct);
-                core.Deploy(gameId, "Main");
+                core.Deploy(gameId, "Main", progress, ct);
             }
 
             return (setup, imported);

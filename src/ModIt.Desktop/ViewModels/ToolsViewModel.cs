@@ -281,6 +281,10 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
         }
     }
 
+    /// <summary>The deploy before a tool runs, whose progress the page shows while it runs.</summary>
+    [ObservableProperty]
+    public partial JobItem? Deploying { get; set; }
+
     [RelayCommand]
     private void Back()
     {
@@ -326,7 +330,7 @@ public sealed partial class ToolsViewModel(AppServices services, string gameId, 
             return false;
         }
 
-        var outcome = await Services.Jobs.Run($"Deploy {modlist}", (core, progress, ct) => core.Deploy(GameId, modlist, progress, ct));
+        var outcome = await Services.Jobs.Deploy(GameId, modlist, job => Deploying = job);
         if (!outcome.Succeeded)
         {
             return false;

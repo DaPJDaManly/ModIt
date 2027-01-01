@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ModIt.Desktop.ViewModels"
+             xmlns:v="using:ModIt.Desktop.Views"
              x:Class="ModIt.Desktop.Views.ToolsView"
              x:DataType="vm:ToolsViewModel">
   <ScrollViewer>
@@ -37,6 +38,8 @@
           <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="caption" Text="{Binding ModlistNote}" TextWrapping="Wrap" Margin="0,10,0,0" />
         </Grid>
       </Border>
+
+      <v:DeployProgress DataContext="{Binding Deploying}" />
 
       <Border Classes="callout warning" IsVisible="{Binding HasStatus}">
         <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />

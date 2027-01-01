@@ -22,6 +22,40 @@ public sealed class EngineTests : IDisposable
 
     private ModItApp App => _env.App;
 
+    /// <summary>A deploy says what it's doing and counts its files as they're placed, always forwards, up to the last one.</summary>
+    [Fact]
+    public void Deploy_AndPurge_ReportHowFarTheyAre()
+    {
+        _env.InstallMod("Many", Enumerable.Range(0, 600).ToDictionary(i => $"Data/many/{i}.txt", i => $"{i}"));
+        App.CreateProfile(TestEnv.GameId, "p");
+        App.AddModToProfile(TestEnv.GameId, "p", "Many");
+
+        var told = new Told();
+        App.Deploy(TestEnv.GameId, "p", told);
+        Assert.Equal(["prepare", "deploy", "finish"], told.Steps.Select(s => s.Stage).Distinct());
+        AssertCounts(told.Steps.Where(s => s.Stage == "deploy").ToList());
+
+        told = new Told();
+        App.Purge(TestEnv.GameId, told);
+        AssertCounts(told.Steps.Where(s => s.Stage == "purge").ToList());
+
+        static void AssertCounts(List<JobProgress> steps)
+        {
+            Assert.InRange(steps.Count, 50, 400); // often enough to see it move, without flooding the page
+            Assert.Equal(0, steps[0].Current);
+            Assert.Equal(steps[^1].Total, steps[^1].Current);
+            Assert.True(steps[0].Total >= 600);
+            Assert.Equal(steps.Select(s => s.Current).Order(), steps.Select(s => s.Current));
+        }
+    }
+
+    private sealed class Told : IProgress<JobProgress>
+    {
+        public List<JobProgress> Steps { get; } = [];
+
+        public void Report(JobProgress value) => Steps.Add(value);
+    }
+
     [Fact]
     public void DeployThenPurge_RestoresByteIdenticalBaseline()
     {

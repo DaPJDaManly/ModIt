@@ -115,6 +115,9 @@
       </Grid>
     </Panel>
 
+    <!-- A deploy's progress, on every tab -->
+    <v:DeployProgress DockPanel.Dock="Top" Margin="32,16,32,0" DataContext="{Binding Deploying}" />
+
     <!-- ============================================================ Tabs, and the modlist's deploy state -->
     <Border DockPanel.Dock="Top" Padding="32,14,32,0">
       <Grid ColumnDefinitions="*,Auto">

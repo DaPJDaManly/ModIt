@@ -97,6 +97,55 @@ public sealed class RenderingTests : IDisposable
         window.Close();
     });
 
+    /// <summary>A running deploy's progress shows on the modlist's page, also when the page is opened again meanwhile, and goes at the end.</summary>
+    [Fact]
+    public Task Deploy_ShowsItsProgress_OnTheModlistPage() => Ui.Run(() =>
+    {
+        var gameId = Seed();
+        var shell = new MainWindowViewModel(_env.Services, new DialogHost());
+        var window = new MainWindow { DataContext = shell, Width = 1320, Height = 840 };
+        window.Show();
+        shell.OpenGame(gameId);
+        var ws = (GameWorkspaceViewModel)shell.CurrentPage!;
+        Ui.Wait(ws.LoadAsync());
+        DeployProgress? Shown() => window.GetVisualDescendants().OfType<DeployProgress>().SingleOrDefault(p => p.IsEffectivelyVisible);
+        Assert.Null(Shown());
+        Ui.Wait(ws.DeployCommand.ExecuteAsync(null));
+        Assert.Equal(("Deploy Main", JobState.Succeeded, gameId), (ws.Deploying!.Title, ws.Deploying.State, ws.Deploying.DeploysGame));
+        Ui.Pump(TimeSpan.FromMilliseconds(50));
+        Assert.Null(Shown());
+
+        // One that's partway, started before the page was opened.
+        using var go = new ManualResetEventSlim();
+        var running = _env.Services.Jobs.Run("Deploy Main", (_, progress, _) =>
+        {
+            progress.Report(new ModIt.Installation.JobProgress("prepare", 0, 0));
+            go.Wait();
+        }, started: job => job.DeploysGame = gameId);
+        shell.OpenGame(gameId);
+        ws = (GameWorkspaceViewModel)shell.CurrentPage!;
+        Ui.Wait(ws.LoadAsync());
+        WaitUntil(() => ws.Deploying is { Stage: "prepare" });
+        Assert.True(ws.Deploying!.IsIndeterminate);
+        Assert.False(ws.DeployCommand.CanExecute(null));
+        Assert.NotNull(Shown());
+        ws.Deploying.Report(new ModIt.Installation.JobProgress("deploy", 1234, 5000));
+        Capture(window, "deploy-progress");
+        AssertInteractiveControlsLabelled(window, "deploy progress");
+        Assert.Equal(("Deploying files", "1234 of 5000"), (ws.Deploying.StageText, ws.Deploying.CountText!.Replace(",", "", StringComparison.Ordinal)));
+        Assert.Equal(24.68, Shown()!.GetVisualDescendants().OfType<ProgressBar>().Single().Value, 2);
+        ws.SelectedSection = ws.Sections.First(s => s.Kind == "mods");
+        window.Width = 1024;
+        window.Height = 700;
+        Capture(window, "deploy-progress-mods-small");
+        Assert.NotNull(Shown());
+
+        go.Set();
+        Ui.Wait(running);
+        WaitUntil(() => Shown() is null && ws.DeployCommand.CanExecute(null));
+        window.Close();
+    });
+
     /// <summary>The Mods tab's INI files and the popup that edits one: ready to type, asks before losing changes, Ctrl+S saves.</summary>
     [Fact]
     public Task IniFiles_Render_AndEditInAPopup() => Ui.Run(() =>
