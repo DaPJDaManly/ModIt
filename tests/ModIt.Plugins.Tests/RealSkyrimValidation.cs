@@ -82,7 +82,7 @@ public sealed class RealSkyrimValidation : IAsyncDisposable
             Assert.DoesNotContain(preview.Generated.Diagnostics, d => d.Code is "SKY-MISSING-MASTER" or "SKY-MASTER-ORDER" or "SKY-BAD-PLUGIN");
             Assert.True(order.IndexOf("ModItValidationLight.esl") < order.IndexOf("ModItValidation.esp"), "light master before the regular plugin");
 
-            var report = core.Deploy("skyrimse", "Validation");
+            var report = core.DeployAndSettle("skyrimse", "Validation");
             log.AppendLine($"Deploy: {report.Linked} linked, {report.Copied} copied, {report.BackedUp} backed up, fallbacks {report.HardlinkFallbacks.Count}; warnings: {string.Join(" | ", report.Warnings)}");
 
             var esp = Path.Combine(game!, "Data", "ModItValidation.esp");
@@ -97,7 +97,7 @@ public sealed class RealSkyrimValidation : IAsyncDisposable
             Assert.Contains("ModItValidation.esp", active);
             Assert.Contains("ModItValidationLight.esl", active);
 
-            Assert.True(core.Deploy("skyrimse", "Validation").NoChanges, "redeploy should be a no-op");
+            Assert.True(core.DeployAndSettle("skyrimse", "Validation").NoChanges, "redeploy should be a no-op");
         }
         finally
         {

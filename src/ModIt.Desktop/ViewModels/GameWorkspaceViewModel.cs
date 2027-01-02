@@ -973,9 +973,9 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             if (choice == 0)
             {
                 await DeployCommand.ExecuteAsync(null);
-                if (HasPendingChanges)
+                if (!_deployed)
                 {
-                    return; // deploy failed; its error is already shown
+                    return; // its error is already shown
                 }
             }
         }
@@ -2023,7 +2023,7 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
         await RefreshProfileAsync();
         await DeployCommand.ExecuteAsync(null);
-        return !HasPendingChanges; // deploy failed; its error is already shown
+        return _deployed; // if not, its error is already shown
     }
 
     /// <summary>Installs the newer version of a mod its site has, in place of the one in the modlist.</summary>
@@ -2348,10 +2348,14 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     public string PendingChip => PendingCount == 1 ? "1 change to deploy" : $"{PendingCount:N0} changes to deploy";
 
+    /// <summary>The first changes by name, e.g. "Copy: game/Data/a.esp, and 3 more (see Files &amp; conflicts)".</summary>
+    private string PendingSummary => string.Join(", ", PendingOps.Take(2).Select(o => $"{o.Label}: {o.Path}")) +
+        (PendingCount > 2 ? $", and {PendingCount - 2:N0} more (see Files & conflicts)" : "");
+
     public string StatusText => SelectedProfile is null
         ? "Create a modlist to start managing mods."
         : HasPendingChanges
-            ? $"{(PendingCount == 1 ? "1 change" : $"{PendingCount:N0} changes")} not deployed yet — the game folder doesn't match \"{SelectedProfile.Name}\"."
+            ? $"{(PendingCount == 1 ? "1 change" : $"{PendingCount:N0} changes")} not deployed yet — the game folder doesn't match \"{SelectedProfile.Name}\". {PendingSummary}."
             : SelectedProfileIsDeployed ? $"Up to date. {UnchangedCount:N0} file(s) deployed." : "Nothing to deploy.";
 
     [ObservableProperty]
@@ -2751,6 +2755,9 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
 
     private bool CanDeploy => SelectedProfile is not null && !IsBusy;
 
+    /// <summary>Whether the last deploy worked. Playing goes by this, never by the count of changes, which says what's left.</summary>
+    private bool _deployed;
+
     private bool CanRunMaintenance => !IsBusy;
 
     [RelayCommand(CanExecute = nameof(CanDeploy))]
@@ -2761,16 +2768,24 @@ public sealed partial class GameWorkspaceViewModel : PageViewModel
             return;
         }
 
+        _deployed = false;
         IsBusy = true;
         try
         {
             var outcome = await Services.Jobs.Deploy(_gameId, profile.Name, job => Deploying = job);
+            _deployed = outcome.Succeeded;
             if (outcome.Succeeded && outcome.Value is { } r)
             {
                 ReportDeployment($"Deployed \"{profile.Name}\"", r);
             }
 
             await LoadAsync();
+            if (_deployed && HasPendingChanges && SelectedProfile?.Id == profile.Id)
+            {
+                // Shouldn't happen; if it does, say what it is instead of asking for another deploy each time.
+                Services.Notifications.Show(NotificationLevel.Warning, "Deployed, but something still differs",
+                    $"You can play. ModIt still counts: {PendingSummary}. Deploying again may not change that, so please report it.");
+            }
         }
         finally
         {

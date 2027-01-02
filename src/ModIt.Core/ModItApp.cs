@@ -1972,7 +1972,33 @@ public sealed partial class ModItApp
             ? new DeploymentPlanInput(installation.Uid, "preview", moved, desired, [], [], [], Library.ListStagings().ToDictionary(s => s.Id, s => s.Uid), p.Strategy)
             : BuildInput(installation, "preview", desired, p.Strategy);
         var plan = _planner.Plan(input, DiskProbe.Instance);
-        return new DeploymentPreview(plan, conflicts) { Generated = generated };
+        return new DeploymentPreview(plan with { Ops = WithoutKeptFolders(plan.Ops) }, conflicts) { Generated = generated };
+    }
+
+    /// <summary>
+    /// Leaves out removing folders that will stay because something else is in them (e.g. settings a mod wrote while
+    /// playing). Every deploy tries them again, in case they're empty by then, but they aren't a change waiting to be deployed.
+    /// </summary>
+    private static List<OpRow> WithoutKeptFolders(IReadOnlyList<OpRow> ops)
+    {
+        var gone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var changes = new List<OpRow>(ops.Count);
+        foreach (var op in ops) // files first, then folders from the deepest up
+        {
+            if (op.Kind == OpKinds.Rmdir && Directory.Exists(op.Target) && Directory.EnumerateFileSystemEntries(op.Target).Any(e => !gone.Contains(e)))
+            {
+                continue;
+            }
+
+            if (op.Kind is OpKinds.Remove or OpKinds.Rmdir)
+            {
+                gone.Add(op.Target);
+            }
+
+            changes.Add(op);
+        }
+
+        return changes;
     }
 
     /// <summary>

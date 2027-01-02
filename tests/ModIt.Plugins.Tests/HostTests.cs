@@ -152,7 +152,7 @@ public sealed class HostTests
 
         core.CreateProfile("my-folder-game", "Main");
         core.AddModToProfile("my-folder-game", "Main", result.Mod.Name);
-        core.Deploy("my-folder-game", "Main");
+        core.DeployAndSettle("my-folder-game", "Main");
         Assert.Equal("cool", File.ReadAllText(Path.Combine(gameDir, "data", "cool.txt")));
     }
 

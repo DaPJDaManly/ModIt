@@ -160,7 +160,7 @@ public sealed class MorrowindTests : IAsyncDisposable
         Assert.Contains(preview.Generated.Diagnostics, d => d.Code == "MW-MISSING-MASTER" && d.Message.Contains("NotInstalled.esm", StringComparison.Ordinal));
         Assert.Contains(preview.Generated.Diagnostics, d => d.Code == "MW-UNMANAGED");
 
-        var report = core.Deploy("morrowind", "Main");
+        var report = core.DeployAndSettle("morrowind", "Main");
         Assert.Contains(report.Warnings, w => w.Contains("NotInstalled.esm", StringComparison.Ordinal));
 
         var data = Path.Combine(game, "Data Files");
@@ -179,11 +179,11 @@ public sealed class MorrowindTests : IAsyncDisposable
         Assert.Equal(1, PlatformFactory.CreateForCurrentOs().GetHardLinkCount(cfg)); // copied, not linked
 
         // Redeploying the same setup changes nothing (generated content is deterministic).
-        Assert.True(core.Deploy("morrowind", "Main").NoChanges, "second deploy should be a no-op");
+        Assert.True(core.DeployAndSettle("morrowind", "Main").NoChanges, "second deploy should be a no-op");
 
         // Turning a mod off: openmw.cfg is rebuilt from the person's original, not from ModIt's last copy.
         core.SetModEnabled("morrowind", "Main", "Base", false);
-        core.Deploy("morrowind", "Main");
+        core.DeployAndSettle("morrowind", "Main");
         var content = Lines(cfg, "content");
         Assert.DoesNotContain("Base.esp", content);
         Assert.Equal(content.Count, content.Distinct(StringComparer.OrdinalIgnoreCase).Count());
@@ -218,7 +218,7 @@ public sealed class MorrowindTests : IAsyncDisposable
         Add(core, "Base", ZipTo(Path.Combine(a, "base.zip"), ("Base.esp", Plugin("Morrowind.esm")), ("meshes/b.nif", Text("nif"))));
         core.CreateProfile("morrowind", "Other");
 
-        core.Deploy("morrowind", "Main");
+        core.DeployAndSettle("morrowind", "Main");
         Assert.Equal(before, Snapshot(game)); // Steam's folder untouched
         var main = core.ModlistFolderOf("morrowind", "Main").Path;
         var mainData = Path.Combine(main, "Data Files");
@@ -231,7 +231,7 @@ public sealed class MorrowindTests : IAsyncDisposable
         Assert.True(platform.GetHardLinkCount(Path.Combine(mainData, "Morrowind.bsa")) >= 2); // archives shared with Steam's
         Assert.Equal(1, platform.GetHardLinkCount(Path.Combine(mainData, "Morrowind.esm"))); // masters copied
 
-        core.Deploy("morrowind", "Other");
+        core.DeployAndSettle("morrowind", "Other");
         var otherData = Path.Combine(core.ModlistFolderOf("morrowind", "Other").Path, "Data Files");
         Assert.Equal([$"\"{otherData}\"", "\"C:/Mods/Elsewhere\""], Lines(cfg, "data")); // now Other's
         Assert.DoesNotContain("Base.esp", Lines(cfg, "content"));
@@ -249,7 +249,7 @@ public sealed class MorrowindTests : IAsyncDisposable
         var config = """<config><moduleName>Simple</moduleName><requiredInstallFiles><folder source="00 Core" destination="" /></requiredInstallFiles></config>""";
         var fomod = ZipTo(Path.Combine(_root, "fomod.zip"), ("fomod/ModuleConfig.xml", Text(config)), ("00 Core/x.esp", Plugin()), ("01 Optional/y.esp", Plugin()));
         Add(core, "Simple", fomod);
-        core.Deploy("morrowind", "Main");
+        core.DeployAndSettle("morrowind", "Main");
         var data = Path.Combine(game, "Data Files");
         Assert.True(File.Exists(Path.Combine(data, "x.esp")));
         Assert.False(File.Exists(Path.Combine(data, "y.esp")));
@@ -270,7 +270,7 @@ public sealed class MorrowindTests : IAsyncDisposable
         core.SetPluginEnabled("morrowind", "Main", "Lib.esp", false);
         core.SetPluginEnabled("morrowind", "Main", "TurnedOff.esp", true);
         Assert.Equal("It needs Lib.esp, which is turned off. The game won't start with it.", Assert.Single(List()["Quest.esp"].Notes).Text);
-        core.Deploy("morrowind", "Main");
+        core.DeployAndSettle("morrowind", "Main");
         var content = Lines(Path.Combine(config, "openmw.cfg"), "content");
         Assert.Contains("TurnedOff.esp", content);
         Assert.Contains("Quest.esp", content);
@@ -280,7 +280,7 @@ public sealed class MorrowindTests : IAsyncDisposable
         core.SetPluginEnabled("morrowind", "Main", "Lib.esp", true);
         core.SetPluginOrder("morrowind", "Main", ["TurnedOff.esp", "Quest.esp", "Lib.esp"]);
         Assert.True(List() is var moved && moved["Lib.esp"].Movable && !moved["Morrowind.esm"].Movable);
-        core.Deploy("morrowind", "Main");
+        core.DeployAndSettle("morrowind", "Main");
         content = Lines(Path.Combine(config, "openmw.cfg"), "content");
         Assert.Equal("Morrowind.esm", content[0]);
         Assert.Equal(["TurnedOff.esp", "Lib.esp", "Quest.esp"], content.Where(c => c is "TurnedOff.esp" or "Lib.esp" or "Quest.esp"));
@@ -294,7 +294,7 @@ public sealed class MorrowindTests : IAsyncDisposable
         var preview = core.PreviewDeploy("morrowind", "Main");
         Assert.Contains("Mod.esp", preview.Generated!.Order);
         Assert.Contains(preview.Generated.Diagnostics, d => d.Code == "MW-NO-CONFIG");
-        core.Deploy("morrowind", "Main");
+        core.DeployAndSettle("morrowind", "Main");
         Assert.False(File.Exists(Path.Combine(config, "openmw.cfg")));
 
         // Play explains what's needed rather than starting the original engine.

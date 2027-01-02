@@ -97,7 +97,7 @@ public sealed class ChernobyliteTests : IAsyncDisposable
         Assert.Contains("Cheat Engine table", table.Message, StringComparison.Ordinal);
         Assert.ThrowsAny<ModItException>(() => Add("Variants", "Low/Same_P.pak", "High/Same_P.pak"));
 
-        core.Deploy("chernobylite", "Main");
+        core.DeployAndSettle("chernobylite", "Main");
         Assert.Single(Directory.GetFiles(paks)); // the store's folder is untouched
         var copy = Path.Combine(core.ModlistDirectoryOf("chernobylite", "Main"), "root");
         string[] Files(string folder) => Directory.GetFiles(Path.Combine(copy, folder), "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(copy, f).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();

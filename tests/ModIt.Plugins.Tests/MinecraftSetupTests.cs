@@ -260,7 +260,7 @@ public sealed class MinecraftSetupTests : IAsyncDisposable
         core.SetUpManagedGame("speedy-pack");
         var result = core.Modlists.ImportForeignProfile("speedy-pack", importer.PluginId, pack, "Main");
         Assert.True(result.Complete);
-        core.Deploy("speedy-pack", "Main");
+        core.DeployAndSettle("speedy-pack", "Main");
         Assert.True(File.Exists(Path.Combine(Home, "Games", "Minecraft", "Speedy Pack", "mods", "sodium-fabric-0.6.0.jar")));
         Assert.Equal("fabric", core.SettingsOf("speedy-pack")["loader"]);
     }
@@ -283,7 +283,7 @@ public sealed class MinecraftSetupTests : IAsyncDisposable
         File.WriteAllBytes(jar, FakeModrinth.Jar("fabric", "sodium", "0.6.0"));
         core.InstallMod("kept", jar);
         core.AddModToProfile("kept", "Main", "sodium");
-        core.Deploy("kept", "Main");
+        core.DeployAndSettle("kept", "Main");
         var instances = Path.Combine(Home, "Games", "Minecraft");
         File.WriteAllText(Path.Combine(instances, "Kept", "options.txt"), "the player's own file");
         Assert.True(File.Exists(Path.Combine(instances, "Kept", "mods", "sodium-fabric-0.6.0.jar")));

@@ -3,6 +3,17 @@
   Format and writing rules: documentation/RELEASE_NOTES.md. Never edit a "## " heading after it's pushed.
 -->
 
+## 2027-01-02 · Deploy count fix
+Version: 0.8.0-alpha
+Summary: A modlist no longer says it has a change to deploy when everything is already in the game folder.
+
+### Fixes
+- Stuck Change Count: A folder kept because a removed mod left its own settings there no longer counts as a change to deploy.
+- Play After Deploying: Deploy, then play starts the game whenever the deploy worked, even if ModIt still counts a change.
+
+### Improvements
+- Changes Are Named: The modlist's page says which files or folders are still to be deployed, not only how many.
+
 ## 2026-12-31 · Modlist versions
 Version: 0.8.0-alpha
 Summary: Shared modlists now have versions like mods do, so you and your friends can stay on the same one.

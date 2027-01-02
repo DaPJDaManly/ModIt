@@ -79,7 +79,7 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         Assert.Equal(["fabric-api 0.110.0+1.21.1", "sodium mc1.21.1-0.6.0-fabric"], result.Steps.Select(s => $"{s.PackageId} {s.Version}"));
         Assert.DoesNotContain(_web.Requests, r => r.Contains("sodium-neoforge", StringComparison.Ordinal) || r.Contains("0.5.0", StringComparison.Ordinal));
 
-        core.Deploy("mc", "Main");
+        core.DeployAndSettle("mc", "Main");
         var jar = Path.Combine(instance, "mods", "sodium-fabric-0.6.0.jar");
         Assert.Equal(_web.Versions.Single(v => v.Id == "SODFAB01").File, File.ReadAllBytes(jar)); // the jar itself, not its contents
         Assert.True(File.Exists(Path.Combine(instance, "mods", "fabric-api-0.110.0+1.21.1.jar")));
@@ -239,7 +239,7 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         core.ApplyDiagnosticAction("mc", "Main", change, "mc1.21.1-0.6.0-fabric");
         Assert.Equal("mc1.21.1-0.6.0-fabric", core.Library.ListProfileMods(core.ResolveProfile("mc", "Main").Id).Single(m => m.ModName == "sodium").Version);
         Assert.False(core.CanApply("mc", "Main", change with { Mods = ["helper"] }));
-        core.Deploy("mc", "Main");
+        core.DeployAndSettle("mc", "Main");
         Assert.True(File.Exists(Path.Combine(instance, "mods", "sodium-fabric-0.6.0.jar")));
         Assert.False(File.Exists(Path.Combine(instance, "mods", "helper-1.0.jar")));
     }
@@ -331,7 +331,7 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         core.InstallMod("mc", config, "Our settings", "1.0", fileType: "config");
         core.AddModToProfile("mc", "Main", "Soft Shadows");
         core.AddModToProfile("mc", "Main", "Our settings");
-        core.Deploy("mc", "Main");
+        core.DeployAndSettle("mc", "Main");
         Assert.Equal(File.ReadAllBytes(shader), File.ReadAllBytes(Path.Combine(instance, "shaderpacks", "Soft_Shadows.zip")));
         Assert.Equal("{\"quality\":\"fast\"}", File.ReadAllText(Path.Combine(instance, "config", "sodium-options.json")));
 
@@ -421,7 +421,7 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         Assert.All(result.Items, i => Assert.Equal(ImportOutcome.Installed, i.Outcome));
         Assert.Empty(core.FitModVersions("imported", "Main"));
 
-        core.Deploy("imported", "Main");
+        core.DeployAndSettle("imported", "Main");
         Assert.Equal(["connector-2.0.0-beta.17+1.21.1-full.jar", "fabriconly-1.0.0.jar"],
             Directory.GetFiles(Path.Combine(other, "mods")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
         Assert.DoesNotContain(core.PreviewDeploy("imported", "Main").Generated?.Diagnostics ?? [], d => d.Severity == "error");
@@ -450,7 +450,7 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         File.WriteAllBytes(dataPack, FakeThunderstore.Zip(("pack.mcmeta", "{}"), ("data/terralith/worldgen/x.json", "{}")));
         Assert.Contains("data pack", Assert.Throws<ModItException>(() => core.InstallMod("mc", dataPack)).Message, StringComparison.Ordinal);
 
-        core.Deploy("mc", "Main");
+        core.DeployAndSettle("mc", "Main");
         Assert.Equal(File.ReadAllBytes(pack), File.ReadAllBytes(Path.Combine(instance, "resourcepacks", "Faithful_32x.zip")));
     }
 
@@ -480,7 +480,7 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
 
         core.InstallFromSource("mc", Source, "complementary", null, "Main", contentType: "shader");
         core.InstallFromSource("mc", Source, "faithful", null, "Main", contentType: "resourcepack");
-        core.Deploy("mc", "Main");
+        core.DeployAndSettle("mc", "Main");
         Assert.True(File.Exists(Path.Combine(instance, "shaderpacks", "Complementary_r5.2.zip")));
         Assert.True(File.Exists(Path.Combine(instance, "resourcepacks", "Faithful-32x.zip")));
 
@@ -518,7 +518,7 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
             core.AddModToProfile("mc", "Main", r.Mod.Name);
         }
 
-        core.Deploy("mc", "Main");
+        core.DeployAndSettle("mc", "Main");
         Assert.True(File.Exists(Path.Combine(instance, "mods", "sodium-fabric-0.6.0.jar")));
         Assert.True(File.Exists(Path.Combine(instance, "mods", "lithium-fabric-0.14.0.jar")));
         Assert.True(File.Exists(Path.Combine(instance, "resourcepacks", "Cozy.zip")));
@@ -588,7 +588,7 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         var mods = core.Library.ListProfileMods(core.ResolveProfile("mc", "Speedy").Id).Select(m => m.ModName).ToList();
         Assert.Equal(["fabric-api", "sodium", extra], mods); // named by slug, dependency pulled in; then the pack's own files
 
-        core.Deploy("mc", "Speedy");
+        core.DeployAndSettle("mc", "Speedy");
         Assert.True(File.Exists(Path.Combine(instance, "mods", "sodium-fabric-0.6.0.jar")));
         Assert.True(File.Exists(Path.Combine(instance, "mods", "extra-1.0.jar"))); // deployed by ModIt like any mod
         Assert.False(File.Exists(Path.Combine(instance, "notes", "readme.txt")));
@@ -725,7 +725,7 @@ public sealed class MinecraftModrinthTests : IAsyncDisposable
         Assert.False(result.Complete);
         var mods = core.Library.ListProfileMods(core.ResolveProfile("mc", "Friday").Id).Select(m => m.ModName).Order().ToList();
         Assert.Equal(["entityculling", "fabric-api", "ferrite-core", "lithium", "sodium"], mods);
-        core.Deploy("mc", "Friday");
+        core.DeployAndSettle("mc", "Friday");
         Assert.True(File.Exists(Path.Combine(instance, "mods", "lithium-fabric-0.14.0.jar")));
     }
 

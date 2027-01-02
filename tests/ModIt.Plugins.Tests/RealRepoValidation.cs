@@ -89,7 +89,7 @@ public sealed class RealRepoValidation : IAsyncDisposable
         var installed = core.InstallFromSource("repo", "modit.source.thunderstore", "Zehs-REPOLib", addToProfile: "Alpha");
         Note("Installed: " + string.Join(", ", installed.Steps.Select(s => $"{s.PackageId} {s.Version}{(s.Dependency ? " (dependency)" : "")}")));
 
-        var report = core.Deploy("repo", "Alpha");
+        var report = core.DeployAndSettle("repo", "Alpha");
         Note($"Deployed: {report.Linked} linked, {report.Copied} copied, {report.BackedUp} original file(s) backed up");
         Assert.True(File.Exists(Path.Combine(game!, "BepInEx", "core", "BepInEx.Preloader.dll")), "BepInEx deployed");
         var repoLibDll = Directory.EnumerateFiles(Path.Combine(game!, "BepInEx", "plugins"), "REPOLib.dll", SearchOption.AllDirectories).FirstOrDefault();

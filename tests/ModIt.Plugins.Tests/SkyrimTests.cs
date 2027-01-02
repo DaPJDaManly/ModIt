@@ -132,7 +132,7 @@ public sealed class SkyrimTests : IAsyncDisposable
         var (core, _, _) = Start(modlistFolders: true);
         Add(core, "Hair", ZipTo(Path.Combine(_root, "hair.zip"), ("Hair.esp", Plugin(0, "Skyrim.esm")), ("SKSE/Plugins/Hair.dll", Text("library")), ("SKSE/Plugins/Hair.ini", Text("a=1"))));
         Add(core, "Trees", ZipTo(Path.Combine(_root, "trees.zip"), ("Trees.esp", Plugin(0, "Skyrim.esm"))));
-        core.Deploy("skyrimse", "Main");
+        core.DeployAndSettle("skyrimse", "Main");
         var deployed = core.Library.GetDeployedFiles(core.ResolveInstallation("skyrimse").Id).Count;
         var mod = core.Library.ListMods(core.ResolveGame("skyrimse").Id).Single(m => m.Name == "Hair");
         var stored = core.Paths.StagingPath(core.Library.ListStagingsForMod(mod.Id).Single().Uid);
@@ -149,7 +149,7 @@ public sealed class SkyrimTests : IAsyncDisposable
         Assert.True(core.CanApply("skyrimse", "Main", remove));
 
         // A deploy says why it can't, before it changes anything.
-        var refused = Assert.Throws<ModItException>(() => core.Deploy("skyrimse", "Main"));
+        var refused = Assert.Throws<ModItException>(() => core.DeployAndSettle("skyrimse", "Main"));
         Assert.Contains("files are missing from Hair", refused.Message, StringComparison.Ordinal);
         Assert.Empty(core.FindInterrupted("skyrimse"));
         Assert.Equal(deployed, core.Library.GetDeployedFiles(core.ResolveInstallation("skyrimse").Id).Count);
@@ -159,7 +159,7 @@ public sealed class SkyrimTests : IAsyncDisposable
         Assert.DoesNotContain(core.ModlistAdvice("skyrimse", "Main"), d => d.Code == ModItApp.StoredFilesMissing);
         core.SetModEnabled("skyrimse", "Main", "Hair", true);
         core.ApplyDiagnosticAction("skyrimse", "Main", remove);
-        core.Deploy("skyrimse", "Main");
+        core.DeployAndSettle("skyrimse", "Main");
         var data = ModItApp.RootsOf(core.ResolveInstallation("skyrimse"))["data"];
         Assert.False(File.Exists(Path.Combine(data, "SKSE", "Plugins", "Hair.dll")));
         Assert.True(File.Exists(Path.Combine(data, "Trees.esp")));
@@ -176,7 +176,7 @@ public sealed class SkyrimTests : IAsyncDisposable
         Add(core, "Dodge", ZipTo(Path.Combine(_root, "d.zip"), ("Nemesis_Engine/mod/dodge/info.ini", Text("i")),
             ("meshes/actors/character/_1stperson/behaviors/dodge.hkx", Text("b")), ("meshes/actors/character/character assets/skeleton.hkx", Text("k")), ("meshes/actors/character/character assets/skeleton.xml", Text("x")),
             ("meshes/actors/character/character assets/skeleton.nif", Text("n")), ("meshes/actors/character/animations/dodge.hkx", Text("a"))));
-        core.Deploy("skyrimse", "Main");
+        core.DeployAndSettle("skyrimse", "Main");
         var data = Path.Combine(core.ModlistFolderOf("skyrimse", "Main").Path, "Data");
         bool ReadOnly(string file) => File.GetAttributes(Path.Combine(data, file)).HasFlag(FileAttributes.ReadOnly);
         Assert.All(new[] { Engine, "Nemesis_Engine/alternate animation/FNBE.pex", "Nemesis_Engine/Papyrus Compiler/scripts/Actor.psc", "scripts/Nemesis_AA.pex",
@@ -314,7 +314,7 @@ public sealed class SkyrimTests : IAsyncDisposable
         Add(core, "JContainers", ZipTo(Path.Combine(a, "jc.zip"), ("SKSE/Plugins/JContainers64.dll", Text("d"))));
         Add(core, "Old Mod", ZipTo(Path.Combine(a, "old.zip"), ("SKSE/Plugins/OldMod.dll", Text("d")), ("SKSE/Plugins/Needs.dll", Text("d")), ("SKSE/Plugins/Runtime.dll", Text("d"))));
         Assert.Equal(GameLogs.None, core.ReadGameLogs("skyrimse", "Main")); // no logs yet
-        core.Deploy("skyrimse", "Main");
+        core.DeployAndSettle("skyrimse", "Main");
         var game = core.ModlistFolderOf("skyrimse", "Main").Path;
 
         var logs = Path.Combine(_root, "Documents", "My Games", "Skyrim Special Edition", "SKSE");
@@ -399,13 +399,13 @@ public sealed class SkyrimTests : IAsyncDisposable
         Assert.True(list["Skyrim.esm"].IsActive);
         Assert.Equal(("error", "It needs Library.esm, which is turned off. The game will crash on start."), Assert.Single(list["Quest.esp"].Notes));
         Assert.Contains(core.PreviewDeploy("skyrimse", "Main").Generated!.Diagnostics, d => d.Code == "SKY-MISSING-MASTER" && d.Message.Contains("is turned off", StringComparison.Ordinal));
-        core.Deploy("skyrimse", "Main");
+        core.DeployAndSettle("skyrimse", "Main");
         var lines = File.ReadAllLines(Path.Combine(local, "Plugins.txt"));
         Assert.Contains("Library.esm", lines);
         Assert.Contains("*Quest.esp", lines);
 
         core.SetPluginEnabled("skyrimse", "Main", "Library.esm", true);
-        core.Deploy("skyrimse", "Main");
+        core.DeployAndSettle("skyrimse", "Main");
         Assert.Contains("*Library.esm", File.ReadAllLines(Path.Combine(local, "Plugins.txt")));
     }
 
@@ -421,7 +421,7 @@ public sealed class SkyrimTests : IAsyncDisposable
             Add(core, name, ZipTo(Path.Combine(a, name + ".zip"), (name + ".esp", Plugin(0, "Skyrim.esm"))));
         }
 
-        core.Deploy("skyrimse", "Main");
+        core.DeployAndSettle("skyrimse", "Main");
         List<string> Order(string modlist) => core.PreviewDeploy("skyrimse", modlist).Generated!.Order.Where(p => p.Length == 6).Select(p => p[..2]).ToList();
         Assert.Equal(["Aa", "Bb", "Cc"], Order("Main"));
 
@@ -431,18 +431,18 @@ public sealed class SkyrimTests : IAsyncDisposable
         core.CreateProfile("skyrimse", "Other");
         core.AddModToProfile("skyrimse", "Other", "Aa");
         core.AddModToProfile("skyrimse", "Other", "Cc");
-        core.Deploy("skyrimse", "Other");
+        core.DeployAndSettle("skyrimse", "Other");
         Assert.Equal(["Aa", "Cc"], Order("Other"));
         core.InstallMod("skyrimse", ZipTo(Path.Combine(a, "Ab.zip"), ("Ab.esp", Plugin(0, "Skyrim.esm"))), "Ab", "1");
         core.AddModToProfile("skyrimse", "Main", "Ab");
-        core.Deploy("skyrimse", "Main");
+        core.DeployAndSettle("skyrimse", "Main");
         Assert.Equal(["Cc", "Aa", "Bb", "Ab"], Order("Main"));
         Assert.StartsWith("*Cc.esp\n", File.ReadAllText(Path.Combine(local, "Plugins.txt")), StringComparison.Ordinal);
 
         // Moved in ModIt after that: the user's order counts, before and after the deploy, until the tool sorts again.
         core.SetPluginOrder("skyrimse", "Main", ["Bb.esp", "Ab.esp", "Cc.esp", "Aa.esp"]);
         Assert.Equal(["Bb", "Ab", "Cc", "Aa"], Order("Main"));
-        core.Deploy("skyrimse", "Main");
+        core.DeployAndSettle("skyrimse", "Main");
         Assert.Equal(["Bb", "Ab", "Cc", "Aa"], Order("Main"));
         Assert.Equal(["*Bb.esp", "*Ab.esp", "*Cc.esp", "*Aa.esp"], File.ReadAllLines(Path.Combine(local, "Plugins.txt")).Where(l => l.Length == 7));
         File.WriteAllText(Path.Combine(local, "Plugins.txt"), "*Aa.esp\n*Ab.esp\n*Bb.esp\n*Cc.esp\n");
@@ -495,7 +495,7 @@ public sealed class SkyrimTests : IAsyncDisposable
         Assert.Contains(preview.Generated.Diagnostics, d => d.Code == "SKY-UNMANAGED");
         Assert.Contains(preview.Generated.Diagnostics, d => d.Code == "SKY-SKSE-LAUNCH");
 
-        var report = core.Deploy("skyrimse", "Main");
+        var report = core.DeployAndSettle("skyrimse", "Main");
         Assert.Contains(report.Warnings, w => w.Contains("NotInstalled.esm", StringComparison.Ordinal));
 
         // Into Main's own copy of the game folder: Steam's folder is untouched, SKSE included.
@@ -523,7 +523,7 @@ public sealed class SkyrimTests : IAsyncDisposable
         Assert.Equal(1, PlatformFactory.CreateForCurrentOs().GetHardLinkCount(Path.Combine(local, "Plugins.txt"))); // copied, not linked
 
         // Redeploying the same setup changes nothing (generated content is deterministic).
-        var again = core.Deploy("skyrimse", "Main");
+        var again = core.DeployAndSettle("skyrimse", "Main");
         Assert.True(again.NoChanges, "second deploy should be a no-op");
 
         core.Purge("skyrimse");
@@ -621,7 +621,7 @@ public sealed class SkyrimTests : IAsyncDisposable
         Assert.Contains(installed.Notes, n => n.Contains("FOMOD installer", StringComparison.Ordinal));
 
         core.AddModToProfile("skyrimse", "Main", "Better Things");
-        core.Deploy("skyrimse", "Main");
+        core.DeployAndSettle("skyrimse", "Main");
         var data = Path.Combine(game, "Data");
         Assert.True(File.Exists(Path.Combine(data, "BetterThings.esp")));
         Assert.Equal("bright", File.ReadAllText(Path.Combine(data, "textures", "a.dds")));
@@ -749,7 +749,7 @@ public sealed class SkyrimTests : IAsyncDisposable
         Assert.Equal(1, result.Conflicts); // textures/rock.dds: Better Rocks wins over Base Mod
         Assert.Equal(before, Snapshot(mo2)); // read only
 
-        core.Deploy("skyrimse", "Default");
+        core.DeployAndSettle("skyrimse", "Default");
         Assert.Equal("better rock", File.ReadAllText(Path.Combine(game, "Data", "textures", "rock.dds")));
         Assert.True(File.Exists(Path.Combine(game, "Data", "meshes", "actors", "character", "behaviors", "out.hkx")));
         Assert.False(File.Exists(Path.Combine(game, "Data", "meta.ini")));

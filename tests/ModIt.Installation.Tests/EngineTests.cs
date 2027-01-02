@@ -245,6 +245,33 @@ public sealed class EngineTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_env.GameDir, "Plugins")));
     }
 
+    /// <summary>A folder kept for a file a mod wrote while playing isn't a change that's left to deploy for ever.</summary>
+    [Fact]
+    public void FolderKeptForAnUntrackedFile_IsNotAPendingChange()
+    {
+        _env.InstallMod("A", Files.Of(("Data/plugins/physics/deep/a.txt", "a"), ("Data/plugins/a.dll", "dll")));
+        App.CreateProfile(TestEnv.GameId, "p");
+        App.AddModToProfile(TestEnv.GameId, "p", "A");
+        App.Deploy(TestEnv.GameId, "p");
+        _env.WriteGameFile("Data/plugins/physics/settings.json", "written in game");
+        int Pending() => App.PreviewDeploy(TestEnv.GameId, "p").Plan.Ops.Count;
+
+        App.SetModEnabled(TestEnv.GameId, "p", "A", false);
+        Assert.Equal(3, Pending()); // both files and the folder "deep", which empties
+        App.Deploy(TestEnv.GameId, "p");
+        Assert.Equal(0, Pending());
+        App.Deploy(TestEnv.GameId, "p");
+        Assert.Equal(0, Pending());
+        Assert.Equal("written in game", _env.ReadGameFile("Data/plugins/physics/settings.json"));
+
+        // Once the file is gone, the next deploy tidies the folders away.
+        File.Delete(Path.Combine(_env.GameDir, "Data", "plugins", "physics", "settings.json"));
+        Assert.Equal(2, Pending());
+        App.Deploy(TestEnv.GameId, "p");
+        Assert.False(Directory.Exists(Path.Combine(_env.GameDir, "Data", "plugins")));
+        Assert.Equal(0, Pending());
+    }
+
     [Fact]
     public void FailureDuringDeploy_IsRolledBackAutomatically()
     {

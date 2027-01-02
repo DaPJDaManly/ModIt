@@ -76,6 +76,18 @@ public sealed class PropertyTests
         env.App.CreateProfile(TestEnv.GameId, "P1", Strategies.Hardlink);
         env.App.CreateProfile(TestEnv.GameId, "P2", Strategies.Copy);
 
+        // Files the game writes next to the mods' own; the folders they're in stay until they're gone.
+        var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void ForgetWritten()
+        {
+            foreach (var w in written)
+            {
+                File.Delete(Path.Combine(env.GameDir, w));
+            }
+
+            written.Clear();
+        }
+
         var steps = rng.Next(5, 15);
         for (var step = 0; step < steps; step++)
         {
@@ -124,6 +136,7 @@ public sealed class PropertyTests
 
                     break;
                 case 4: // purge
+                    ForgetWritten();
                     env.App.Purge(TestEnv.GameId);
                     env.SnapshotGame().AssertEqual(baseline, $"seed {seed} step {step}: purge");
                     continue;
@@ -131,6 +144,8 @@ public sealed class PropertyTests
 
             // Deploy this profile and compare files against the model.
             env.App.Deploy(TestEnv.GameId, profile);
+            var left = env.App.PreviewDeploy(TestEnv.GameId, profile).Plan.Ops;
+            Assert.True(left.Count == 0, $"seed {seed} step {step}: still to deploy right after deploying: {string.Join(", ", left.Select(o => $"{o.Kind} {o.RelPath}"))}");
             var expected = new Dictionary<string, string>(originals, StringComparer.OrdinalIgnoreCase);
             foreach (var (mod, enabled) in list.Where(x => x.Enabled))
             {
@@ -140,14 +155,27 @@ public sealed class PropertyTests
                 }
             }
 
+            foreach (var w in written)
+            {
+                expected[w] = "written in game";
+            }
+
             var actualFiles = env.SnapshotGame().Files.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
             Assert.True(actualFiles.SetEquals(expected.Keys), $"seed {seed} step {step}: files {string.Join(",", actualFiles.Order())} vs model {string.Join(",", expected.Keys.Order())}");
             foreach (var (p, c) in expected)
             {
                 Assert.Equal(c, env.ReadGameFile(p));
             }
+
+            var folder = new[] { "Mods", "Mods/cfg", "Data/sub", "Data/sub/deeper" }[rng.Next(4)];
+            if (rng.Next(3) == 0 && Directory.Exists(Path.Combine(env.GameDir, folder)))
+            {
+                env.WriteGameFile($"{folder}/written.json", "written in game");
+                written.Add($"{folder}/written.json");
+            }
         }
 
+        ForgetWritten();
         env.App.Purge(TestEnv.GameId);
         env.SnapshotGame().AssertEqual(baseline, $"seed {seed}: final purge");
         Assert.True(env.App.Verify(TestEnv.GameId, repair: false).Healthy);

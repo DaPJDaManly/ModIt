@@ -126,7 +126,7 @@ public sealed class GitHubModsTests : IAsyncDisposable
 
         var result = core.InstallFromSource("mygame", Source, "cool-mod", addToProfile: "Main");
         Assert.Equal("cool-mod 1.1.0", $"{result.Steps[0].PackageId} {result.Steps[0].Version}");
-        core.Deploy("mygame", "Main");
+        core.DeployAndSettle("mygame", "Main");
         Assert.Equal("cool v2", File.ReadAllText(Path.Combine(gameDir, "CoolMod-2.dll"))); // the custom-folder game strips the single top folder
 
         // Downloads went to GitHub's file host anonymously (no token after the redirect).
@@ -203,7 +203,7 @@ public sealed class GitHubModsTests : IAsyncDisposable
 
         core.ChangeModVersion("mygame", "Main", "the-flayed", "1.2.0");
         Assert.Equal("1.2.0", core.Library.ListProfileMods(core.ResolveProfile("mygame", "Main").Id).Single().Version);
-        core.Deploy("mygame", "Main");
+        core.DeployAndSettle("mygame", "Main");
         Assert.Equal("v2", File.ReadAllText(Path.Combine(gameDir, "Flayed-2.dll")));
     }
 
@@ -380,7 +380,7 @@ public sealed class GitHubModsTests : IAsyncDisposable
 
         var result = core.InstallFromSource("mygame", Source, "patpack", addToProfile: "Main");
         Assert.Equal(["BepInEx-BepInExPack", "Zehs-REPOLib", "patpack"], result.Steps.Select(s => s.PackageId));
-        core.Deploy("mygame", "Main");
+        core.DeployAndSettle("mygame", "Main");
         gameDir = core.ModlistFolderOf("mygame", "Main").Path; // the modlist's root directory: R.E.P.O. plays from its own copy
         Assert.True(File.Exists(Path.Combine(gameDir, "BepInEx", "core", "BepInEx.dll")), "BepInEx from Thunderstore");
         Assert.True(File.Exists(Path.Combine(gameDir, "BepInEx", "plugins", "Zehs-REPOLib", "REPOLib.dll")), "REPOLib from Thunderstore");

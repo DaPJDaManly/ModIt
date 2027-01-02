@@ -104,7 +104,7 @@ public sealed class RepoThunderstoreTests : IAsyncDisposable
         Assert.Equal(["BepInEx-BepInExPack", "Test-CoolMod", "Zehs-REPOLib"], cards.Values.Select(p => p.Package.PackageId).Order(StringComparer.Ordinal));
         Assert.Equal(cool.IconUrl, cards.Values.Single(p => p.Package.PackageId == "Test-CoolMod").Package.IconUrl);
 
-        core.Deploy("repo", "Main");
+        core.DeployAndSettle("repo", "Main");
         // Into Main's root directory (Games\R.E.P.O.\Main\root): Steam's folder isn't touched.
         Assert.Equal(before, Snapshot(gameDir));
         var steamFolder = gameDir;
@@ -149,7 +149,7 @@ public sealed class RepoThunderstoreTests : IAsyncDisposable
         Assert.Equal(["1.3.0", "1.2.0"], core.ModVersions("repo", "Main", "Test-CoolMod").Choices);
         core.ChangeModVersion("repo", "Main", "Test-CoolMod", "1.3.0");
         Assert.Equal("1.3.0", core.Library.ListProfileMods(core.ResolveProfile("repo", "Main").Id).Single(m => m.ModName == "Test-CoolMod").Version);
-        core.Deploy("repo", "Main");
+        core.DeployAndSettle("repo", "Main");
         Assert.Equal("cool v2", File.ReadAllText(Path.Combine(core.ModlistFolderOf("repo", "Main").Path, "BepInEx", "plugins", "Test-CoolMod", "CoolMod.dll")));
     }
 
